@@ -11,4 +11,4 @@ publish = false
 rav1d-safe = { version = "=0.5.7", default-features = false, features = ["bitdepth_8", "bitdepth_16"] }
 zenrav1e = { version = "=0.1.4", default-features = false }
 zenavif = { version = "=0.1.6", default-features = false, features = ["encode"] }
-rgb = "0.8"
+rgb = "0.8.53"

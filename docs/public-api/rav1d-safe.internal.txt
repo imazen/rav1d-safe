@@ -7,7 +7,7 @@
 # impls omitted; re-export duplicates annotated `[also: path]`.
 # DO NOT EDIT BY HAND — commit regenerated changes with the code.
 
-NOTE: excluded-feature surface (__ablate,__bisect,__lrpoison,__lrvarcov,__pad2,__pad3,__pad4,__pad_far,__pad_small,__pad_text,__probe_bounds,__probe_count,__probe_owned_recon,__probe_sites,__probe_tasktime,__probe_untracked,__probe_usage,__probe_wide,__probe_x86tier,__simd_test,__simd_test_log,__test_induce_worker_panic) not buildable: rustdoc JSON build failed: [1m[91merror[0m[1m: usage census requires the production sharded tracker[0m
+NOTE: excluded-feature surface (__ablate,__bisect,__lrpoison,__lrvarcov,__pad2,__pad3,__pad4,__pad_far,__pad_small,__pad_text,__probe_bounds,__probe_count,__probe_owned_recon,__probe_sites,__probe_tasktime,__probe_untracked,__probe_usage,__probe_wide,__probe_x86tier,__simd_test,__simd_test_log,__test_induce_worker_panic) not buildable: rustdoc JSON build failed: error: usage census requires the production sharded tracker
 ## summary
 #
 #   pub modules                                 3
