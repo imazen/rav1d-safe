@@ -19,6 +19,7 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
 
 ### Dependency compatibility
 
+- Bump `archmage` dependency and dev-dependency requirement to `0.9.33`.
 - Bump `enough` to `0.4.5`, `zenbench` dev-dependency to `0.1.11`, `zenutils-apidoc` runner to `0.1.1`, and `examples/rust-codec-workflow` `rgb` to `0.8.53` (preserving historical comparison pins), refresh lockfiles, and regenerate `docs/public-api/` snapshots under `zenutils-apidoc` `0.1.1`.
 - Admit archmage/magetypes 0.9.31-beta.1 in the current-main tool graph while retaining compatible stable requirements (`48e796ca`). Strict dual-bit-depth library lint and process-isolated release library tests pass.
 
