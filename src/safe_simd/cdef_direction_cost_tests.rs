@@ -34,7 +34,7 @@ fn check<BD: BitDepth>(bd: BD, token: archmage::Desktop64) {
         };
         let origin = (if negative { 13 } else { 2 }) * STRIDE + 5;
         for pattern in 0..(390 + 4096) {
-            let mut pixels = vec![0u32.as_::<BD::Pixel>(); STRIDE * ROWS];
+            let mut pixels = [0u32.as_::<BD::Pixel>(); STRIDE * ROWS];
             for y in 0..8 {
                 for x in 0..8 {
                     state ^= state << 13;

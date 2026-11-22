@@ -124,11 +124,13 @@ fn picture_budget_native_grain_refusal_reset_and_retained_output() {
     ] {
         for threads in [1, 4] {
             let configured = |limit, grain| {
-                let mut settings = Settings::default();
-                settings.threads = threads;
-                settings.max_frame_delay = 1;
-                settings.apply_grain = grain;
-                settings.max_picture_bytes = Some(limit);
+                let settings = Settings {
+                    threads,
+                    max_frame_delay: 1,
+                    apply_grain: grain,
+                    max_picture_bytes: Some(limit),
+                    ..Settings::default()
+                };
                 Decoder::with_settings(settings).unwrap()
             };
             // Observe the real native allocation, rather than duplicate its
