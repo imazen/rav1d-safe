@@ -396,6 +396,7 @@ jobs:
       - run: just test-i686-cross
         env:
           CROSS_CONTAINER_OPTS: >-
+            --security-opt seccomp=unconfined
             --memory=8g --memory-swap=8g --cpus=4 --cpu-shares=2
             --volume=${{ runner.temp }}:/scratch --env=TMPDIR=/scratch
 
