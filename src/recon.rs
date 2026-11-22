@@ -647,7 +647,7 @@ fn decode_coefs<BD: BitDepth>(
     use Av1BlockIntraInter::*;
     *txtp = match &b.ii {
         _ if lossless => {
-            assert!(t_dim.max == TxfmSize::S4x4 as _);
+            assert!(t_dim.max == TxfmSize::S4x4 as u8);
             WHT_WHT
         }
         Intra(_) if t_dim.max >= TxfmSize::S32x32 as _ => DCT_DCT,
@@ -666,7 +666,7 @@ fn decode_coefs<BD: BitDepth>(
                 intra.y_mode
             };
             let idx;
-            let txtp = if frame_hdr.reduced_txtp_set != 0 || t_dim.min == TxfmSize::S16x16 as _ {
+            let txtp = if frame_hdr.reduced_txtp_set != 0 || t_dim.min == TxfmSize::S16x16 as u8 {
                 idx = incant!(
                     msac_adapt8(
                         &mut ts_c.msac,
@@ -695,7 +695,7 @@ fn decode_coefs<BD: BitDepth>(
         }
         Inter(_) => {
             let idx;
-            let txtp = if frame_hdr.reduced_txtp_set != 0 || t_dim.max == TxfmSize::S32x32 as _ {
+            let txtp = if frame_hdr.reduced_txtp_set != 0 || t_dim.max == TxfmSize::S32x32 as u8 {
                 let bool_idx = incant!(
                     msac_bool_adapt(
                         &mut ts_c.msac,
@@ -704,7 +704,7 @@ fn decode_coefs<BD: BitDepth>(
                 );
                 idx = bool_idx as u8;
                 if bool_idx { DCT_DCT } else { IDTX }
-            } else if t_dim.min == TxfmSize::S16x16 as _ {
+            } else if t_dim.min == TxfmSize::S16x16 as u8 {
                 idx = incant!(
                     msac_adapt16(&mut ts_c.msac, &mut *ts_c.cdf.m.txtp_inter2, 11) without token
                 );

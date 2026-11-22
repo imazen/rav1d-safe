@@ -49,7 +49,8 @@ pub(crate) fn token_test_lock() -> std::sync::MutexGuard<'static, ()> {
 ///
 /// [`Rav1dPictureDataComponent::wrap_buf`]: crate::include::dav1d::picture::Rav1dPictureDataComponent::wrap_buf
 /// [`RAV1D_PICTURE_ALIGNMENT`]: crate::include::dav1d::picture::DAV1D_PICTURE_ALIGNMENT
-#[cfg(all(test, any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(test)]
+#[allow(dead_code)]
 pub(crate) fn aligned_plane<T: Copy + Default>(
     src: &[T],
 ) -> rav1d_disjoint_mut::align::AlignedVec64<T> {

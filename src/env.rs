@@ -167,10 +167,10 @@ pub fn gather_top_partition_prob(r#in: &[u16; 16], bl: BlockLevel) -> u32 {
 
 #[inline]
 pub fn get_uv_inter_txtp(uvt_dim: &TxfmInfo, ytxtp: TxfmType) -> TxfmType {
-    if uvt_dim.max == TxfmSize::S32x32 as _ {
+    if uvt_dim.max == TxfmSize::S32x32 as u8 {
         return if ytxtp == IDTX { IDTX } else { DCT_DCT };
     }
-    if uvt_dim.min == TxfmSize::S16x16 as _
+    if uvt_dim.min == TxfmSize::S16x16 as u8
         && ((1 << ytxtp as u8)
             & ((1 << H_FLIPADST) | (1 << V_FLIPADST) | (1 << H_ADST) | (1 << V_ADST)))
             != 0

@@ -93,7 +93,7 @@ pub enum BPC {
 
 impl BPC {
     pub fn from_bitdepth_max(bitdepth_max: c_int) -> Self {
-        if bitdepth_max == BitDepth8::new(()).bitdepth_max().into() {
+        if bitdepth_max == c_int::from(BitDepth8::new(()).bitdepth_max()) {
             Self::BPC8
         } else {
             Self::BPC16
