@@ -471,6 +471,7 @@ pub extern "C" fn dav1d_set_cpu_flags_mask(mask: c_uint) {
 }
 
 #[cold]
+#[cfg_attr(target_family = "wasm", allow(dead_code))] // thread count is clamped to 1 on wasm
 pub(crate) fn rav1d_num_logical_processors() -> NonZero<usize> {
     available_parallelism().unwrap_or(NonZero::new(1).unwrap())
 }

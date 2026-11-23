@@ -19,6 +19,7 @@ use crate::include::dav1d::dav1d::Rav1dSettings;
 use crate::include::dav1d::headers::Rav1dFilmGrainData;
 use crate::include::dav1d::picture::Rav1dPicture;
 use crate::src::cpu::rav1d_init_cpu;
+#[cfg(not(target_family = "wasm"))]
 use crate::src::cpu::rav1d_num_logical_processors;
 use crate::src::decode::rav1d_decode_frame_exit;
 use crate::src::error::Rav1dError::EAGAIN;
@@ -47,8 +48,10 @@ use crate::src::picture::PictureFlags;
 use crate::src::picture::rav1d_picture_alloc_copy;
 use crate::src::thread_task::FRAME_ERROR;
 use crate::src::thread_task::rav1d_task_delayed_fg;
+#[cfg(not(target_family = "wasm"))]
 use crate::src::thread_task::rav1d_worker_task;
 use parking_lot::Mutex;
+#[cfg(not(target_family = "wasm"))]
 use std::cmp;
 #[cfg(feature = "c-ffi")]
 use std::ffi::CStr;
@@ -58,6 +61,7 @@ use std::sync::Once;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering;
+#[cfg(not(target_family = "wasm"))]
 use std::thread;
 use std::thread::JoinHandle;
 
@@ -107,6 +111,16 @@ struct NumThreads {
     n_fc: usize,
 }
 
+#[cfg(target_family = "wasm")]
+#[cold]
+fn get_num_threads(_s: &Rav1dSettings) -> NumThreads {
+    // `wasm32-unknown-unknown` has no threads; clamping here keeps
+    // `std::thread` spawn machinery out of wasm binaries and makes every
+    // downstream `n_tc > 1` / `n_fc > 1` branch statically unreachable.
+    NumThreads { n_tc: 1, n_fc: 1 }
+}
+
+#[cfg(not(target_family = "wasm"))]
 #[cold]
 fn get_num_threads(s: &Rav1dSettings) -> NumThreads {
     let n_tc = if s.n_threads != 0 {
@@ -213,12 +227,23 @@ pub(crate) fn rav1d_open(
         ..Default::default()
     });
 
-    let mut worker_handles = Vec::new();
+    #[cfg(not(target_family = "wasm"))]
+    let mut worker_handles: Vec<JoinHandle<()>> = Vec::new();
+    #[cfg(target_family = "wasm")]
+    let worker_handles: Vec<JoinHandle<()>> = Vec::new();
     let mut tc_vec = Vec::new();
     for n in 0..n_tc {
         let task_thread = Arc::clone(&task_thread);
         let thread_data = try_arc(Rav1dTaskContextTaskThread::new(task_thread))?;
         let thread_data_copy = Arc::clone(&thread_data);
+        #[cfg(target_family = "wasm")]
+        let task = {
+            let _ = n;
+            Rav1dContextTaskType::Single(Mutex::new(Box::new(Rav1dTaskContext::new(
+                thread_data_copy,
+            ))))
+        };
+        #[cfg(not(target_family = "wasm"))]
         let task = if n_tc > 1 {
             let handle = thread::Builder::new()
                 // Don't set stack size like `dav1d` does.

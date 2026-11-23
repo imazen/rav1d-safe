@@ -232,6 +232,7 @@ pub(crate) struct Rav1dTileGroup {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
+#[cfg_attr(target_family = "wasm", allow(dead_code))] // worker-only variants are dead on wasm
 pub enum TaskType {
     #[default]
     Init = 0,
@@ -288,6 +289,7 @@ impl<BD: BitDepth> Default for GrainBD<BD> {
     }
 }
 
+#[cfg_attr(target_family = "wasm", allow(dead_code))] // grain task payload is read only by worker paths
 pub enum Grain {
     #[cfg(feature = "bitdepth_8")]
     Bpc8(GrainBD<BitDepth8>),
@@ -358,6 +360,7 @@ pub(crate) struct Rav1dContextRefs {
     pub refpoc: [c_uint; 7],
 }
 
+#[cfg_attr(target_family = "wasm", allow(dead_code))] // `Worker` is never constructed on wasm
 pub(crate) enum Rav1dContextTaskType {
     /// Worker thread in a multi-threaded context.
     Worker,
@@ -535,6 +538,7 @@ impl Rav1dTask {
 }
 
 impl Rav1dTask {
+    #[cfg_attr(target_family = "wasm", allow(dead_code))] // only worker task chains use it
     pub fn without_next(&self) -> Self {
         Self {
             frame_idx: self.frame_idx,
@@ -556,6 +560,7 @@ pub struct ScalableMotionParams {
     pub step: c_int,
 }
 
+#[cfg_attr(target_family = "wasm", allow(dead_code))] // superblock-row filter fields are read only by worker paths
 pub(crate) struct Rav1dFrameContextBdFn {
     pub stitch_recon_band: fn(&Rav1dFrameData, &mut Rav1dTaskContext),
     pub recon_b_intra: ReconBIntraFn,
@@ -847,6 +852,7 @@ impl Rav1dFrameContext {
         self.in_cdf.try_read().unwrap()
     }
 
+    #[cfg_attr(target_family = "wasm", allow(dead_code))] // read only by worker paths
     pub fn frame_hdr(&self) -> Arc<DRav1d<Rav1dFrameHeader, Dav1dFrameHeader>> {
         self.data
             .try_read()

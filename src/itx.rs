@@ -155,7 +155,7 @@ fn inv_txfm_add_body<BD: BitDepth>(
     let row_clip_max = !row_clip_min;
     let col_clip_max = !col_clip_min;
 
-    // `tmp` is sized exactly `w * h` i32s by the caller (`inv_txfm_add_rust`).
+    // `tmp` is sized exactly `w * h` i32s by the caller (`inv_txfm_add_dyn`).
     // The rows [sh..h) (if any) remain at the caller's zero initialization,
     // which `second_1d_fn` reads as zero-padded inputs.
     debug_assert!(tmp.len() >= w * h);
@@ -197,13 +197,103 @@ fn inv_txfm_add_body<BD: BitDepth>(
     }
 }
 
-fn inv_txfm_add_rust<const W: usize, const H: usize, const TYPE: TxfmType, BD: BitDepth>(
+enum Itx1dType {
+    Identity,
+    Dct,
+    Adst,
+    FlipAdst,
+}
+use Itx1dType::*;
+
+fn resolve_1d_fn(r#type: Itx1dType, n: usize) -> Itx1dFn {
+    match (r#type, n) {
+        (Identity, 4) => rav1d_inv_identity4_1d_c,
+        (Identity, 8) => rav1d_inv_identity8_1d_c,
+        (Identity, 16) => rav1d_inv_identity16_1d_c,
+        (Identity, 32) => rav1d_inv_identity32_1d_c,
+        (Dct, 4) => rav1d_inv_dct4_1d_c,
+        (Dct, 8) => rav1d_inv_dct8_1d_c,
+        (Dct, 16) => rav1d_inv_dct16_1d_c,
+        (Dct, 32) => rav1d_inv_dct32_1d_c,
+        (Dct, 64) => rav1d_inv_dct64_1d_c,
+        (Adst, 4) => rav1d_inv_adst4_1d_c,
+        (Adst, 8) => rav1d_inv_adst8_1d_c,
+        (Adst, 16) => rav1d_inv_adst16_1d_c,
+        (FlipAdst, 4) => rav1d_inv_flipadst4_1d_c,
+        (FlipAdst, 8) => rav1d_inv_flipadst8_1d_c,
+        (FlipAdst, 16) => rav1d_inv_flipadst16_1d_c,
+        _ => unreachable!(),
+    }
+}
+
+/// Zeroed scratch tier for [`inv_txfm_add_dyn`]. `tmp` must be `w * h` i32s
+/// zero-initialized: `second_1d_fn` reads rows `[min(h, 32)..h)` as zero-padded
+/// inputs on the 64-px sizes. Tiering the allocation by `w * h` keeps a 4x4
+/// block from paying for the 16 KB max buffer.
+#[inline(always)]
+fn itx_scratch<const N: usize, BD: BitDepth>(
+    w: usize,
+    h: usize,
+    shift: u8,
+    first_1d_fn: Itx1dFn,
+    second_1d_fn: Itx1dFn,
+    has_dc_only: bool,
+    bd: BD,
+    dst: &mut ReconDst<'_>,
+    coeff: &mut [BD::Coef],
+    eob: i32,
+) {
+    let mut tmp = [0i32; N];
+    debug_assert!(w * h <= N);
+    let tmp = &mut tmp[..w * h];
+    if w == 8 && h == 8 && BD::BITDEPTH == 8 {
+        // Expose constant dimensions and transform functions to the compiler
+        // for the measured hot fallback; arithmetic shares the same body.
+        inv_txfm_add_body(
+            dst,
+            coeff,
+            eob,
+            w,
+            h,
+            shift,
+            first_1d_fn,
+            second_1d_fn,
+            has_dc_only,
+            bd,
+            tmp,
+        )
+    } else {
+        inv_txfm_add(
+            dst,
+            coeff,
+            eob,
+            w,
+            h,
+            shift,
+            first_1d_fn,
+            second_1d_fn,
+            has_dc_only,
+            bd,
+            tmp,
+        )
+    }
+}
+
+/// Runtime-parameter transform entry: `(w, h, tx_type)` arrive as values so a
+/// single body per bit depth serves every (W, H, TYPE) combination. The
+/// const-generic `inv_txfm_add_rust` used to emit one stub per combination —
+/// 172 per bit depth — that only resolved these tables and tail-called
+/// `inv_txfm_add`.
+fn inv_txfm_add_dyn<BD: BitDepth>(
+    w: usize,
+    h: usize,
+    tx_type: TxfmType,
     dst: &mut ReconDst<'_>,
     coeff: &mut [BD::Coef],
     eob: i32,
     bd: BD,
 ) {
-    let shift = match (W, H) {
+    let shift = match (w, h) {
         (4, 4) => 0,
         (4, 8) => 0,
         (4, 16) => 1,
@@ -225,17 +315,10 @@ fn inv_txfm_add_rust<const W: usize, const H: usize, const TYPE: TxfmType, BD: B
         (64, 64) => 2,
         _ => unreachable!(),
     };
-    let has_dc_only = TYPE == DCT_DCT;
+    let has_dc_only = tx_type == DCT_DCT;
 
-    enum Type {
-        Identity,
-        Dct,
-        Adst,
-        FlipAdst,
-    }
-    use Type::*;
     // For some reason, this is flipped.
-    let (second, first) = match TYPE {
+    let (second, first) = match tx_type {
         IDTX => (Identity, Identity),
         DCT_DCT => (Dct, Dct),
         ADST_DCT => (Adst, Dct),
@@ -252,68 +335,64 @@ fn inv_txfm_add_rust<const W: usize, const H: usize, const TYPE: TxfmType, BD: B
         H_FLIPADST => (Identity, FlipAdst),
         V_ADST => (Adst, Identity),
         V_FLIPADST => (FlipAdst, Identity),
-        WHT_WHT if (W, H) == (4, 4) => return inv_txfm_add_wht_wht_4x4_rust(dst, coeff, bd),
+        WHT_WHT if (w, h) == (4, 4) => {
+            return inv_txfm_add_wht_wht_4x4_rust(dst, coeff, bd);
+        }
         _ => unreachable!(),
     };
 
-    fn resolve_1d_fn(r#type: Type, n: usize) -> Itx1dFn {
-        match (r#type, n) {
-            (Identity, 4) => rav1d_inv_identity4_1d_c,
-            (Identity, 8) => rav1d_inv_identity8_1d_c,
-            (Identity, 16) => rav1d_inv_identity16_1d_c,
-            (Identity, 32) => rav1d_inv_identity32_1d_c,
-            (Dct, 4) => rav1d_inv_dct4_1d_c,
-            (Dct, 8) => rav1d_inv_dct8_1d_c,
-            (Dct, 16) => rav1d_inv_dct16_1d_c,
-            (Dct, 32) => rav1d_inv_dct32_1d_c,
-            (Dct, 64) => rav1d_inv_dct64_1d_c,
-            (Adst, 4) => rav1d_inv_adst4_1d_c,
-            (Adst, 8) => rav1d_inv_adst8_1d_c,
-            (Adst, 16) => rav1d_inv_adst16_1d_c,
-            (FlipAdst, 4) => rav1d_inv_flipadst4_1d_c,
-            (FlipAdst, 8) => rav1d_inv_flipadst8_1d_c,
-            (FlipAdst, 16) => rav1d_inv_flipadst16_1d_c,
-            _ => unreachable!(),
-        }
-    }
+    let first_1d_fn = resolve_1d_fn(first, w);
+    let second_1d_fn = resolve_1d_fn(second, h);
 
-    let first_1d_fn = resolve_1d_fn(first, W);
-    let second_1d_fn = resolve_1d_fn(second, H);
-
-    // Right-sized scratch (was a fixed `[0; 64*64]` = 16 KB array zeroed every
-    // call; now `W*H` i32s = 64 B for 4x4 up to 16 KB for 64x64). The flat
-    // view through `as_flattened_mut` is `&mut [i32]` of length exactly W*H.
-    let mut tmp = [[0i32; W]; H];
-    if W == 8 && H == 8 && BD::BITDEPTH == 8 {
-        // Expose constant dimensions and transform functions to the compiler
-        // for the measured hot fallback; arithmetic shares the same body.
-        inv_txfm_add_body(
-            dst,
-            coeff,
-            eob,
-            W,
-            H,
+    match w * h {
+        ..=64 => itx_scratch::<64, BD>(
+            w,
+            h,
             shift,
             first_1d_fn,
             second_1d_fn,
             has_dc_only,
             bd,
-            tmp.as_flattened_mut(),
-        )
-    } else {
-        inv_txfm_add(
             dst,
             coeff,
             eob,
-            W,
-            H,
+        ),
+        65..=256 => itx_scratch::<256, BD>(
+            w,
+            h,
             shift,
             first_1d_fn,
             second_1d_fn,
             has_dc_only,
             bd,
-            tmp.as_flattened_mut(),
-        )
+            dst,
+            coeff,
+            eob,
+        ),
+        257..=1024 => itx_scratch::<1024, BD>(
+            w,
+            h,
+            shift,
+            first_1d_fn,
+            second_1d_fn,
+            has_dc_only,
+            bd,
+            dst,
+            coeff,
+            eob,
+        ),
+        _ => itx_scratch::<{ 64 * 64 }, BD>(
+            w,
+            h,
+            shift,
+            first_1d_fn,
+            second_1d_fn,
+            has_dc_only,
+            bd,
+            dst,
+            coeff,
+            eob,
+        ),
     }
 }
 
@@ -341,11 +420,11 @@ unsafe extern "C" fn inv_txfm_add_c_erased<
     // SAFETY: `fn itxfm::Fn::call` passes `coeff.len()` as `coeff_len`.
     let coeff = unsafe { slice::from_raw_parts_mut(coeff.cast(), coeff_len.into()) };
     let bd = BD::from_c(bitdepth_max);
-    inv_txfm_add_rust::<W, H, TYPE, BD>(dst, coeff, eob, bd)
+    inv_txfm_add_dyn::<BD>(W, H, TYPE, dst, coeff, eob, bd)
 }
 
 /// Scalar fallback for ITX when no function pointer table is available.
-/// Dispatches to `inv_txfm_add_rust` based on runtime (tx_size, tx_type).
+/// Dispatches to `inv_txfm_add_dyn` based on runtime (tx_size, tx_type).
 ///
 /// `pub(crate)` so a differential test can use the REAL reference as its
 /// oracle instead of transcribing one. A transcribed oracle can drift from
@@ -361,7 +440,7 @@ pub(crate) fn itxfm_add_scalar_fallback<BD: BitDepth>(
 ) {
     macro_rules! call {
         ($w:literal, $h:literal, $ty:expr) => {
-            inv_txfm_add_rust::<$w, $h, { $ty }, BD>(dst, coeff, eob, bd)
+            inv_txfm_add_dyn::<BD>($w, $h, $ty, dst, coeff, eob, bd)
         };
     }
     macro_rules! dispatch_type_16 {
@@ -486,7 +565,7 @@ impl itxfm::Fn {
                 let coeff_ptr = coeff.as_mut_ptr().cast();
                 let bd_c = bd.into_c();
                 let dst_ffi = FFISafe::new(&dst);
-                // SAFETY: Fallback `fn inv_txfm_add_rust` is safe; asm is supposed to do the same.
+                // SAFETY: Fallback `fn inv_txfm_add_dyn` is safe; asm is supposed to do the same.
                 unsafe { self.get()(dst_ptr, dst_stride, coeff_ptr, eob, bd_c, coeff_len, dst_ffi) }
             } else {
                 // Direct dispatch: no function pointers, no extern "C" ABI overhead.

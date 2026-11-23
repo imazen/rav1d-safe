@@ -133,6 +133,7 @@ fn reset_task_cur(c: &Rav1dContext, ttd: &TaskThreadData, mut frame_idx: c_uint)
 }
 
 #[inline]
+#[cfg_attr(target_family = "wasm", allow(dead_code))] // only reachable from worker threads
 fn reset_task_cur_async(ttd: &TaskThreadData, mut frame_idx: c_uint, n_frames: c_uint) {
     let first = ttd.first.load(Ordering::SeqCst);
     if frame_idx < first {
@@ -284,6 +285,7 @@ impl Rav1dTasks {
         self.cur_prev.set(Default::default());
     }
 
+    #[cfg_attr(target_family = "wasm", allow(dead_code))] // only reachable from worker threads
     pub fn remove(&self, t: Rav1dTaskIndex, prev_t: Rav1dTaskIndex) -> Option<Rav1dTask> {
         let next_t = self.index(t).next();
         if prev_t.is_some() {
@@ -318,6 +320,7 @@ impl Rav1dTasks {
     }
 
     #[inline]
+    #[cfg_attr(target_family = "wasm", allow(dead_code))] // only reachable from worker threads
     fn merge_pending_frame(&self, c: &Rav1dContext) -> bool {
         let merge = self.pending_tasks_merge.swap(false, Ordering::SeqCst);
         if merge {
@@ -387,6 +390,7 @@ impl AddAssign<u32> for Rav1dTaskIndex {
 }
 
 #[inline]
+#[cfg_attr(target_family = "wasm", allow(dead_code))] // only reachable from worker threads
 fn merge_pending(c: &Rav1dContext) -> c_int {
     let mut res = 0;
     for fc in c.fc.iter() {
@@ -547,6 +551,7 @@ pub(crate) fn rav1d_task_delayed_fg(c: &Rav1dContext, out: &mut Rav1dPicture, in
 }
 
 #[inline]
+#[cfg_attr(target_family = "wasm", allow(dead_code))] // only reachable from worker threads
 fn ensure_progress<'l, 'ttd: 'l>(
     ttd: &'ttd TaskThreadData,
     f: &Rav1dFrameContext,
@@ -571,6 +576,7 @@ fn ensure_progress<'l, 'ttd: 'l>(
 }
 
 #[inline]
+#[cfg_attr(target_family = "wasm", allow(dead_code))] // only reachable from worker threads
 fn check_tile(
     f: &Rav1dFrameData,
     task_thread: &Rav1dFrameContextTaskThread,
@@ -692,6 +698,7 @@ fn check_tile(
 }
 
 #[inline]
+#[cfg_attr(target_family = "wasm", allow(dead_code))] // only reachable from worker threads
 fn get_frame_progress(fc: &Rav1dFrameContext, f: &Rav1dFrameData) -> c_int {
     // Note that `progress.is_some() == c.fc.len() > 1`.
     let frame_prog = f
@@ -720,6 +727,7 @@ fn get_frame_progress(fc: &Rav1dFrameContext, f: &Rav1dFrameData) -> c_int {
 }
 
 #[inline]
+#[cfg_attr(target_family = "wasm", allow(dead_code))] // only reachable from worker threads
 fn abort_frame(c: &Rav1dContext, fc: &Rav1dFrameContext, error: Rav1dResult) {
     fc.task_thread
         .error
@@ -738,6 +746,7 @@ fn abort_frame(c: &Rav1dContext, fc: &Rav1dFrameContext, error: Rav1dResult) {
 }
 
 #[inline]
+#[cfg_attr(target_family = "wasm", allow(dead_code))] // only reachable from worker threads
 fn delayed_fg_task<'l, 'ttd: 'l>(
     ttd: &'ttd TaskThreadData,
     task_thread_lock: &'l mut Option<MutexGuard<'ttd, ()>>,
@@ -863,6 +872,7 @@ fn delayed_fg_task<'l, 'ttd: 'l>(
 /// Declared FIRST in the worker body so it drops LAST during unwind — every
 /// lock guard the panicking code held (including `ttd.lock`) is released
 /// before this fires, so taking `ttd.lock` here cannot self-deadlock.
+#[cfg_attr(target_family = "wasm", allow(dead_code))] // only reachable from worker threads
 struct WorkerPanicGuard<'a> {
     c: &'a Rav1dContext,
     thread_data: Arc<Rav1dTaskContextTaskThread>,
@@ -896,6 +906,7 @@ impl Drop for WorkerPanicGuard<'_> {
     }
 }
 
+#[cfg_attr(target_family = "wasm", allow(dead_code))] // only reachable from worker threads
 pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
     // The main thread will unpark us once `task_thread.c` is set.
     thread::park();
