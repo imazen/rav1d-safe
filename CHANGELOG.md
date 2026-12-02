@@ -21,7 +21,7 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
 
 - Bump `archmage` dependency and dev-dependency requirement to `0.9.33`.
 - Bump `enough` to `0.4.5`, `zenbench` dev-dependency to `0.1.11`, `zenutils-apidoc` runner to `0.1.1`, and `examples/rust-codec-workflow` `rgb` to `0.8.53` (preserving historical comparison pins), refresh lockfiles, and regenerate `docs/public-api/` snapshots under `zenutils-apidoc` `0.1.1`.
-- Admit archmage/magetypes 0.9.31-beta.1 in the current-main tool graph while retaining compatible stable requirements (`48e796ca`). Strict dual-bit-depth library lint and process-isolated release library tests pass.
+- Admit archmage/magetypes 0.9.31-beta.1 in the current-main tool graph while retaining compatible stable requirements (`2d184658`). Strict dual-bit-depth library lint and process-isolated release library tests pass.
 
 ### Breaking (0.7.0)
 - **The managed decoder is the whole public API.** `rav1d_safe::src` and `rav1d_safe::include`
@@ -41,7 +41,7 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
 - x86 warp put preserves the bounded destination prefix and a separate byte
   base for negative row strides at 8/10/12 bits. Scalar whole-plane oracles,
   both complete decoder suites and all forty runtime-tier/worker sidecar
-  configurations pass (`804a4e01`, `811a9728`). Public signatures and warp
+  configurations pass (`14484598`, `9457237d`). Public signatures and warp
   interpolation are unchanged.
 - x86 MC put/prep preserve signed row bases for negative-stride pictures. The
   8/10/12-bit helpers took a positive row offset after the dispatcher sliced
@@ -54,11 +54,11 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
   on and masked) fails on the parent and passes with the change; both complete
   suites, all 40 runtime-tier/worker sidecar configurations (803/803 each) and a
   paired timing matrix with A/A controls show no measurable cost: 1-worker
-  A/B medians -0.66%..+0.20% against A/A -0.28%..+0.55% (`54f78fb2`).
+  A/B medians -0.66%..+0.20% against A/A -0.28%..+0.55% (`21098660`).
 - x86 byte MC preserves signed source row addressing in bounded reference
   windows and avoids inactive four-tap vertical reads. Negative-stride
-  scalar parity and held-write extent regressions pass (`5fa78cd9`).
-- Check every timed decoder pass against the nonzero warm-up frame count before reporting benchmark timings (`7e48ed12`). Benchmark decode, drain and flush errors now fail before results; malformed and valid-frame controls cover decode-error rejection.
+  scalar parity and held-write extent regressions pass (`6087bf3d`).
+- Check every timed decoder pass against the nonzero warm-up frame count before reporting benchmark timings (`89f89ece`). Benchmark decode, drain and flush errors now fail before results; malformed and valid-frame controls cover decode-error rejection.
 - ARM MC preserves signed source pitches through put/prep and retains the
   full bounded source slice for backward row walks. Expanded 8/10/12-bit
   parity, full native suites and both sidecar matrices pass.
@@ -71,10 +71,10 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
 - The `decode_md5` conformance example caps archmage tokens alongside CPU
   masks so scalar/tier selections reach their actual fallbacks. Native ARM
   and x86 worker guard tests pass and fail disabling mutations; CI runs
-  both (`da9354be`). Production managed CPU-mask behavior is unchanged.
+  both (`abd49885`). Production managed CPU-mask behavior is unchanged.
 - Default conformance extraction serializes excluded sanitizer rows with the
   same seven-column shape as MD5 rows; the end-to-end protocol gate now runs
-  in CI (`54279978` restores extraction).
+  in CI (`cc0a2b1e` restores extraction).
 - Thread cleanup observes worker OS names for up to one second before its
   unchanged four-worker assertion; a three-worker mutation still fails.
 - Release all-target lint recipes pass on native ARM in tracked and untracked
@@ -84,7 +84,7 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
   missing/empty corpus data fails instead of passing without decoding.
 - Restore the missing symbol-count argument in the ARM assembly adapt16 call;
   native ARM `asm` and `c-ffi` compile checks pass. Included with formatting
-  in `a076772f`.
+  in `576072f1`.
 - Safe ARM MC put/prep reserve the interpolation window instead of whole
   reference planes, allowing concurrent reconstruction outside that window.
   A held-write regression checks both reservations against scalar output.
@@ -163,8 +163,8 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
   one-worker 8-bit medians improve 1.038–1.956% tracked and 1.486–2.181%
   untracked on Zen 4; no four-worker or 10-bit gain is established.
   [Full gates and controlled measurements](docs/MC_PAIR_WINDOW_REVIEW.md)
-  (`db99aac2`, `286f8a42`).
-- Record the matched archmage 0.9.29/0.9.30 A/B comparison (`c23e8cfd`):
+  (`2f21266d`, `49d3fad1`).
+- Record the matched archmage 0.9.29/0.9.30 A/B comparison (`03c44cab`):
   a small tracked 1080p slowdown, variable four-worker results, and exact
   grain-enabled output parity. See [measurements and limits](docs/ARCHMAGE_PERF_AB.md).
 - Pin archmage 0.9.30 to reviewed revision `e2dbab6`, including the token-cache
@@ -242,7 +242,7 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
   they armed (`RAV1D_LF_HULL`, `RAV1D_LF_PERROW`, `RAV1D_LF_DOUBLE`,
   `RAV1D_RECT_HULL`, `RAV1D_CDEF_DOUBLE`, `RAV1D_PIN_SHIFT`). Shipped behaviour
   is unchanged. `rav1d-disjoint-mut`'s `zerocopy` feature is gone (the cast API it gated is now
-  unconditional). Reproduce any removed arm at `087242f1`; the full
+  unconditional). Reproduce any removed arm at `8c9b86c7`; the full
   table is in [docs/DIAGNOSTIC_FEATURES.md](docs/DIAGNOSTIC_FEATURES.md).
 
 ### Added
@@ -274,10 +274,10 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
 - Release provenance record mapping all 19 published `rav1d-safe` and
   `rav1d-disjoint-mut` versions to their source commits, with
   `tools/verify-published-provenance.py` to regenerate and check it
-  ([docs/RELEASE_PROVENANCE.md](docs/RELEASE_PROVENANCE.md), c836e7d).
+  ([docs/RELEASE_PROVENANCE.md](docs/RELEASE_PROVENANCE.md), 8c2cca4).
 - Retroactive release tags for six versions published before the tagging habit:
   `v0.1.0`, `v0.3.0`, `rav1d-disjoint-mut-v0.1.0`, `-v0.1.1`, `-v0.2.1` and
-  `-v0.3.0`, each verified to reproduce its published archive (c836e7d).
+  `-v0.3.0`, each verified to reproduce its published archive (8c2cca4).
 
 ## [0.6.0] - 2026-09-08
 
@@ -324,7 +324,7 @@ Migration notes and validation history are in
   borrowing APIs are unchanged. Evidence and tests:
   [shared scratch sharding](benchmarks/tracker-sharding-2026-09-07/README.md).
 - **`sgr_ab_{8,16}bpc` now state their box-sum range invariant** under
-  `#[cfg(debug_assertions)]` (`b2d76b7`): `a` in `[0, n * px_max^2]`, `b` in
+  `#[cfg(debug_assertions)]` (`3b3fbbf`): `a` in `[0, n * px_max^2]`, `b` in
   `[0, n * px_max]`, checked over the row `boxsum_*` just wrote. That invariant
   is what makes the *checked* `a * n - b * b` overflow-free (`n * a` peaks near
   4.1e7, `p * s` near 4.24e9 at `n == 9, s == 3236`, the largest
@@ -336,7 +336,7 @@ Migration notes and validation history are in
   are used by `src/looprestoration.rs` and `src/safe_simd/looprestoration.rs`,
   so the three tiers do not disagree. Release codegen is unchanged.
 - **Corrected a false claim in `looprestoration_arm.rs`'s module header**
-  (`b2d76b7`). It said `x * b * sgr_one_by_x` "genuinely overflows at 12bpc
+  (`3b3fbbf`). It said `x * b * sgr_one_by_x` "genuinely overflows at 12bpc
   (255 * 102375 * 455 = 1.19e10)"; that multiplies the `n == 25` sum bound by
   the `n == 9` constant, which cannot co-occur. The true worst cases are
   4,281,322,500 (`n == 25`) and 4,276,101,375 (`n == 9`), both inside
@@ -344,7 +344,7 @@ Migration notes and validation history are in
   reference's `c_uint` does — but on the correct justification.
 - **Third-party lockfile refreshed within the existing requirements** — no
   manifest requirement changed, so this is a `Cargo.lock` move only and every
-  version stays inside the range the manifests already declared (`5b5cbfb`).
+  version stays inside the range the manifests already declared (`31717e2`).
   31 crates advanced, notably `md5` 0.8.0 → 0.8.1 (the hasher behind the
   committed-vector MD5 gate), `libc` 0.2.186 → 0.2.189 (the `c-ffi` errno
   mapping), `cc` 1.2.64 → 1.4.4, `zerocopy` 0.8.52 → 0.8.56 and `bitflags`
@@ -355,13 +355,13 @@ Migration notes and validation history are in
   `decode_md5_committed` passes unchanged — no committed MD5 moved.
 
 ### Fixed
-- Re-export `Strictness` at the crate root and document downstream `Settings` construction (#525; `d51f2a76`).
-- Keep x86 film-grain image reservations within each processed block row, fixing checked multi-thread decode panics (`c2a7dfd7`).
+- Re-export `Strictness` at the crate root and document downstream `Settings` construction (#525; `3bb7b27f`).
+- Keep x86 film-grain image reservations within each processed block row, fixing checked multi-thread decode panics (`5bc8fe26`).
 
-- ARM film-grain decoding uses row-scoped picture reservations, avoiding dev-profile panics with tile threading (#526; `83fa5d3e`, regression coverage `69b6c704`).
-- Film-grain worker panic cleanup preserves surviving workers' shared state and returns through the decode-error path (#526; `56601c91`).
+- ARM film-grain decoding uses row-scoped picture reservations, avoiding dev-profile panics with tile threading (#526; `79635f75`, regression coverage `ae5aca5b`).
+- Film-grain worker panic cleanup preserves surviving workers' shared state and returns through the decode-error path (#526; `782af437`).
 - **Every gate for the aarch64 loop-restoration overflow bug ran only in
-  `--release`, where the bug is invisible** (`45d13f4`, `b2d76b7`). A
+  `--release`, where the bug is invisible** (`f0bb764`, `3b3fbbf`). A
   debug-profile consumer of the published `0.5.7` crashed decoding
   `8-bit/issues/320_tennis.ivf` with `attempt to multiply with overflow` at
   `looprestoration_arm.rs:465:30`. Column 30 of that line is
@@ -370,7 +370,7 @@ Migration notes and validation history are in
   `row_offset == 0`, so the index multiply overflows. With `overflow-checks`
   OFF it wraps to the byte offset the code intended and the decode proceeds —
   the failure exists **only in the dev profile**.
-  The arithmetic was fixed on 2026-06-16 (`da53bfa`, issue #14) by adopting the
+  The arithmetic was fixed on 2026-06-16 (`c78ae74`, issue #14) by adopting the
   x86 tier's `aa_base = (row + 1) * STRIDE + 2` form, and that fix is in
   `0.6.0`; `0.5.7` is the last published release and still carries it. What was
   left on `main` was a **guard that could not fire**: the regression vectors
@@ -410,11 +410,11 @@ Migration notes and validation history are in
     docs instead of living only in the assert. Harnesses allocate through a new
     `safe_simd::aligned_plane`. The assert is unchanged — a copy fallback would
     be wrong, since c-ffi callers read their results back out of the buffer
-    (`aafbdde`, `dea41fe`).
+    (`82ea880`, `59254fe`).
   - `cargo clippy --features probe-sites -- -D warnings` failed on
     `crates/rav1d-disjoint-mut/src/site_probe.rs` (`unnecessary_cast`,
     `unnecessary_sort_by`); no clippy leg covered that feature. Both fixed
-    behaviour-identically (`77b6be4`).
+    behaviour-identically (`1aa7dd5`).
 - **The x86_64 loop filter's H window ran off the end of its picture row**
   (#524). The vertical-edge (`is_v == false`) compact read window was sized
   from the plane's worst case — 3 columns before the edge and 5 after for
@@ -646,7 +646,7 @@ Migration notes and validation history are in
   can be**: the x86_64 target compiles and passes `fuzz_regression` under
   Rosetta, which does not expose AVX2, so the kernel itself ran only on the
   farm — the before-evidence is the farm's own run of this artifact against
-  `d26c404` (whose line 5337 is byte-identical to `main` before this fix); the
+  `602f260` (whose line 5337 is byte-identical to `main` before this fix); the
   after-evidence is CI's `ubuntu-latest` `fuzz_regression` leg.
 
 - **aarch64 16bpc bilinear MC sliced two source rows the kernel never reads,
@@ -673,7 +673,7 @@ Migration notes and validation history are in
   points, panics grouped by site.
 
 - **`--features c-ffi` without `asm` failed to build any test target**
-  (`src/safe_simd/ipred_arm.rs`, `src/safe_simd/itx_arm_parity.rs`, edfddee).
+  (`src/safe_simd/ipred_arm.rs`, `src/safe_simd/itx_arm_parity.rs`, 41ab2c3).
   The `cfl_parity` and `itx_arm_parity` modules round-trip their scratch buffer
   through `Rav1dPictureDataComponent::copy_pixels_to`, which is declared
   `#[cfg(not(feature = "c-ffi"))]`, but both gated themselves on
@@ -718,7 +718,7 @@ Migration notes and validation history are in
   crossing a superblock boundary: level 2 (reach 7) has >= 16 rows of headroom,
   level 1 (reach 4) >= 8, level 0 (reach 2) >= 4. At every level-0 edge in the
   last 4-row band the window therefore read 3 rows into the NEXT superblock
-  row, which since `054e2ed` dropped the frame-global deblock barrier is being
+  row, which since `8ecb6da` dropped the frame-global deblock barrier is being
   written concurrently. Reproduced as 4 aborts per 358-vector `8-bit/data` pass
   at t=8 (the failing set is a timing window, not content — three passes named
   seven different vectors), with both sides identified by a
@@ -838,7 +838,7 @@ Migration notes and validation history are in
   rows target serves both planes while a 4:2:0 chroma tap window is half the
   luma one, worth ~0.7% there. Still open: no x86_64 leg, no held-out size for
   `ROWS_PER_BLOCK_MIN` (the new `__rpb_{2,8,16}` ladder is for re-fitting it and
-  was not swept), no 4:4:4 / 12-bit / inter content. (318a4bc, f97a168, c2b5d0f)
+  was not swept), no 4:4:4 / 12-bit / inter content. (819b872, f97a168, 9ccd6d5)
 - **Feature rename in the shard ladder**: `bps-rows` is gone (it is the default,
   and a flag for the default can never fail) and `bps-blocks` is new — the
   block-count rule that shipped before this, and the base arm any A/B against
@@ -846,7 +846,7 @@ Migration notes and validation history are in
   turns the derived rule off, so the ladder stays a clean re-fit instrument.
   Added `rpb-2` / `rpb-8` / `rpb-16` (the ladder for the constant that actually
   ships) and `probe-shiftpin` (`RAV1D_PIN_SHIFT="<stride>:<shift>,…"`, the only
-  instrument that separates a luma shift from a chroma one). (318a4bc, c2b5d0f)
+  instrument that separates a luma shift from a chroma one). (819b872, 9ccd6d5)
 - **The zerocopy slice cast no longer puts a 112-byte cold-error frame on the
   10-bit hot path** (`crates/rav1d-disjoint-mut/src/lib.rs`). `.unwrap()` on
   `mut_from_bytes`/`ref_from_bytes` required a several-word `CastError` to be
@@ -892,7 +892,7 @@ Migration notes and validation history are in
   has the best CPU geomean; on wall geomean it ties `bps-half`. Not enabled: one
   cell (512x576) is an unexplained 7% miss, and there is no 10-bit, 4:4:4 or
   x86_64 leg. Corpus 766/766 at t=1 and t=8 on both the default build and the
-  arm. (dad8f15, eb4169c) **Superseded 2026-08-11: `__bps_rows` is now the
+  arm. (2cfabb7, 7f58914) **Superseded 2026-08-11: `__bps_rows` is now the
   DEFAULT (see the Changed entry above), the 512x576 miss did not reproduce, and
   a 10-bit leg landed; the 4:4:4 and x86_64 legs are still missing.**
 - `examples/decode_md5 --threads N` (was hardcoded to 1) and an `__ablate`
@@ -901,11 +901,11 @@ Migration notes and validation history are in
   rather than a header flag. The census corrects a committed claim: "CDEF
   executes zero blocks at 512x288" is a property of the DOWNSCALED size-ladder
   vector, not of the size — a 1:1 crop at that size runs 63,488 units/frame.
-  (dad8f15)
+  (2cfabb7)
 - `scripts/perf/av1_tile_info.py`, which parses tile_cols/tile_rows out of an
   AVIF's AV1 bitstream. libaom clamps a `--tilecolslog2` request against the
   frame's superblock count and the encoder log records only the request, so an
-  unnoticed clamp turns a multi-tile cell into a silently void one. (dad8f15)
+  unnoticed clamp turns a multi-tile cell into a silently void one. (2cfabb7)
 - **10/12-bit inverse transforms now have an aarch64 NEON tier**
   (`src/safe_simd/itx_arm_hbd.rs`). `itxfm_add_dispatch` had been 8bpc-only on
   purpose: the `itx_arm_neon_*` kernels hold transform state in `int16x8_t`,
@@ -950,14 +950,14 @@ Migration notes and validation history are in
   `ROADMAP_SIMD_PORTING.md` R3 and `benchmarks/lr_arm_vs_reference_2026-08-07.meta`.
 ### Changed
 - **`rav1d-disjoint-mut`: releasing a borrow no longer takes the shard lock**
-  (`1f09769`). The occupancy bitmap moved out of the lock-protected record
+  (`c485744`). The occupancy bitmap moved out of the lock-protected record
   block into an `AtomicU8` on the shard, so `remove` is one `fetch_and` against
   the `fetch_or` a registration publishes with. Registration is unchanged and
   still re-reads `state` inside its lock (the wide-list TOCTOU fix in
-  `4af62ae`). New `threaded_churn_leaks_no_slots` test, mutation-proven against
+  `45197b1`). New `threaded_churn_leaks_no_slots` test, mutation-proven against
   the lost-update shape it guards. Isolated effect on decode: -0.9%.
 - **`rav1d-disjoint-mut`: the borrow-tracker block shift is re-openable, and can
-  size itself from the buffer** (`c003d2f`). Profiling by CALLER rather than by
+  size itself from the buffer** (`60f2dd8`). Profiling by CALLER rather than by
   symbol showed the tracker's cost is the shard cache line, not the
   registration — a strided access pays one line per ROW, and the single largest
   consumer is `rav1d_prepare_intra_edges`' 1-pixel-wide left-column read (9.19%
@@ -969,7 +969,7 @@ Migration notes and validation history are in
   agree, which the module header now states, and the premise is mutation-proven
   (making consecutive registrations disagree by one bit fails
   `cross_shard_overlaps_are_all_caught`).
-- **The adaptive shift is now the DEFAULT for a threaded decode** (`fd5239f`),
+- **The adaptive shift is now the DEFAULT for a threaded decode** (`04fe51d`),
   with serial decode left byte-for-byte on the old constant — the same split,
   for the same reason, as `SHARDS_SERIAL` vs `SHARDS_CONCURRENT`. Idle box,
   median of 5, zero foreign, ms/frame: v4k_8tile 131.3 -> 119.8 at t=4 and
@@ -985,7 +985,7 @@ Migration notes and validation history are in
   Record: `benchmarks/tracker_blockshift_2026-08-08.meta`, raw
   `benchmarks/tracker_blockshift_confirm_2026-08-08.tsv`.
 - **`held-row-guards` (default off), a measured negative kept on purpose**
-  (`94f1bdb`). `WithOffset::block_mut`'s compact path can hold its per-row
+  (`1d48e98`). `WithOffset::block_mut`'s compact path can hold its per-row
   MUTABLE guards across the kernel instead of taking immutable ones to read and
   mutable ones to write back, halving registrations from `2h` to `h` with
   byte-identical extents and 766/766 correctness. It measures null, and
@@ -1050,7 +1050,7 @@ Migration notes and validation history are in
   added. Bit-identical decode output: the whole-corpus MISMATCH set (4,945
   lines, 2,845 distinct triples across 5 CPU tiers x 989 vectors) is unchanged,
   and frame md5 matches on all 7 local vectors at every thread count.
-  `benchmarks/lf_neon_2026-08-07.meta` (3b44f6d, d751493, a5606dc).
+  `benchmarks/lf_neon_2026-08-07.meta` (1effc70, d751493, 4ce7a12).
 - **The borrow tracker's shard set is sized from the declared decode
   parallelism, and 8-bit decode no longer gets slower past 4 threads**
   (`crates/rav1d-disjoint-mut/src/tracker_shard.rs`, `set_parallelism`). On a
@@ -1074,7 +1074,7 @@ Migration notes and validation history are in
   larger shard array itself and is not recovered. Bit-identical output at every
   arm and thread count; `tests/wide_exclusion.rs` gates the wide path's
   exclusion with a race that fails on a deliberately shortened prefix.
-  `benchmarks/p3_inversion_2026-08-07.meta` (14873a6).
+  `benchmarks/p3_inversion_2026-08-07.meta` (938ba1b).
 - **The `DisjointMut` borrow tracker is address-block sharded, and tile
   threading now scales** (`crates/rav1d-disjoint-mut/src/tracker_shard.rs`). Each
   instance's tracker is split into 32 independently locked, cache-line-isolated
@@ -1093,8 +1093,8 @@ Migration notes and validation history are in
   1.36x now). Costs, measured and not yet diagnosed: 10-bit content is 6-11%
   slower single-threaded, and 256x144 is 4.5-6.8% slower at every thread count.
   Bit-identical output at every thread count and every arm.
-  `benchmarks/shard_tracker_2026-08-07.meta` (91169df, e1a3e85, 1401cb3,
-  f01ada8).
+  `benchmarks/shard_tracker_2026-08-07.meta` (b8a55fd, e1a3e85, 1401cb3,
+  8966c9f).
 - `DisjointMut::tracker` is boxed, so the wrapper is pointer-sized: this drops
   `Rav1dTaskContext` well under its 48 KiB stack-weight gate.
 
@@ -1202,7 +1202,7 @@ feature renamed to `__simd_test`), hence 0.6.0 rather than a 0.5.x patch.
   (no valid-stream pixel change); `decode_md5_committed` stays bit-exact; and the
   5,880-input `decode_obu` corpus shows zero `differential_dav1d` divergence.
 - **aarch64 NEON 16bpc motion-compensation blend dst-slice overshoot** (issues
-  #417–#421, commit 5a208de). The non-asm (default, safe-Rust SIMD) BPC16 path of
+  #417–#421, commit 161d747). The non-asm (default, safe-Rust SIMD) BPC16 path of
   seven aarch64 MC blend dispatchers — `avg`, `w_avg`, `mask`, `blend`,
   `blend_dir` (vertical + horizontal) and `w_mask` — sized the destination `u16`
   slice as `(h*stride + w)*2`, but `narrow_guard_mut` sizes the dst guard to only
@@ -1253,14 +1253,14 @@ feature renamed to `__simd_test`), hence 0.6.0 rather than a 0.5.x patch.
   (`<1>` vs `<2>`), a spurious/absent rect2 `√2` input scale, eob row-group skips
   that dropped non-zero rows, a 32x8 that ran the wrong (rect2) row kernel, and
   an off-by-1 DC path — all fixed bit-exact while keeping the NEON kernels. The
-  earlier release shipped a temporary generic-scalar fallback (a6bc4d57); this
+  earlier release shipped a temporary generic-scalar fallback (6386e04d); this
   removes it and re-enables the (now correct) NEON itx by default. Verified
   end-to-end as identical YUV MD5 to x86 on native arm64; `tests/decode_md5_committed.rs`
   guards it in CI on x86 **and** native arm64. The dispatch mapping was always
   correct (itx.rs uses a deliberately flipped row/col convention) — the bug was
   in the SIMD arithmetic.
 - **aarch64 16bpc loop-restoration no longer panics on threaded decode**
-  (issue #14, fixed upstream of this entry by da53bfa3): `selfguided_filter_16bpc`
+  (issue #14, fixed upstream of this entry by c78ae743): `selfguided_filter_16bpc`
   / `boxsum3_16bpc` in `looprestoration_arm` wrote one element past the
   `68×390 = 26520` box-sum buffer (`index out of bounds: len is 26520 but the
   index is 26520`) on Apple-Silicon/Graviton decodes of 16-bit content. Now
@@ -1350,7 +1350,7 @@ feature renamed to `__simd_test`), hence 0.6.0 rather than a 0.5.x patch.
   `for_each_token_permutation` acquires — so token state is stable end-to-end.
   Test-only change; decoder parallelism, performance, and accuracy unchanged.
 - **`Rav1dTaskContext` no longer costs ~275 KB of stack per construction site**
-  (2b311a5d, issue #15): the 250 KB `scratch` buffer is now a
+  (b7e37516, issue #15): the 250 KB `scratch` buffer is now a
   `Box<TaskContextScratch>` allocated zeroed directly on the heap via
   zerocopy's `new_box_zeroed()` — no stack temporary exists at any point.
   Previously `rav1d_open` reserved the full-size slot in its frame even on
@@ -1385,7 +1385,7 @@ feature renamed to `__simd_test`), hence 0.6.0 rather than a 0.5.x patch.
 Memory-safety release. Supersedes 0.5.6 (yanked).
 
 ### Fixed
-- **Depend on `rav1d-disjoint-mut 0.3.1`** (was `0.3.0`). The published 0.3.0 (2026-02-14) predated two safety fixes that existed only locally: the `PicBuf::from_vec_aligned` arithmetic-overflow OOB (reachable on 32-bit with crafted picture dimensions) and the index-trait sealing soundness fix. 0.5.6 was built against the stale registry 0.3.0 and shipped without them; 0.5.7 pulls the fixed 0.3.1. (dd60e0a)
+- **Depend on `rav1d-disjoint-mut 0.3.1`** (was `0.3.0`). The published 0.3.0 (2026-02-14) predated two safety fixes that existed only locally: the `PicBuf::from_vec_aligned` arithmetic-overflow OOB (reachable on 32-bit with crafted picture dimensions) and the index-trait sealing soundness fix. 0.5.6 was built against the stale registry 0.3.0 and shipped without them; 0.5.7 pulls the fixed 0.3.1. (9c91acb)
 - **Harden the picture allocator size arithmetic** (`alloc_picture_data`): `round_up` and the per-plane `sz + RAV1D_PICTURE_ALIGNMENT` were unchecked adds that could wrap on 32-bit for plane sizes just below `usize::MAX`, yielding an under-sized allocation. Both now use `checked_add` and surface `ENOMEM` instead of wrapping.
 
 ## [0.5.6] - 2026-05-26
@@ -1402,60 +1402,60 @@ flat on AVX2-double-pump CPUs like Zen4) plus two ISA-independent dav1d algorith
 (per-change interleaved A/B measurements in `benchmarks/decode_coefs_index_offset_2026-05-26.md`).
 
 ### Performance — inverse transforms
-- i16-packed `pmaddwd` DCT row passes for 8bpc dct8/dct16/dct32 (`dct{8,16,32}_row_pass_i16_simd`), replacing the i32 `mullo_epi32` path. `_mm256_madd_epi16` (5c Zen3) does a multiply-add per pair where i32 needed `mullo`+`add` (10c). Bit-exact vs scalar reference across seeded fuzz; wired into the live 8x8/16x16/32x32 transforms (b660acc, 04ff4cf, 94fa376)
-- i16-packed `pmaddwd` DCT column passes (`dct{8,16,32}_col_pass_i16`) — completes the full i16 row+col pipeline for 8bpc DCT_DCT, extended to all 8bpc DCT-32 column sites (16x32/64x32/8x32) with runtime 8bpc/16bpc dispatch (aeba194, 1f2fd70, 802e22c)
-- SIMD row 1D transforms for 8bpc dct8/16/32 across all sizes (8x8/8x16/8x32; 16x8/16x16/16x32/16x64; 32x8/32x16/32x32/32x64) + 16x16 dct/adst/flipadst-row mixed variants via `impl_16x16_transform_simd_row_{dct,adst}_col!` macros (464bcc3, edd008a, 6becd5b, 0caef66, a6a8457)
-- DC-only fast path for DCT_DCT when `eob == 0` — broadcasts the scaled DC via width-tiered AVX2/SSE2/scalar `dc_only_add_{8,16}bpc` instead of running the full 2-pass transform (33f7402)
-- Right-size scalar `inv_txfm_add` tmp buffer: 16 KB stack `[0; 64*64]` → const-generic `[[0i32; W]; H]`, dropping per-call memset (was ~3% of profile) (96e93d7)
-- 8x8 add-to-dst: contiguous `loadu_256!` replaces 8× `_mm_set_epi32` scatter (27 `vmovd`/block) (ac490f9)
+- i16-packed `pmaddwd` DCT row passes for 8bpc dct8/dct16/dct32 (`dct{8,16,32}_row_pass_i16_simd`), replacing the i32 `mullo_epi32` path. `_mm256_madd_epi16` (5c Zen3) does a multiply-add per pair where i32 needed `mullo`+`add` (10c). Bit-exact vs scalar reference across seeded fuzz; wired into the live 8x8/16x16/32x32 transforms (4569345, 04ff4cf, bd232ef)
+- i16-packed `pmaddwd` DCT column passes (`dct{8,16,32}_col_pass_i16`) — completes the full i16 row+col pipeline for 8bpc DCT_DCT, extended to all 8bpc DCT-32 column sites (16x32/64x32/8x32) with runtime 8bpc/16bpc dispatch (aeba194, 1f2fd70, 363d3fc)
+- SIMD row 1D transforms for 8bpc dct8/16/32 across all sizes (8x8/8x16/8x32; 16x8/16x16/16x32/16x64; 32x8/32x16/32x32/32x64) + 16x16 dct/adst/flipadst-row mixed variants via `impl_16x16_transform_simd_row_{dct,adst}_col!` macros (79a1608, edd008a, 6becd5b, 0caef66, 5eddc9e)
+- DC-only fast path for DCT_DCT when `eob == 0` — broadcasts the scaled DC via width-tiered AVX2/SSE2/scalar `dc_only_add_{8,16}bpc` instead of running the full 2-pass transform (0733049)
+- Right-size scalar `inv_txfm_add` tmp buffer: 16 KB stack `[0; 64*64]` → const-generic `[[0i32; W]; H]`, dropping per-call memset (was ~3% of profile) (d43a9ee)
+- 8x8 add-to-dst: contiguous `loadu_256!` replaces 8× `_mm_set_epi32` scatter (27 `vmovd`/block) (fbed4ec)
 
 ### Performance — loopfilter
-- Token upgrade `X64V2Token` (SSE4.2) → `Desktop64`/`X64V3Token` (AVX2+FMA+BMI2) — unlocks YMM-width loopfilter. `cargo asm` confirms YMM in the dispatcher (was 0) (aa23eb8)
-- YMM x8 widen for wd=4/8/16 v-filter and wd=8 h-filter: when two adjacent edges share a filter level, one 8-lane kernel processes both. wd=6 h-filter newly SIMD (was scalar). 4K AVIF loopfilter share ~9% → measurably reduced; ratio 1.60 → ~1.51 (c320fa1, 70576f3, cb09031, a2c2b24, 40b6b3e)
-- Hoist target_feature region to outer dispatch + `#[arcane]`→`#[rite]` inner conversions so per-edge SIMD inlines into the per-superblock region (eee9005, 2d0d05c, f018bb5, ffbdca4)
+- Token upgrade `X64V2Token` (SSE4.2) → `Desktop64`/`X64V3Token` (AVX2+FMA+BMI2) — unlocks YMM-width loopfilter. `cargo asm` confirms YMM in the dispatcher (was 0) (4b6dc67)
+- YMM x8 widen for wd=4/8/16 v-filter and wd=8 h-filter: when two adjacent edges share a filter level, one 8-lane kernel processes both. wd=6 h-filter newly SIMD (was scalar). 4K AVIF loopfilter share ~9% → measurably reduced; ratio 1.60 → ~1.51 (c498e4b, 70576f3, cb09031, a2c2b24, f43c1b6)
+- Hoist target_feature region to outer dispatch + `#[arcane]`→`#[rite]` inner conversions so per-edge SIMD inlines into the per-superblock region (3c60e04, 2d0d05c, f018bb5, c78e2f0)
 
 ### Performance — other
-- SIMD `cfl_ac_dispatch` (4:2:0/4:2:2/4:4:4 8bpc) — `cfl_ac_rust` profile share 1.49% → 1.05% (6512b9b, d48656c)
-- `ctx_refill` bulk 8-byte BSWAP load via `u64::from_be_bytes`, matching dav1d's 5-instruction refill (4e145dc)
-- `with_pixel_guard_immut` + `decode_coefs` immutable a/l context slices + per-block guard fusion — reduces BorrowTracker traffic in `recon.rs`/`ipred_prepare.rs` hot paths (475e61d, 9f3ad5c, c33050e)
+- SIMD `cfl_ac_dispatch` (4:2:0/4:2:2/4:4:4 8bpc) — `cfl_ac_rust` profile share 1.49% → 1.05% (7cb21b2, b5b3e87)
+- `ctx_refill` bulk 8-byte BSWAP load via `u64::from_be_bytes`, matching dav1d's 5-instruction refill (a12584f)
+- `with_pixel_guard_immut` + `decode_coefs` immutable a/l context slices + per-block guard fusion — reduces BorrowTracker traffic in `recon.rs`/`ipred_prepare.rs` hot paths (c094613, 9f3ad5c, 05e5e29)
 
 ### Performance — dav1d algorithmic ports (ISA-independent, help all CPUs)
-- `decode_coefs` index-offset optimization (dav1d `5ef6b241` + fix `63bf075a`): cache `slw`/`slh`/`tx2dszctx`, derive the eob context via shifts, and for `TX_CLASS_2D` index the `levels` scratch by `rc`/`rc_i` directly — dropping a per-coefficient `imul` in the single hottest loop of the profile (decode_coefs ~45% of 4K AVIF). **~2.6%** faster 4K AVIF (checked). Bit-exact: 14/14 MD5 + 6/6 cross-level conformance. (Our port matches dav1d's *fixed* form; the original `5ef6b241` had an `if (TX_CLASS_2D)` typo that disabled the hot-loop win in dav1d until June 2025.) (e24b479)
-- itx EOB pruning (dav1d `ca83ee6d`): in `dct{32,16}_row_pass_i16_simd`, OR-reduce each 8-row batch (fused with the existing column load) and skip the butterfly+transpose for all-zero batches via `_mm_testz_si128` — self-evidently bit-exact (`out` is pre-zeroed). 32x32: **−0.8% mean / −1.6% median** 4K AVIF; 16x16: neutral on photos, helps sparse content. New sparse-batch unit tests. (ab61fc3, 8bf5e84)
+- `decode_coefs` index-offset optimization (dav1d `5ef6b241` + fix `63bf075a`): cache `slw`/`slh`/`tx2dszctx`, derive the eob context via shifts, and for `TX_CLASS_2D` index the `levels` scratch by `rc`/`rc_i` directly — dropping a per-coefficient `imul` in the single hottest loop of the profile (decode_coefs ~45% of 4K AVIF). **~2.6%** faster 4K AVIF (checked). Bit-exact: 14/14 MD5 + 6/6 cross-level conformance. (Our port matches dav1d's *fixed* form; the original `5ef6b241` had an `if (TX_CLASS_2D)` typo that disabled the hot-loop win in dav1d until June 2025.) (9472a01)
+- itx EOB pruning (dav1d `ca83ee6d`): in `dct{32,16}_row_pass_i16_simd`, OR-reduce each 8-row batch (fused with the existing column load) and skip the butterfly+transpose for all-zero batches via `_mm_testz_si128` — self-evidently bit-exact (`out` is pre-zeroed). 32x32: **−0.8% mean / −1.6% median** 4K AVIF; 16x16: neutral on photos, helps sparse content. New sparse-batch unit tests. (8844943, 8f05f44)
 
 ### Added — AVX-512 (x86-64-v4 / ICL) and modern-ARM SIMD tiers
 All bit-exact vs the AVX2/scalar reference (14/14 MD5). On AVX2-double-pump hardware (Zen4) these bench flat; the benefit lands on native-512 execution units (Intel Ice Lake server / Sapphire Rapids, Zen5).
-- itx (`Server64`/X64V4): AVX-512 16-row DCT row passes + dct4/8/16/32 and identity (IDTX) column passes, wired into the wide transform sites (8997bc4, 75d2e68, 954a252, 4b81aa8, 0d74989)
-- cdef (`Server64`/X64V4): AVX-512 8bpc directional filter (629e454)
-- loopfilter (`Server64`/X64V4): AVX-512 wd=16 v-filter, 16 lanes (2e24a30, 572cb77)
-- ipred (`X64V4xToken`/AVX-512ICL): z1/z2/z3 directional predictors via `vpermi2b` register-resident gather — z3 was previously scalar (5667552, 430e7a8, 4b76f48)
-- ARM (`Arm64V2`/`Arm64V3`): scaffolded DotProd/I8MM 8-tap MC dispatch + a `summon_arm64v2/v3` runtime gate, cfg-gated OFF by default (the `vdotq_s32`/`vusdotq_s32` intrinsics are nightly-only). The stable default build is byte-for-byte unchanged NEON; bit-exactness of the DotProd source-bias correction is proven by an exhaustive host test (75f044c)
+- itx (`Server64`/X64V4): AVX-512 16-row DCT row passes + dct4/8/16/32 and identity (IDTX) column passes, wired into the wide transform sites (d598a9b, 75d2e68, 954a252, 4b81aa8, 82a3f71)
+- cdef (`Server64`/X64V4): AVX-512 8bpc directional filter (4b8aa8d)
+- loopfilter (`Server64`/X64V4): AVX-512 wd=16 v-filter, 16 lanes (8af3dff, a914d5a)
+- ipred (`X64V4xToken`/AVX-512ICL): z1/z2/z3 directional predictors via `vpermi2b` register-resident gather — z3 was previously scalar (1b9cae2, 430e7a8, a7ea2f8)
+- ARM (`Arm64V2`/`Arm64V3`): scaffolded DotProd/I8MM 8-tap MC dispatch + a `summon_arm64v2/v3` runtime gate, cfg-gated OFF by default (the `vdotq_s32`/`vusdotq_s32` intrinsics are nightly-only). The stable default build is byte-for-byte unchanged NEON; bit-exactness of the DotProd source-bias correction is proven by an exhaustive host test (76a7e00)
 
 ### Added
-- `itx_mul2x_pack!` macro: bit-exact `pmaddwd`+`paddd`+`psrad` equivalent of dav1d's `ITX_MUL2X_PACK`, verified across 13,312 input pairings (8cadc48, a9fbce9)
-- `transpose_8x8_i32!` macro: single source of truth for the 24-instruction in-register 8x8 i32 transpose (8cadc48)
+- `itx_mul2x_pack!` macro: bit-exact `pmaddwd`+`paddd`+`psrad` equivalent of dav1d's `ITX_MUL2X_PACK`, verified across 13,312 input pairings (58f2bc3, 57b8de1)
+- `transpose_8x8_i32!` macro: single source of truth for the 24-instruction in-register 8x8 i32 transpose (58f2bc3)
 
 ### Changed
-- Split the ~23K-line `src/safe_simd/itx.rs` into a thin `include!` shell + 10 part files (`itx/part01..part10`) for navigability. Single-module textual split — all 43 `macro_rules!` and 462 items stay mutually visible; zero visibility/macro/logic changes (813358b)
-- `debug_assert!` i16-range precondition in `i32_to_i16_pair` — catches future callers feeding unclipped data that `_mm_packs_epi32` would silently saturate (d01bf9c)
+- Split the ~23K-line `src/safe_simd/itx.rs` into a thin `include!` shell + 10 part files (`itx/part01..part10`) for navigability. Single-module textual split — all 43 `macro_rules!` and 462 items stay mutually visible; zero visibility/macro/logic changes (410625b)
+- `debug_assert!` i16-range precondition in `i32_to_i16_pair` — catches future callers feeding unclipped data that `_mm_packs_epi32` would silently saturate (a5d56a3)
 
 ### Fixed
-- Resolve all clippy warnings (`-D warnings` clean on the default `--all-targets` build) (c916f44)
+- Resolve all clippy warnings (`-D warnings` clean on the default `--all-targets` build) (9a17fca)
 
 ## [0.5.5] - 2026-04-17
 
 ### Changed
-- Replace blanket `#![allow(clippy::all)]` with a targeted lint policy across 27 files: 22 specific lint allows (each documented with warning count and rationale) cover pervasive C-port patterns such as `precedence`, `too_many_arguments`, `unnecessary_cast`, `identity_op`, and `needless_range_loop`, while ~100 warnings for the remaining enabled lints were fixed in place (db99f94, #7)
-- Add crate-level allows for seven additional clippy lints that fire on CI's clippy 1.87+ (`duplicated_attributes`, `manual_is_multiple_of`, `let_and_return`, `unnecessary_map_on_constructor`, `clone_on_copy`, `option_map_unit_fn`, `unnecessary_lazy_evaluations`) — all pervasive C-port patterns not worth fixing individually (8c6621c, #7)
+- Replace blanket `#![allow(clippy::all)]` with a targeted lint policy across 27 files: 22 specific lint allows (each documented with warning count and rationale) cover pervasive C-port patterns such as `precedence`, `too_many_arguments`, `unnecessary_cast`, `identity_op`, and `needless_range_loop`, while ~100 warnings for the remaining enabled lints were fixed in place (0c1d933, #7)
+- Add crate-level allows for seven additional clippy lints that fire on CI's clippy 1.87+ (`duplicated_attributes`, `manual_is_multiple_of`, `let_and_return`, `unnecessary_map_on_constructor`, `clone_on_copy`, `option_map_unit_fn`, `unnecessary_lazy_evaluations`) — all pervasive C-port patterns not worth fixing individually (93f71e1, #7)
 
 ### Fixed
-- Restore `MsacAsmContext` visibility for asm builds: the lint-audit refactor had accidentally gated the type behind `#[cfg(not(asm_msac))]`, breaking the `asm`-feature CI job; the erroneous cfg gate is removed and the manual `Default` impl (needed because the conditionally-compiled `symbol_adapt16` fn-pointer field doesn't derive `Default`) is reinstated (96dde32, #7)
+- Restore `MsacAsmContext` visibility for asm builds: the lint-audit refactor had accidentally gated the type behind `#[cfg(not(asm_msac))]`, breaking the `asm`-feature CI job; the erroneous cfg gate is removed and the manual `Default` impl (needed because the conditionally-compiled `symbol_adapt16` fn-pointer field doesn't derive `Default`) is reinstated (240dd25, #7)
 
 ### Tests
-- `CpuLevel` doctest in `src/managed.rs` builds `Settings` via `Settings::default()` plus field mutation instead of a bare struct expression, avoiding E0639 on `#[non_exhaustive]` structs across the crate boundary that doctests compile against (008a811)
+- `CpuLevel` doctest in `src/managed.rs` builds `Settings` via `Settings::default()` plus field mutation instead of a bare struct expression, avoiding E0639 on `#[non_exhaustive]` structs across the crate boundary that doctests compile against (a5da887)
 
 ### Internal
-- Ignore the `.workongoing` coordination marker file (008a811)
+- Ignore the `.workongoing` coordination marker file (a5da887)
 
 ## [0.5.4] - 2026-04-10
 
