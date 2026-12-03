@@ -84,7 +84,7 @@ pprof = { version = "0.15.0", features = ["flamegraph"] }
 
 # tango-bench uses native shared memory and process APIs unavailable on wasm32
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
-tango-bench = "0.8.0"
+tango-bench = "0.9.0"
 
 [build-dependencies]
 cc = "1.4.5"
