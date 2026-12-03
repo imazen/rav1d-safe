@@ -93,7 +93,9 @@ fn decode_unit(
 /// Returns (md5, decode errors) — errors are reported separately so "decoder
 /// rejected a conformant stream" doesn't masquerade as a pixel mismatch.
 fn decode_md5_at(data: &[u8], level: CpuLevel, grain: bool) -> (String, Vec<String>) {
-    let _guard = CPU_LEVEL_LOCK.lock().unwrap();
+    let _guard = CPU_LEVEL_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut settings = Settings::default();
     // Lenient = dav1d conceal-and-continue parity — same flag the Argon
     // sidecar MD5s were generated under.

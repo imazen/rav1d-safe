@@ -4,9 +4,9 @@
 //! It clones the repo on first use and panics if it can't.
 
 use std::path::PathBuf;
-use std::sync::Once;
+use std::sync::OnceLock;
 
-static DOWNLOAD: Once = Once::new();
+static DOWNLOAD: OnceLock<()> = OnceLock::new();
 
 /// Returns the path to `test-vectors/dav1d-test-data/`, cloning the repo if needed.
 ///
@@ -15,7 +15,9 @@ static DOWNLOAD: Once = Once::new();
 pub fn ensure_dav1d_test_data() -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test-vectors/dav1d-test-data");
 
-    DOWNLOAD.call_once(|| {
+    // A failed setup leaves the cell empty. Each attempt rechecks the final
+    // sentinel and discards any leftover staging directory before cloning.
+    DOWNLOAD.get_or_init(|| {
         if dir.join("8-bit/data/meson.build").exists() {
             return; // already have it
         }
@@ -26,7 +28,7 @@ pub fn ensure_dav1d_test_data() -> PathBuf {
 
         // Clone to a PID-unique staging directory and rename into place.
         //
-        // `DOWNLOAD: Once` only serialises within one process, and nextest runs
+        // `DOWNLOAD` only serialises within one process, and nextest runs
         // every test in its OWN process — so all 13 conformance tests reached
         // this clone concurrently. The first created `dir`; the other twelve
         // hit `git clone`'s "destination path already exists" and died with

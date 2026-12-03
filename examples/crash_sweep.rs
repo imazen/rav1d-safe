@@ -24,7 +24,7 @@
 use std::fs;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use rav1d_safe::{DecodeFrameType, Decoder, InloopFilters, Settings, Strictness};
 
@@ -144,7 +144,8 @@ fn main() {
             .cloned()
             .or_else(|| info.payload().downcast_ref::<&str>().map(|s| s.to_string()))
             .unwrap_or_default();
-        *LAST_PANIC.lock().unwrap() = Some(format!("{loc}: {msg}"));
+        let site = format!("{loc}: {msg}");
+        *LAST_PANIC.lock().unwrap_or_else(PoisonError::into_inner) = Some(site);
     }));
 
     let mut panicked: Vec<(String, &str, String)> = Vec::new();
@@ -164,7 +165,11 @@ fn main() {
                 Ok(true) => frames += 1,
                 Ok(false) => {}
                 Err(_) => {
-                    let site = LAST_PANIC.lock().unwrap().take().unwrap_or_default();
+                    let site = LAST_PANIC
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .take()
+                        .unwrap_or_default();
                     panicked.push((f.display().to_string(), name, site));
                 }
             }
