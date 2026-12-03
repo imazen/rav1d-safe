@@ -65,7 +65,9 @@ fn decode_md5_at(
     grain: bool,
     picture_limit: Option<usize>,
 ) -> (String, Vec<String>) {
-    let _guard = CPU_LEVEL_LOCK.lock().unwrap();
+    let _guard = CPU_LEVEL_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut settings = Settings::default();
     settings.strictness = Strictness::Lenient;
     settings.threads = 1;
