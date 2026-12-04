@@ -30,9 +30,9 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event.inputs.corpus == 'all' || github.event.inputs.corpus == 'dav1d-only' || github.event_name == 'schedule'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           toolchain: stable
 
@@ -50,7 +50,7 @@ jobs:
           fi
 
       - name: Cache dav1d vectors
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: test-vectors/dav1d-test-data
           key: dav1d-vectors-${{ hashFiles('scripts/download-test-vectors.sh') }}
@@ -116,9 +116,9 @@ jobs:
     if: github.event.inputs.corpus == 'all' || github.event.inputs.corpus == 'fluster-only' || github.event_name == 'schedule'
     needs: test-dav1d  # Run after dav1d to save resources
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           toolchain: stable
 
@@ -139,7 +139,7 @@ jobs:
           ./fluster.py download AV1-TEST-VECTORS -j 4 || true
 
       - name: Cache Fluster vectors
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: test-vectors/fluster
           key: fluster-vectors-v1
@@ -190,10 +190,10 @@ jobs:
       (github.event.inputs.corpus == 'all' || github.event.inputs.corpus == 'argon-only')
       || (github.event_name == 'schedule' && github.event.schedule == '0 3 1 * *')
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Restore Argon vectors
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: test-vectors/argon
           key: argon-extracted-v2
@@ -232,16 +232,16 @@ jobs:
           - arm-native
         shard: [0, 1, 2, 3, 4, 5]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           toolchain: stable
 
       - uses: Swatinem/rust-cache@v2
 
       - name: Restore Argon vectors
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: test-vectors/argon
           key: argon-extracted-v2
@@ -300,9 +300,9 @@ jobs:
     name: Memory Safety Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           toolchain: nightly
           components: rust-src
