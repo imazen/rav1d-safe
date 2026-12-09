@@ -6,6 +6,8 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-09
+
 ### Added
 
 - Add required `Settings::max_picture_bytes` for native plane allocation
@@ -25,7 +27,7 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
 - Bump `enough` to `0.4.5`, `zenbench` dev-dependency to `0.1.11`, `zenutils-apidoc` runner to `0.1.1`, and `examples/rust-codec-workflow` `rgb` to `0.8.53` (preserving historical comparison pins), refresh lockfiles, and regenerate `docs/public-api/` snapshots under `zenutils-apidoc` `0.1.1`.
 - Admit archmage/magetypes 0.9.31-beta.1 in the current-main tool graph while retaining compatible stable requirements (`2d184658`). Strict dual-bit-depth library lint and process-isolated release library tests pass.
 
-### Breaking (0.7.0)
+### Breaking changes
 - **The managed decoder is the whole public API.** `rav1d_safe::src` and `rav1d_safe::include`
   are private. Outside this repository (zenavif, heic, zenrav1e) only the managed types were
   used, so those stay, at the crate root: `rav1d_safe::src::managed::X` becomes `rav1d_safe::X`.
