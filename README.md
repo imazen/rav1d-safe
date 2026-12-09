@@ -17,10 +17,7 @@
   </picture>
 </a>
 
-An AV1 decoder with a native **Rust API**: `Decoder`, `Settings`, `Frame`, and
-borrowed pixel-plane views are available directly from `rav1d_safe`. Forked from
-[rav1d](https://github.com/memorysafety/rav1d), with checked safe Rust SIMD enabled
-by default. Rust callers need neither a C FFI wrapper nor the `c-ffi` feature.
+An AV1 video and image decoder with a native Rust API (`Decoder`, `Settings`, `Frame`, and zero-copy pixel-plane views), forked from [rav1d](https://github.com/memorysafety/rav1d).
 
 Use [zenrav1e](https://github.com/imazen/zenrav1e) to encode raw AV1 and
 [zenavif](https://github.com/imazen/zenavif) for complete AVIF files, including
@@ -68,7 +65,7 @@ fn decode(obu_data: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
 
 ## API Overview
 
-The reference below describes the 0.6 API, including `Strictness` and
+The reference below describes the 0.7 API, including `Strictness` and
 cooperative cancellation. The [historical runnable codec examples](docs/RUST_CODEC_WORKFLOW.md)
 remain pinned to the published versions used for their recorded validation.
 
@@ -232,12 +229,12 @@ Fallible operations return the crate's `Result<T>` alias, which is `Result<T, wh
 
 ### Cancellation
 
-The 0.6 Rust API provides `Decoder::set_stop`, accepting an
-`Option<Arc<dyn enough::Stop>>`. Single-threaded decoding checks at superblock-row
-boundaries; tile workers also check for cancellation. A triggered token returns
-`Error::Cancelled`. `None` disables cancellation checks. This is cooperative
-cancellation, not a hard wall-clock deadline; `frame_size_limit` remains useful
-as a separate bound on declared dimensions. This API is not in published 0.5.7.
+`Decoder::set_stop` accepts an `Option<Arc<dyn enough::Stop>>`. Single-threaded
+decoding checks at superblock-row boundaries; tile workers also check for
+cancellation. A triggered token returns `Error::Cancelled`. `None` disables
+cancellation checks. This is cooperative cancellation, not a hard wall-clock
+deadline; `frame_size_limit` remains useful as a separate bound on declared
+dimensions.
 
 ## Safety Model
 
@@ -389,13 +386,12 @@ cargo test --release
 |---------|---------|-------------|
 | `bitdepth_8` | on | 8-bit pixel support |
 | `bitdepth_16` | on | 10/12-bit pixel support |
-| `unchecked` | off | Deprecated alias of `untracked` (kept for manifests written against 0.6.0) |
 | `untracked` | off | Race-tolerant fast mode: no `DisjointMut` overlap tracking, zero-copy pixel access under tile threading; bounds checks stay on. See [UNTRACKED_MODE.md](docs/UNTRACKED_MODE.md) |
 | `partial_asm` | off | ASM for entropy decoding (msac) and loopfilter only; safe SIMD everything else. Implies `untracked` |
 | `c-ffi` | off | C API entry points (`dav1d_*` symbols). Implies `untracked` |
 | `asm` | off | Full hand-written assembly. Implies `c-ffi` |
 
-Safety chain: `default` (`forbid(unsafe_code)`, overlap-checked, tile and frame threading) -> `untracked` (no overlap tracking) -> `c-ffi` -> `asm`. Each level relaxes the safety constraint. The bounds-unchecked mode the former `unchecked` feature added was removed: skipping bounds checks measured 0% (within +-1.7%, both signs). The `unchecked` feature name remains as a deprecated alias of `untracked` so existing manifests keep resolving.
+Safety chain: `default` (`forbid(unsafe_code)`, overlap-checked, tile and frame threading) -> `untracked` (no overlap tracking) -> `c-ffi` -> `asm`. Each level relaxes the safety constraint. The bounds-unchecked mode the former `unchecked` feature added was removed: skipping bounds checks measured 0% (within +-1.7%, both signs). The deprecated `unchecked` feature alias was removed in 0.7.0; use `untracked` instead.
 
 ### Cross-Compilation
 
