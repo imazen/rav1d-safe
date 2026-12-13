@@ -481,6 +481,10 @@ pub struct Rav1dContext {
 #[derive(Default)]
 pub(crate) struct PulseControl {
     token: Option<how_far::SharedPulse>,
+    /// Monotonic generation bumped whenever the token is replaced/cleared or
+    /// latched stop state is reset on flush, preventing stale in-flight
+    /// stop checks from latching onto a subsequent token or stream.
+    pulse_gen: u64,
     /// Cumulative units declared for the currently installed token. Frames may
     /// be planned while earlier frame-threaded work is still running, so the
     /// leaf total must be cumulative rather than per-frame.
@@ -507,6 +511,7 @@ impl Rav1dContext {
         };
         control.token = pulse;
         if !same_pulse {
+            control.pulse_gen = control.pulse_gen.wrapping_add(1);
             control.planned_units = 0;
             control.latched_stop = None;
         }
@@ -520,9 +525,9 @@ impl Rav1dContext {
             .is_some_and(how_far::Report::may_report)
     }
 
-    pub(crate) fn latch_stop(&self, reason: enough::StopReason) {
+    pub(crate) fn latch_stop_if_gen(&self, pulse_gen: u64, reason: enough::StopReason) {
         let mut control = self.control.lock();
-        if control.latched_stop.is_none() {
+        if control.pulse_gen == pulse_gen && control.latched_stop.is_none() {
             control.latched_stop = Some(reason);
         }
     }
@@ -532,17 +537,20 @@ impl Rav1dContext {
     }
 
     pub(crate) fn clear_latched_stop(&self) {
-        self.control.lock().latched_stop = None;
+        let mut control = self.control.lock();
+        control.pulse_gen = control.pulse_gen.wrapping_add(1);
+        control.latched_stop = None;
     }
 
-    /// Clone out the current cancellation token, if any. Callers clone once
-    /// before a decode and then check the returned token per sbrow/task without
-    /// re-locking. Returns `None` when no token is set or the token can never
-    /// fire ([`enough::Stop::may_stop`] is `false`, e.g. `Unstoppable`), so the
-    /// hot loop skips the check entirely.
-    pub(crate) fn stop_token(&self) -> Option<how_far::SharedPulse> {
-        let token = self.control.lock().token.clone()?;
-        enough::Stop::may_stop(&token).then_some(token)
+    /// Clone out the current cancellation token alongside its generation, if any.
+    /// Callers clone once before a decode and then check the returned token per
+    /// sbrow/task without re-locking. Returns `None` when no token is set or
+    /// the token can never fire ([`enough::Stop::may_stop`] is `false`, e.g.
+    /// `Unstoppable`), so the hot loop skips the check entirely.
+    pub(crate) fn stop_token_with_gen(&self) -> Option<(u64, how_far::SharedPulse)> {
+        let control = self.control.lock();
+        let token = control.token.clone()?;
+        enough::Stop::may_stop(&token).then_some((control.pulse_gen, token))
     }
 
     /// Declare `units` of frame work on the installed reporting pulse and

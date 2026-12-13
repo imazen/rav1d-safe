@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use enough::{Stop, StopReason};
 use how_far_along::{Outcome, Phase, PulseTree, Total, Unstoppable};
-use rav1d_safe::{Decoder, Error, Frame, Packet, Planes, ReceiveStatus, Settings};
+use rav1d_safe::{Decoder, Error, Frame, Packet, Planes, ReceiveStatus, Settings, Strictness};
 
 const KODIM03: &[u8] = include_bytes!("crash_vectors/kodim03_yuv420_8bpc.obu");
 
@@ -775,8 +775,36 @@ fn reset_clears_latched_stop_after_workers_park() {
 #[test]
 fn frame_threaded_show_existing_frame_worker_panic_does_not_hang() {
     const REORDERED: &[u8] = include_bytes!("media_vectors/native-reordered-17x17-444.obu");
+    // TD + FrameHeader(show_existing_frame=1, existing_frame_idx=0).
+    const SHOW_KEY: [u8; 5] = [0x12, 0, 0x1a, 1, 0x88];
 
-    let done = thread::spawn(|| {
+    // Extract the first temporal unit (TD + SeqHdr + Frame 0 keyframe) so
+    // the second and third submits are `show_existing_frame(0)` directly,
+    // forcing the third submit to wait on fc[0] in `obu.rs`'s
+    // `show_existing_frame` loop rather than `rav1d_submit_frame`.
+    let first_tu_len = {
+        let mut pos = 0usize;
+        let mut seen_frame = false;
+        while pos < REORDERED.len() {
+            let start = pos;
+            let header = REORDERED[pos];
+            pos += 1;
+            let obu_type = (header >> 3) & 0x0f;
+            if obu_type == 2 && seen_frame {
+                pos = start;
+                break;
+            }
+            if obu_type == 6 {
+                seen_frame = true;
+            }
+            let len = read_obu_leb128(REORDERED, &mut pos);
+            pos += len;
+        }
+        pos
+    };
+    let first_tu = &REORDERED[..first_tu_len];
+
+    let done = thread::spawn(move || {
         let tree = PulseTree::new(
             Phase::new("show_existing_worker_panic", Total::Unknown),
             Unstoppable,
@@ -790,15 +818,22 @@ fn frame_threaded_show_existing_frame_worker_panic_does_not_hang() {
 
         let mut settings = Settings::default();
         settings.threads = 4;
-        // Two frame slots wrap to fc[0] on the third TU (show_existing_frame).
+        // Two frame slots wrap back to fc[0] on the third submit.
         settings.max_frame_delay = 2;
+        settings.strictness = Strictness::Lenient;
         let mut decoder = Decoder::with_settings(settings).unwrap();
         decoder.share_pulse(&panicking).unwrap();
 
-        let res = decode_frames(&mut decoder, REORDERED);
+        // Submit Frame 0 to fc[0] (whose worker panics on Pulse::advance).
+        assert!(decoder.decode(first_tu).unwrap().is_none());
+        // Submit show_existing_frame(0) to fc[1], advancing next back to 0.
+        assert!(decoder.decode(&SHOW_KEY).unwrap().is_none());
+        // Third submit is also show_existing_frame(0), so it enters `obu.rs`'s
+        // `while !fc.task_thread.finished` loop waiting on panicked fc[0].
+        let res = decoder.decode(&SHOW_KEY);
         assert!(
             res.is_err(),
-            "show_existing_frame after worker panic must fail instead of succeeding"
+            "show_existing_frame after worker panic must fail instead of hanging"
         );
         assert!(advances.load(Ordering::Acquire) >= 1);
         drop(decoder);

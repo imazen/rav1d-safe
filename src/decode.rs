@@ -4448,6 +4448,45 @@ pub(crate) fn rav1d_decode_tile_sbrow(
     Ok(())
 }
 
+/// Prevalidate tile-group byte bounds before [`commit_frame_progress`] so
+/// [`rav1d_decode_frame_init_cdf`] cannot fail with `EINVAL` inside `TaskType::InitCdf`
+/// after frame progress units have already been planned.
+fn validate_tile_groups(f: &Rav1dFrameData) -> Rav1dResult {
+    let frame_hdr = &***f.frame_hdr.as_ref().ok_or(EINVAL)?;
+    let _ = f.seq_hdr.as_ref().ok_or(EINVAL)?;
+    let n_bytes = frame_hdr.tiling.n_bytes.into();
+
+    for tile in &f.tiles {
+        let start = tile.hdr.start.try_into().unwrap();
+        let end: usize = tile.hdr.end.try_into().unwrap();
+        let mut data = tile.data.data.as_ref().ok_or(EINVAL)?.as_ref();
+        for j in start..=end {
+            let tile_sz = if j == end {
+                data.len()
+            } else {
+                if n_bytes > data.len() {
+                    return Err(EINVAL);
+                }
+                let (cur_data, rest_data) = data.split_at(n_bytes);
+                let tile_sz = cur_data
+                    .iter()
+                    .enumerate()
+                    .map(|(k, &b)| (b as usize) << (k * 8))
+                    .fold(0, |acc, b_k| acc | b_k)
+                    + 1;
+                data = rest_data;
+                if tile_sz > data.len() {
+                    return Err(EINVAL);
+                }
+                tile_sz
+            };
+            data = &data[tile_sz..];
+        }
+    }
+
+    Ok(())
+}
+
 fn commit_frame_progress(c: &Rav1dContext, f: &mut Rav1dFrameData) {
     if f.progress.is_some() {
         return;
@@ -4813,14 +4852,22 @@ pub(crate) fn rav1d_decode_frame_init(
     // it cannot serve.
     crate::src::owned_recon::frame_setup(c, f);
 
+    // Preallocate the filter-row progress buffers before committing progress
+    // units so `TaskType::InitCdf` (`create_filter_sbrow`) cannot hit `ENOMEM`
+    // after units were already added to the cumulative denominator.
+    if c.tc.len() > 1 {
+        crate::src::thread_task::prealloc_filter_progress(fc, f.sbh)?;
+    }
+
     // Decode reports through the caller-provided leaf pulse. One unit is a
     // tile-sbrow in each entropy/reconstruction pass; one additional unit per
     // sbrow in each pass covers the row completion/post-filter pipeline.
-    // For frame-threaded decodes (plan_progress=true), plan here after all
-    // fallible init allocations succeed; single/tile-threaded decodes defer
-    // until rav1d_decode_frame_init_cdf and filter-row progress buffer
-    // allocation also succeed.
+    // For frame-threaded decodes (plan_progress=true), also prevalidate tile
+    // group bounds before committing so `InitCdf` cannot return `EINVAL` after
+    // planning units; single/tile-threaded decodes plan after
+    // `rav1d_decode_frame_init_cdf` and `rav1d_task_create_tile_sbrow` succeed.
     if plan_progress {
+        validate_tile_groups(f)?;
         commit_frame_progress(c, f);
     }
 
@@ -4969,7 +5016,7 @@ fn rav1d_decode_frame_main(c: &Rav1dContext, f: &mut Rav1dFrameData) -> Rav1dRes
     // Cooperative cancellation (issue #412): clone the token once (None when
     // unset / `Unstoppable`), then poll it per sbrow — the natural granularity
     // for bounding an in-flight decode without abandoning the calling thread.
-    let stop = c.stop_token();
+    let stop = c.stop_token_with_gen();
     let progress = f.progress.clone();
     for (tile_row, sbh_start_end) in row_start_sb[..rows + 1].windows(2).take(rows).enumerate() {
         // Needed until #[feature(array_windows)] stabilizes; it should hopefully optimize out.
@@ -4978,10 +5025,10 @@ fn rav1d_decode_frame_main(c: &Rav1dContext, f: &mut Rav1dFrameData) -> Rav1dRes
         let sbh_end = cmp::min(sbh_end.into(), f.sbh);
 
         for sby in sbh_start.into()..sbh_end {
-            if let Some(stop) = &stop
+            if let Some((pulse_gen, stop)) = &stop
                 && let Err(reason) = enough::Stop::check(stop)
             {
-                c.latch_stop(reason);
+                c.latch_stop_if_gen(*pulse_gen, reason);
                 return Err(ECANCELED);
             }
             let seq_hdr = &***f.seq_hdr.as_ref().ok_or(EINVAL)?;
@@ -5845,6 +5892,288 @@ mod pulse_init_tests {
         assert_eq!(res, Err(EINVAL));
         assert!(c.fc[0].data.try_read().unwrap().progress.is_none());
         assert_eq!(observer.snapshot().total, Total::Unknown);
+
+        tree.finish(Outcome::Succeeded).unwrap();
+        rav1d_close(c);
+        for h in handles {
+            let _ = h.join();
+        }
+    }
+
+    #[derive(Clone)]
+    struct ActiveStop;
+
+    impl enough::Stop for ActiveStop {
+        fn check(&self) -> Result<(), enough::StopReason> {
+            Ok(())
+        }
+
+        fn may_stop(&self) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn stale_pulse_generation_does_not_latch_stop_after_replace_or_clear() {
+        let mut settings = Rav1dSettings::default();
+        settings.n_threads = 1;
+        let (c, handles) = rav1d_open(&settings).expect("open decoder context");
+
+        let tree1 = PulseTree::new(Phase::new("p1", Total::Unknown), ActiveStop);
+        let shared1 = how_far_along::Pulse::share(&tree1).unwrap();
+        c.set_pulse(Some(shared1));
+        let (gen1, _tok1) = c.stop_token_with_gen().expect("token1 active");
+
+        // Replacing with a new pulse bumps `pulse_gen` and ignores stale `gen1`.
+        let tree2 = PulseTree::new(Phase::new("p2", Total::Unknown), ActiveStop);
+        let shared2 = how_far_along::Pulse::share(&tree2).unwrap();
+        c.set_pulse(Some(shared2.clone()));
+        c.latch_stop_if_gen(gen1, enough::StopReason::Cancelled);
+        assert_eq!(c.latched_stop(), None);
+
+        // `clear_latched_stop()` (as done on `rav1d_flush`) also bumps `pulse_gen`.
+        let (gen2, _tok2) = c.stop_token_with_gen().expect("token2 active");
+        assert_ne!(gen2, gen1);
+        c.clear_latched_stop();
+        c.latch_stop_if_gen(gen2, enough::StopReason::Cancelled);
+        assert_eq!(c.latched_stop(), None);
+
+        // Reinstalling the same pulse preserves current generation and still allows latching.
+        c.set_pulse(Some(shared2));
+        let (gen2_reinstalled, _tok2b) = c.stop_token_with_gen().expect("token2 reinstalled");
+        assert_ne!(gen2_reinstalled, gen2);
+        c.latch_stop_if_gen(gen2_reinstalled, enough::StopReason::TimedOut);
+        assert_eq!(c.latched_stop(), Some(enough::StopReason::TimedOut));
+
+        // Clearing the pulse prevents any earlier generation from latching.
+        c.set_pulse(None);
+        assert_eq!(c.latched_stop(), None);
+        c.latch_stop_if_gen(gen2_reinstalled, enough::StopReason::Cancelled);
+        assert_eq!(c.latched_stop(), None);
+
+        tree1.finish(Outcome::Succeeded).unwrap();
+        tree2.finish(Outcome::Succeeded).unwrap();
+        rav1d_close(c);
+        for h in handles {
+            let _ = h.join();
+        }
+    }
+
+    #[test]
+    fn frame_threaded_init_prealloc_oom_does_not_commit_progress_units() {
+        let mut settings = Rav1dSettings::default();
+        settings.n_threads = 2;
+        settings.max_frame_delay = 2;
+        let (c, handles) = rav1d_open(&settings).expect("open frame-threaded context");
+
+        let bytes = include_bytes!("../tests/crash_vectors/tile_threading_cdef_lpf_race.obu");
+        let cbox = CBox::from_box(bytes.to_vec().into_boxed_slice());
+        let mut data = Rav1dData {
+            data: Some(CArc::wrap(cbox).unwrap()),
+            m: Default::default(),
+        };
+        rav1d_send_data(&c, &mut data).unwrap();
+        let mut pic = Rav1dPicture::default();
+        loop {
+            match rav1d_get_picture(&c, &mut pic) {
+                Ok(()) => break,
+                Err(crate::src::error::Rav1dError::EAGAIN) => continue,
+                Err(other) => panic!("unexpected setup error: {other:?}"),
+            }
+        }
+        let seq_hdr = pic.seq_hdr.clone().unwrap();
+        let frame_hdr = pic.frame_hdr.clone().unwrap();
+
+        let tree = PulseTree::new(
+            Phase::new("frame_prealloc_oom", Total::Unknown),
+            Unstoppable,
+        );
+        let observer = tree.observer();
+        let shared = how_far_along::Pulse::share(&tree).unwrap();
+        c.set_pulse(Some(shared));
+
+        {
+            let mut f = c.fc[0].data.try_write().unwrap();
+            let sbh = frame_hdr.tiling.row_start_sb[frame_hdr.tiling.rows as usize].max(1) as c_int;
+            f.seq_hdr = Some(seq_hdr);
+            f.frame_hdr = Some(frame_hdr);
+            f.cur = pic.clone();
+            f.sr_cur.p = pic.clone();
+            f.sbh = sbh;
+            f.sb128w = 1;
+            f.sb128h = 1;
+            f.bw = 16;
+            f.bh = 16;
+            f.b4_stride = 32;
+            f.bitdepth_max = (1 << f.cur.p.bpc) - 1;
+            f.dsp = crate::src::internal::Rav1dBitDepthDSPContext::get(f.cur.p.bpc).unwrap();
+        }
+
+        crate::src::thread_task::set_force_filter_progress_oom(true);
+        let res = rav1d_decode_frame_init(&c, &c.fc[0], true);
+        crate::src::thread_task::set_force_filter_progress_oom(false);
+        assert_eq!(res, Err(ENOMEM));
+        assert!(c.fc[0].data.try_read().unwrap().progress.is_none());
+        assert_eq!(observer.snapshot().total, Total::Unknown);
+
+        tree.finish(Outcome::Succeeded).unwrap();
+        rav1d_close(c);
+        for h in handles {
+            let _ = h.join();
+        }
+    }
+
+    #[test]
+    fn frame_threaded_init_cdf_validation_error_does_not_commit_progress_units() {
+        let mut settings = Rav1dSettings::default();
+        settings.n_threads = 2;
+        settings.max_frame_delay = 2;
+        let (c, handles) = rav1d_open(&settings).expect("open frame-threaded context");
+
+        let bytes = include_bytes!("../tests/crash_vectors/tile_threading_cdef_lpf_race.obu");
+        let cbox = CBox::from_box(bytes.to_vec().into_boxed_slice());
+        let mut data = Rav1dData {
+            data: Some(CArc::wrap(cbox).unwrap()),
+            m: Default::default(),
+        };
+        rav1d_send_data(&c, &mut data).unwrap();
+        let mut pic = Rav1dPicture::default();
+        loop {
+            match rav1d_get_picture(&c, &mut pic) {
+                Ok(()) => break,
+                Err(crate::src::error::Rav1dError::EAGAIN) => continue,
+                Err(other) => panic!("unexpected setup error: {other:?}"),
+            }
+        }
+
+        let tree = PulseTree::new(
+            Phase::new("frame_init_cdf_err", Total::Unknown),
+            Unstoppable,
+        );
+        let observer = tree.observer();
+        let shared = how_far_along::Pulse::share(&tree).unwrap();
+        c.set_pulse(Some(shared));
+
+        {
+            let mut f = c.fc[0].data.try_write().unwrap();
+            f.seq_hdr = pic.seq_hdr.clone();
+            let mut hdr = pic.frame_hdr.as_ref().unwrap().rav1d.clone();
+            hdr.tiling.cols = 2;
+            hdr.tiling.rows = 1;
+            hdr.tiling.n_bytes = 4;
+            hdr.tiling.col_start_sb[0] = 0;
+            hdr.tiling.col_start_sb[1] = 1;
+            hdr.tiling.col_start_sb[2] = 2;
+            hdr.tiling.row_start_sb[0] = 0;
+            hdr.tiling.row_start_sb[1] = 1;
+            f.frame_hdr = Some(Arc::new(
+                crate::include::dav1d::headers::DRav1d::from_rav1d(hdr),
+            ));
+            f.cur = pic.clone();
+            f.sr_cur.p = pic.clone();
+            f.sbh = 1;
+            f.sb128w = 1;
+            f.sb128h = 1;
+            f.bw = 16;
+            f.bh = 16;
+            f.b4_stride = 32;
+            f.bitdepth_max = (1 << f.cur.p.bpc) - 1;
+            f.dsp = crate::src::internal::Rav1dBitDepthDSPContext::get(f.cur.p.bpc).unwrap();
+            let empty_cbox = CBox::from_box(Vec::<u8>::new().into_boxed_slice());
+            f.tiles = vec![crate::src::internal::Rav1dTileGroup {
+                data: Rav1dData {
+                    data: Some(CArc::wrap(empty_cbox).unwrap()),
+                    m: Default::default(),
+                },
+                hdr: crate::src::internal::Rav1dTileGroupHeader { start: 0, end: 1 },
+            }];
+        }
+
+        let res = rav1d_decode_frame_init(&c, &c.fc[0], true);
+        assert_eq!(res, Err(EINVAL));
+        assert!(c.fc[0].data.try_read().unwrap().progress.is_none());
+        assert_eq!(observer.snapshot().total, Total::Unknown);
+
+        tree.finish(Outcome::Succeeded).unwrap();
+        rav1d_close(c);
+        for h in handles {
+            let _ = h.join();
+        }
+    }
+
+    #[test]
+    fn gen_picture_sync_frame_init_oom_does_not_requeue_consumed_tile_group() {
+        const REORDERED: &[u8] =
+            include_bytes!("../tests/media_vectors/native-reordered-17x17-444.obu");
+        const FRAME_HDR_BYTES: usize = 4;
+
+        let first_tu = &REORDERED[..922];
+        let obu_frame_payload = &REORDERED[17..922]; // OBU_FRAME payload for TU 0
+
+        let mut hdr_obu = Vec::with_capacity(2 + FRAME_HDR_BYTES + 1);
+        hdr_obu.extend_from_slice(&[0x12, 0]); // TD
+        hdr_obu.extend_from_slice(&[0x1a, (FRAME_HDR_BYTES + 1) as u8]);
+        hdr_obu.extend_from_slice(&obu_frame_payload[..FRAME_HDR_BYTES]);
+        hdr_obu.push(0x80);
+
+        let rem = obu_frame_payload.len() - FRAME_HDR_BYTES;
+        let mut tg_obu = Vec::with_capacity(3 + rem);
+        tg_obu.push(0x22); // OBU_TILE_GROUP + has_size
+        tg_obu.push((rem & 0x7f) as u8 | 0x80);
+        tg_obu.push((rem >> 7) as u8);
+        tg_obu.extend_from_slice(&obu_frame_payload[FRAME_HDR_BYTES..]);
+
+        let mut settings = Rav1dSettings::default();
+        settings.n_threads = 2;
+        settings.max_frame_delay = 2;
+        let (c, handles) = rav1d_open(&settings).expect("open frame-threaded context");
+
+        let tree = PulseTree::new(Phase::new("gen_pic_oom", Total::Unknown), Unstoppable);
+        let shared = how_far_along::Pulse::share(&tree).unwrap();
+        c.set_pulse(Some(shared));
+
+        // Fill both frame-thread slots (fc[0], fc[1]) so next submit wraps to fc[0]
+        // and pops `out_delayed[0]` into `state.out` (`output_picture_ready == true`).
+        for _ in 0..2 {
+            let mut pkt = Rav1dData {
+                data: Some(
+                    CArc::wrap(CBox::from_box(first_tu.to_vec().into_boxed_slice())).unwrap(),
+                ),
+                m: Default::default(),
+            };
+            rav1d_send_data(&c, &mut pkt).unwrap();
+        }
+        // Frame 2 (`seq_prefix` already set, send standalone OBU_FRAME_HEADER).
+        let mut hdr_pkt = Rav1dData {
+            data: Some(CArc::wrap(CBox::from_box(hdr_obu.into_boxed_slice())).unwrap()),
+            m: Default::default(),
+        };
+        rav1d_send_data(&c, &mut hdr_pkt).unwrap();
+
+        // Force synchronous `rav1d_decode_frame_init` failure with `ENOMEM` when the
+        // standalone tile-group OBU triggers `rav1d_submit_frame` after releasing
+        // `out_delayed[0]` into `state.out`.
+        crate::src::thread_task::set_force_filter_progress_oom(true);
+        let mut tg_pkt = Rav1dData {
+            data: Some(CArc::wrap(CBox::from_box(tg_obu.into_boxed_slice())).unwrap()),
+            m: Default::default(),
+        };
+        let send_err = rav1d_send_data(&c, &mut tg_pkt);
+        crate::src::thread_task::set_force_filter_progress_oom(false);
+        assert_eq!(send_err, Err(ENOMEM));
+
+        // Draining must deliver the two completed earlier frames and return `EAGAIN`,
+        // never `EINVAL` from retrying a requeued half-consumed tile-group OBU.
+        let mut delivered = 0usize;
+        loop {
+            let mut pic = Rav1dPicture::default();
+            match rav1d_get_picture(&c, &mut pic) {
+                Ok(()) => delivered += 1,
+                Err(crate::src::error::Rav1dError::EAGAIN) => break,
+                Err(other) => panic!("unexpected drain error after OOM: {other:?}"),
+            }
+        }
+        assert_eq!(delivered, 2);
 
         tree.finish(Outcome::Succeeded).unwrap();
         rav1d_close(c);

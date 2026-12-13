@@ -421,6 +421,53 @@ fn merge_pending(c: &Rav1dContext) -> c_int {
     return res;
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static FORCE_FILTER_PROGRESS_OOM: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(crate) fn set_force_filter_progress_oom(force: bool) {
+    FORCE_FILTER_PROGRESS_OOM.with(|f| f.set(force));
+}
+
+/// Preallocate (or zero-reset if already sized) the per-frame filter row
+/// progress bitsets so [`create_filter_sbrow`] in `TaskType::InitCdf` cannot
+/// fail with `ENOMEM` after frame progress units have been committed.
+pub(crate) fn prealloc_filter_progress(fc: &Rav1dFrameContext, sbh: c_int) -> Rav1dResult {
+    #[cfg(test)]
+    if FORCE_FILTER_PROGRESS_OOM.with(|f| f.replace(false)) {
+        return Err(ENOMEM);
+    }
+    let prog_sz = ((sbh + 31 & !(31 as c_int)) >> 5) as usize;
+    let mut frame = fc.frame_thread_progress.frame.try_write().unwrap();
+    if frame.len() == prog_sz {
+        for slot in frame.iter_mut() {
+            *slot = Default::default();
+        }
+    } else {
+        frame.clear();
+        frame
+            .try_resize_with(prog_sz, Default::default)
+            .map_err(|_| ENOMEM)?;
+    }
+    // copy_lpf is read during task selection, so we are seeing contention
+    // here. This seems rare enough that it is not worth optimizing.
+    let mut copy_lpf = fc.frame_thread_progress.copy_lpf.write();
+    if copy_lpf.len() == prog_sz {
+        for slot in copy_lpf.iter_mut() {
+            *slot = Default::default();
+        }
+    } else {
+        copy_lpf.clear();
+        copy_lpf
+            .try_resize_with(prog_sz, Default::default)
+            .map_err(|_| ENOMEM)?;
+    }
+    fc.frame_thread_progress.deblock.store(0, Ordering::SeqCst);
+    Ok(())
+}
+
 fn create_filter_sbrow(fc: &Rav1dFrameContext, f: &Rav1dFrameData, pass: c_int) -> Rav1dResult {
     let frame_hdr = &***f.frame_hdr.as_ref().unwrap();
     let has_deblock = (frame_hdr.loopfilter.level_y != [0; 2]) as c_int;
@@ -431,20 +478,7 @@ fn create_filter_sbrow(fc: &Rav1dFrameContext, f: &Rav1dFrameData, pass: c_int) 
     if pass & 1 != 0 {
         fc.frame_thread_progress.entropy.store(0, Ordering::Relaxed);
     } else {
-        let prog_sz = ((f.sbh + 31 & !(31 as c_int)) >> 5) as usize;
-        let mut frame = fc.frame_thread_progress.frame.try_write().unwrap();
-        frame.clear();
-        frame
-            .try_resize_with(prog_sz, Default::default)
-            .map_err(|_| ENOMEM)?;
-        // copy_lpf is read during task selection, so we are seeing contention
-        // here. This seems rare enough that it is not worth optimizing.
-        let mut copy_lpf = fc.frame_thread_progress.copy_lpf.write();
-        copy_lpf.clear();
-        copy_lpf
-            .try_resize_with(prog_sz, Default::default)
-            .map_err(|_| ENOMEM)?;
-        fc.frame_thread_progress.deblock.store(0, Ordering::SeqCst);
+        prealloc_filter_progress(fc, f.sbh)?;
     }
     f.frame_thread.next_tile_row[(pass & 1) as usize].set(0);
     let type_0 = if pass == 1 {
@@ -1187,12 +1221,12 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
             // only one uncontended lock per sbrow-granularity task.
             let flushing = c.flush.load(Ordering::SeqCst);
             let stop = if !flushing && fc.task_thread.error.load(Ordering::SeqCst) == 0 {
-                match c.stop_token() {
-                    Some(s) => match enough::Stop::check(&s) {
+                match c.stop_token_with_gen() {
+                    Some((pulse_gen, s)) => match enough::Stop::check(&s) {
                         Ok(()) => 0,
                         Err(reason) => {
                             if !c.flush.load(Ordering::SeqCst) {
-                                c.latch_stop(reason);
+                                c.latch_stop_if_gen(pulse_gen, reason);
                             }
                             let mut cancel = fc.task_thread.cancel_reason.lock();
                             if cancel.is_none() {

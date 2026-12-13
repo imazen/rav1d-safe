@@ -449,10 +449,8 @@ fn gen_picture(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResult {
     } = mem::take(&mut state.in_0);
     let Some(mut r#in) = r#in else { return Ok(()) };
     while !r#in.is_empty() {
-        let len = rav1d_parse_obus(c, state, &r#in, &props);
-        if let Ok(len) = len {
-            r#in.slice_in_place(len..);
-        }
+        let len = rav1d_parse_obus(c, state, &r#in, &props)?;
+        r#in.slice_in_place(len..);
         // Note that [`output_picture_ready`] doesn't read [`Rav1dContext::in_0`].
         if output_picture_ready(c, state, false) {
             // Restore into `c` when there's still data left.
@@ -464,7 +462,6 @@ fn gen_picture(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResult {
             }
             break;
         }
-        len?;
     }
     Ok(())
 }
