@@ -485,6 +485,10 @@ pub(crate) struct PulseControl {
     /// be planned while earlier frame-threaded work is still running, so the
     /// leaf total must be cumulative rather than per-frame.
     planned_units: u64,
+    /// First stop reason observed while the active pulse was installed.
+    /// Latching avoids misclassifying a one-shot token's cancellation as
+    /// `InvalidData` if the managed boundary re-polls after it resets.
+    latched_stop: Option<enough::StopReason>,
 }
 
 impl Rav1dContext {
@@ -504,7 +508,31 @@ impl Rav1dContext {
         control.token = pulse;
         if !same_pulse {
             control.planned_units = 0;
+            control.latched_stop = None;
         }
+    }
+
+    pub(crate) fn has_report_pulse(&self) -> bool {
+        self.control
+            .lock()
+            .token
+            .as_ref()
+            .is_some_and(how_far::Report::may_report)
+    }
+
+    pub(crate) fn latch_stop(&self, reason: enough::StopReason) {
+        let mut control = self.control.lock();
+        if control.latched_stop.is_none() {
+            control.latched_stop = Some(reason);
+        }
+    }
+
+    pub(crate) fn latched_stop(&self) -> Option<enough::StopReason> {
+        self.control.lock().latched_stop
+    }
+
+    pub(crate) fn clear_latched_stop(&self) {
+        self.control.lock().latched_stop = None;
     }
 
     /// Clone out the current cancellation token, if any. Callers clone once
@@ -569,9 +597,9 @@ pub struct Rav1dTask {
 }
 
 impl Rav1dTask {
-    pub fn init(frame_idx: c_uint) -> Self {
+    pub fn init_with_type(frame_idx: c_uint, type_0: TaskType) -> Self {
         Self {
-            type_0: TaskType::Init,
+            type_0,
             frame_idx,
             sby: 0,
             deblock_progress: 0,
@@ -869,6 +897,7 @@ pub(crate) struct Rav1dFrameContextTaskThread {
     pub update_set: RelaxedAtomic<bool>, // whether we need to update CDF reference
     pub error: AtomicI32,
     pub task_counter: AtomicI32,
+    pub cancel_reason: Mutex<Option<enough::StopReason>>,
 }
 
 #[derive(Default)]

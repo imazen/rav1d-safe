@@ -12,6 +12,7 @@ use crate::src::decode::rav1d_decode_frame_init;
 use crate::src::decode::rav1d_decode_frame_init_cdf;
 use crate::src::decode::rav1d_decode_tile_sbrow;
 use crate::src::disjoint_mut::TryResizableWith;
+use crate::src::error::Rav1dError::ECANCELED;
 use crate::src::error::Rav1dError::EINVAL;
 use crate::src::error::Rav1dError::ENOMEM;
 use crate::src::error::Rav1dResult;
@@ -54,6 +55,27 @@ use std::thread;
 
 pub const FRAME_ERROR: u32 = u32::MAX - 1;
 pub const TILE_ERROR: i32 = i32::MAX - 1;
+
+#[cfg_attr(target_family = "wasm", allow(dead_code))]
+const TASK_ERROR_EINVAL: c_int = 1;
+#[cfg_attr(target_family = "wasm", allow(dead_code))]
+const TASK_ERROR_CANCELED: c_int = 2;
+#[cfg_attr(target_family = "wasm", allow(dead_code))]
+const TASK_ERROR_ENOMEM: c_int = -1;
+
+#[inline]
+#[cfg_attr(target_family = "wasm", allow(dead_code))]
+fn task_error_result(error: c_int) -> Rav1dResult {
+    if error == 0 {
+        Ok(())
+    } else if error < 0 {
+        Err(ENOMEM)
+    } else if (error & TASK_ERROR_CANCELED) != 0 {
+        Err(ECANCELED)
+    } else {
+        Err(EINVAL)
+    }
+}
 
 /// This function resets the cur pointer to the first frame theoretically
 /// executable after a task completed (ie. each time we update some progress or
@@ -486,10 +508,18 @@ pub(crate) fn rav1d_task_create_tile_sbrow(
     Ok(())
 }
 
-pub(crate) fn rav1d_task_frame_init(c: &Rav1dContext, fc: &Rav1dFrameContext) {
+pub(crate) fn rav1d_task_frame_init_with(
+    c: &Rav1dContext,
+    fc: &Rav1dFrameContext,
+    type_0: TaskType,
+) {
     fc.task_thread.init_done.store(0, Ordering::SeqCst);
-    let init_task = Rav1dTask::init(fc.index as c_uint);
+    let init_task = Rav1dTask::init_with_type(fc.index as c_uint, type_0);
     fc.task_thread.insert_task(c, init_task, 1);
+}
+
+pub(crate) fn rav1d_task_frame_init(c: &Rav1dContext, fc: &Rav1dFrameContext) {
+    rav1d_task_frame_init_with(c, fc, TaskType::Init);
 }
 
 /// Test-only: when armed (set to `true`), the next worker thread to claim a
@@ -729,9 +759,12 @@ fn get_frame_progress(fc: &Rav1dFrameContext, f: &Rav1dFrameData) -> c_int {
 #[inline]
 #[cfg_attr(target_family = "wasm", allow(dead_code))] // only reachable from worker threads
 fn abort_frame(c: &Rav1dContext, fc: &Rav1dFrameContext, error: Rav1dResult) {
-    fc.task_thread
-        .error
-        .store(if error == Err(EINVAL) { 1 } else { -1 }, Ordering::SeqCst);
+    let err_bits = match error {
+        Err(EINVAL) => TASK_ERROR_EINVAL,
+        Err(ECANCELED) => TASK_ERROR_CANCELED,
+        _ => TASK_ERROR_ENOMEM,
+    };
+    fc.task_thread.error.store(err_bits, Ordering::SeqCst);
     fc.task_thread.task_counter.store(0, Ordering::SeqCst);
     fc.task_thread.done[0].store(1, Ordering::SeqCst);
     fc.task_thread.done[1].store(1, Ordering::SeqCst);
@@ -1152,10 +1185,29 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
             // `stop_token()` returns `None` (a cheap unlocked-after-clone path)
             // when no token is set or it can never fire, so the common case adds
             // only one uncontended lock per sbrow-granularity task.
-            let stop = c
-                .stop_token()
-                .is_some_and(|s| enough::Stop::should_stop(&s)) as i32;
-            let flush = c.flush.load(Ordering::SeqCst) as i32 | stop;
+            let stop = if fc.task_thread.error.load(Ordering::SeqCst) == 0 {
+                match c.stop_token() {
+                    Some(s) => match enough::Stop::check(&s) {
+                        Ok(()) => 0,
+                        Err(reason) => {
+                            c.latch_stop(reason);
+                            let mut cancel = fc.task_thread.cancel_reason.lock();
+                            if cancel.is_none() {
+                                *cancel = Some(reason);
+                            }
+                            TASK_ERROR_CANCELED
+                        }
+                    },
+                    None => 0,
+                }
+            } else {
+                0
+            };
+            let flush = if c.flush.load(Ordering::SeqCst) {
+                TASK_ERROR_EINVAL
+            } else {
+                0
+            } | stop;
             let mut error_0 = fc.task_thread.error.fetch_or(flush, Ordering::SeqCst) | flush;
 
             // run it
@@ -1167,7 +1219,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                         if !(c.fc.len() > 1) {
                             unreachable!();
                         }
-                        let res = rav1d_decode_frame_init(c, fc);
+                        let res = rav1d_decode_frame_init(c, fc, false);
                         let p1_3 = (if let Some(progress) = fc.in_cdf().progress() {
                             progress.load(Ordering::SeqCst)
                         } else {
@@ -1193,9 +1245,10 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                         if !(c.fc.len() > 1) {
                             unreachable!();
                         }
-                        let mut res_0 = Err(EINVAL);
+                        let mut res_0 =
+                            task_error_result(fc.task_thread.error.load(Ordering::SeqCst));
                         let mut f = fc.data.try_write().unwrap();
-                        if fc.task_thread.error.load(Ordering::SeqCst) == 0 {
+                        if res_0.is_ok() {
                             res_0 = rav1d_decode_frame_init_cdf(c, fc, &mut f, &fc.in_cdf());
                         }
                         let frame_hdr = &***f.frame_hdr.as_ref().unwrap();
@@ -1357,17 +1410,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                             {
                                 error_0 = fc.task_thread.error.load(Ordering::SeqCst);
                                 drop(f);
-                                let _ = rav1d_decode_frame_exit(
-                                    c,
-                                    fc,
-                                    if error_0 == 1 {
-                                        Err(EINVAL)
-                                    } else if error_0 != 0 {
-                                        Err(ENOMEM)
-                                    } else {
-                                        Ok(())
-                                    },
-                                );
+                                let _ = rav1d_decode_frame_exit(c, fc, task_error_result(error_0));
                                 fc.task_thread.cond.notify_one();
                             }
                             if !(fc.task_thread.task_counter.load(Ordering::SeqCst) >= 0) {
@@ -1557,17 +1600,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                     && fc.task_thread.done[1].load(Ordering::SeqCst) != 0
                 {
                     error_0 = fc.task_thread.error.load(Ordering::SeqCst);
-                    let _ = rav1d_decode_frame_exit(
-                        c,
-                        fc,
-                        if error_0 == 1 {
-                            Err(EINVAL)
-                        } else if error_0 != 0 {
-                            Err(ENOMEM)
-                        } else {
-                            Ok(())
-                        },
-                    );
+                    let _ = rav1d_decode_frame_exit(c, fc, task_error_result(error_0));
                     fc.task_thread.cond.notify_one();
                 }
                 reset_task_cur(c, ttd, t.frame_idx);
@@ -1612,17 +1645,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                 && (uses_2pass_0 == 0 || fc.task_thread.done[1].load(Ordering::SeqCst) != 0)
             {
                 error_0 = fc.task_thread.error.load(Ordering::SeqCst);
-                let _ = rav1d_decode_frame_exit(
-                    c,
-                    fc,
-                    if error_0 == 1 {
-                        Err(EINVAL)
-                    } else if error_0 != 0 {
-                        Err(ENOMEM)
-                    } else {
-                        Ok(())
-                    },
-                );
+                let _ = rav1d_decode_frame_exit(c, fc, task_error_result(error_0));
                 fc.task_thread.cond.notify_one();
             }
             reset_task_cur(c, ttd, t.frame_idx);

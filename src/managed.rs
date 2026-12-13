@@ -912,11 +912,15 @@ impl Decoder {
         Ok(())
     }
 
-    /// If a cancellation token is set and currently signalling stop, returns
-    /// `Err(Cancelled)`; otherwise maps the raw error normally. Used to give the
-    /// caller an authoritative `Cancelled` regardless of the internal error code.
+    /// If a cancellation token fired during decode (either reported directly as
+    /// `ECANCELED`, latched on the context from a one-shot token, or still
+    /// signalling stop), returns `Err(Cancelled)`; otherwise maps the raw error
+    /// normally.
     fn classify_decode_error(&self, e: Rav1dError) -> whereat::At<Error> {
-        if self.stop.as_ref().is_some_and(|s| s.should_stop()) {
+        if e == Rav1dError::ECANCELED
+            || self.ctx.latched_stop().is_some()
+            || self.stop.as_ref().is_some_and(|s| s.should_stop())
+        {
             whereat::at(Error::Cancelled)
         } else {
             whereat::at(Error::from(e))

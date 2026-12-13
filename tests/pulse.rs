@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use enough::{Stop, StopReason};
 use how_far_along::{Outcome, Phase, PulseTree, Total, Unstoppable};
-use rav1d_safe::{Decoder, Error, Frame, Planes, Settings};
+use rav1d_safe::{Decoder, Error, Frame, Packet, Planes, ReceiveStatus, Settings};
 
 const KODIM03: &[u8] = include_bytes!("crash_vectors/kodim03_yuv420_8bpc.obu");
 
@@ -609,4 +609,141 @@ fn non_leaf_pulse_records_not_a_leaf_and_still_decodes() {
 
     child.finish(Outcome::Succeeded).unwrap();
     tree.finish(Outcome::Succeeded).unwrap();
+}
+
+#[derive(Clone)]
+struct PanicOnAdvancePulse {
+    inner: how_far::SharedPulse,
+    panic_on_call: u64,
+    advances: Arc<AtomicU64>,
+}
+
+impl Stop for PanicOnAdvancePulse {
+    fn check(&self) -> Result<(), StopReason> {
+        self.inner.check()
+    }
+    fn may_stop(&self) -> bool {
+        self.inner.may_stop()
+    }
+}
+
+impl how_far::Report for PanicOnAdvancePulse {
+    fn advance(&self, completed: u64) {
+        let call = self.advances.fetch_add(1, Ordering::AcqRel) + 1;
+        if call == self.panic_on_call {
+            panic!("simulated panic in Pulse::advance");
+        }
+        self.inner.advance(completed);
+    }
+    fn may_report(&self) -> bool {
+        true
+    }
+}
+
+impl how_far::Pulse for PanicOnAdvancePulse {
+    fn record_issue(&self, error: how_far::PlanError) {
+        self.inner.as_pulse().record_issue(error);
+    }
+    fn split(
+        &self,
+        execution: how_far::Execution,
+        parts: &[how_far::PhaseSpec<'_>],
+    ) -> Result<Vec<how_far::Child<'_>>, how_far::PlanError> {
+        self.inner.as_pulse().split(execution, parts)
+    }
+    fn start(&self) -> Result<(), how_far::PlanError> {
+        self.inner.as_pulse().start()
+    }
+    fn set_total(&self, total: Total) -> Result<(), how_far::PlanError> {
+        self.inner.as_pulse().set_total(total)
+    }
+    fn share(&self) -> Result<how_far::SharedPulse, how_far::PlanError> {
+        Ok(how_far::SharedPulse::new(self.clone()))
+    }
+}
+
+#[test]
+fn pulse_advance_panic_clears_unfinished_output() {
+    let tree = PulseTree::new(Phase::new("advance_panic", Total::Unknown), Unstoppable);
+    let advances = Arc::new(AtomicU64::new(0));
+    let panicking = PanicOnAdvancePulse {
+        inner: how_far_along::Pulse::share(&tree).unwrap(),
+        panic_on_call: 1,
+        advances: advances.clone(),
+    };
+
+    let mut decoder = Decoder::new().unwrap();
+    decoder.share_pulse(&panicking).unwrap();
+    let mut pkt = Packet::new(KODIM03.to_vec()).unwrap();
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        decoder.send_packet(&mut pkt)
+    }));
+    assert!(res.is_err(), "Pulse::advance must panic during decode");
+    assert_eq!(advances.load(Ordering::Acquire), 1);
+
+    decoder.end_input();
+    match decoder.receive() {
+        Ok(ReceiveStatus::Frame(_)) => {
+            panic!("unfinished partial frame leaked to receive() after Pulse::advance panic");
+        }
+        Ok(ReceiveStatus::EndOfStream | ReceiveStatus::NeedInput) => {}
+        Ok(_) => panic!("unexpected receive status after unwind cleanup"),
+        Err(e) => panic!("unexpected error after unwind cleanup: {e:?}"),
+    }
+    tree.finish(Outcome::Cancelled).unwrap();
+}
+
+struct OneShotWorkerStop {
+    creator: thread::ThreadId,
+    fire_at: u64,
+    polls: AtomicU64,
+    fired: AtomicBool,
+}
+
+impl OneShotWorkerStop {
+    fn new(fire_at: u64) -> Self {
+        Self {
+            creator: thread::current().id(),
+            fire_at,
+            polls: AtomicU64::new(0),
+            fired: AtomicBool::new(false),
+        }
+    }
+}
+
+impl Stop for OneShotWorkerStop {
+    fn check(&self) -> Result<(), StopReason> {
+        if thread::current().id() == self.creator {
+            return Ok(());
+        }
+        let poll = self.polls.fetch_add(1, Ordering::AcqRel) + 1;
+        if poll >= self.fire_at && !self.fired.swap(true, Ordering::AcqRel) {
+            return Err(StopReason::Cancelled);
+        }
+        // One-shot: every subsequent check (including re-polling at the
+        // managed error boundary) reports Ok(()).
+        Ok(())
+    }
+}
+
+#[test]
+fn one_shot_worker_pulse_cancellation_maps_to_cancelled() {
+    for max_frame_delay in [1, 4] {
+        let stop = Arc::new(OneShotWorkerStop::new(3));
+        let mut settings = Settings::default();
+        settings.threads = 4;
+        settings.max_frame_delay = max_frame_delay;
+        let mut decoder = Decoder::with_settings(settings).unwrap();
+        decoder.set_stop(Some(stop.clone()));
+
+        let err = decode_frames(&mut decoder, GEN_VIDEO_TILES)
+            .err()
+            .expect("one-shot worker stop must abort threaded decode");
+        assert_eq!(
+            err,
+            Error::Cancelled,
+            "one-shot worker stop (max_frame_delay={max_frame_delay}) must map to Cancelled, not {err:?}"
+        );
+        assert!(stop.fired.load(Ordering::Acquire));
+    }
 }

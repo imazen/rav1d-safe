@@ -336,10 +336,12 @@ fn output_image(c: &Rav1dContext, state: &mut Rav1dState, out: &mut Rav1dPicture
     };
     if !c.apply_grain || !r#in.p.has_grain() {
         *out = mem::take(&mut r#in.p);
+        let _ = mem::take(r#in);
     } else {
-        res = rav1d_apply_grain(c, out, &r#in.p);
+        let pic = mem::take(&mut r#in.p);
+        let _ = mem::take(r#in);
+        res = rav1d_apply_grain(c, out, &pic);
     }
-    let _ = mem::take(r#in);
 
     if use_cache && state.out.p.data.is_some() {
         state.cache = mem::take(&mut state.out);
@@ -539,6 +541,7 @@ pub(crate) fn rav1d_apply_grain(
 }
 
 pub(crate) fn rav1d_flush(c: &Rav1dContext) {
+    c.clear_latched_stop();
     let state = &mut *c.state.try_lock().unwrap();
 
     let old_state = mem::take(state);

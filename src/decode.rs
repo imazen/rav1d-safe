@@ -80,6 +80,7 @@ use crate::src::internal::Rav1dTileState;
 use crate::src::internal::Rav1dTileStateContext;
 use crate::src::internal::ScalableMotionParams;
 use crate::src::internal::ScratchPal;
+use crate::src::internal::TaskType;
 use crate::src::internal::TileStateRef;
 use crate::src::intra_edge::EdgeFlags;
 use crate::src::intra_edge::EdgeIndex;
@@ -171,6 +172,7 @@ use crate::src::thread_task::FRAME_ERROR;
 use crate::src::thread_task::TILE_ERROR;
 use crate::src::thread_task::rav1d_task_create_tile_sbrow;
 use crate::src::thread_task::rav1d_task_frame_init;
+use crate::src::thread_task::rav1d_task_frame_init_with;
 use crate::src::warpmv::rav1d_find_affine_int;
 use crate::src::warpmv::rav1d_get_shear_params;
 use crate::src::warpmv::rav1d_set_affine_mv2d;
@@ -4446,7 +4448,11 @@ pub(crate) fn rav1d_decode_tile_sbrow(
     Ok(())
 }
 
-pub(crate) fn rav1d_decode_frame_init(c: &Rav1dContext, fc: &Rav1dFrameContext) -> Rav1dResult {
+pub(crate) fn rav1d_decode_frame_init(
+    c: &Rav1dContext,
+    fc: &Rav1dFrameContext,
+    plan_progress: bool,
+) -> Rav1dResult {
     let mut f = fc.data.try_write().unwrap();
     let f = &mut *f;
 
@@ -4786,11 +4792,28 @@ pub(crate) fn rav1d_decode_frame_init(c: &Rav1dContext, fc: &Rav1dFrameContext) 
         }
     }
 
+    let cols = frame_hdr.tiling.cols;
+
     // Per-worker owned reconstruction bands. Must come after `f.cur`,
     // `f.bw`/`f.bh` and the tiling are final; declines (leaving
     // `f.owned_recon = false`, i.e. today's shared-picture path) for any frame
     // it cannot serve.
     crate::src::owned_recon::frame_setup(c, f);
+
+    // Decode reports through the caller-provided leaf pulse. One unit is a
+    // tile-sbrow in each entropy/reconstruction pass; one additional unit per
+    // sbrow in each pass covers the row completion/post-filter pipeline. In a
+    // one-pass decode this is exactly the single-threaded loop below.
+    // Plan here — after all fallible allocations in rav1d_submit_frame and
+    // rav1d_decode_frame_init succeed — so failed allocations cannot inflate
+    // the caller's cumulative progress denominator.
+    if plan_progress {
+        let uses_2pass = c.fc.len() > 1;
+        let progress_units = (f.sbh.max(0) as u64)
+            .saturating_mul(u64::from(cols) + 1)
+            .saturating_mul(1 + u64::from(uses_2pass as u32));
+        f.progress = c.plan_frame_progress(progress_units);
+    }
 
     Ok(())
 }
@@ -4947,8 +4970,9 @@ fn rav1d_decode_frame_main(c: &Rav1dContext, f: &mut Rav1dFrameData) -> Rav1dRes
 
         for sby in sbh_start.into()..sbh_end {
             if let Some(stop) = &stop
-                && enough::Stop::check(stop).is_err()
+                && let Err(reason) = enough::Stop::check(stop)
             {
+                c.latch_stop(reason);
                 return Err(ECANCELED);
             }
             let seq_hdr = &***f.seq_hdr.as_ref().ok_or(EINVAL)?;
@@ -5049,11 +5073,50 @@ pub(crate) fn rav1d_decode_frame_exit(
     retval
 }
 
+fn flush_tile_workers(
+    c: &Rav1dContext,
+    fc: &Rav1dFrameContext,
+    task_thread_lock: &mut parking_lot::MutexGuard<'_, ()>,
+) {
+    let ttd = &*fc.task_thread.ttd;
+    c.flush.store(true, Ordering::SeqCst);
+    ttd.cond.notify_all();
+    for tc in c.tc.iter() {
+        while !tc.flushed() {
+            tc.thread_data.cond.wait(task_thread_lock);
+        }
+    }
+    fc.task_thread.tasks.clear();
+    ttd.first.store(0, Ordering::SeqCst);
+    ttd.cur.set(c.fc.len() as u32);
+    ttd.reset_task_cur.store(u32::MAX, Ordering::SeqCst);
+    ttd.cond_signaled.store(0, Ordering::SeqCst);
+    c.flush.store(false, Ordering::SeqCst);
+}
+
 pub(crate) fn rav1d_decode_frame(c: &Rav1dContext, fc: &Rav1dFrameContext) -> Rav1dResult {
     assert!(c.fc.len() == 1);
+    struct DecodeFrameExitGuard<'a> {
+        c: &'a Rav1dContext,
+        fc: &'a Rav1dFrameContext,
+        armed: bool,
+    }
+    impl Drop for DecodeFrameExitGuard<'_> {
+        fn drop(&mut self) {
+            if !self.armed {
+                return;
+            }
+            if self.c.tc.len() > 1 {
+                let mut task_thread_lock = self.fc.task_thread.ttd.lock.lock();
+                flush_tile_workers(self.c, self.fc, &mut task_thread_lock);
+            }
+            let _ = rav1d_decode_frame_exit(self.c, self.fc, Err(EGeneric));
+        }
+    }
+    let mut exit_guard = DecodeFrameExitGuard { c, fc, armed: true };
     // if.tc.len() > 1 (but n_fc == 1), we could run init/exit in the task
     // threads also. Not sure it makes a measurable difference.
-    let mut res = rav1d_decode_frame_init(c, fc);
+    let mut res = rav1d_decode_frame_init(c, fc, true);
     {
         // scope ensures f is dropped before rav1d_decode_frame_exit is called
         let mut f = fc.data.try_write().unwrap();
@@ -5082,19 +5145,7 @@ pub(crate) fn rav1d_decode_frame(c: &Rav1dContext, fc: &Rav1dFrameContext) -> Ra
                         // `flushed` by its panic guard, so the drain below
                         // never waits on it.
                         if ttd.panicked.load(Ordering::SeqCst) {
-                            c.flush.store(true, Ordering::SeqCst);
-                            ttd.cond.notify_all();
-                            for tc in c.tc.iter() {
-                                while !tc.flushed() {
-                                    tc.thread_data.cond.wait(&mut task_thread_lock);
-                                }
-                            }
-                            fc.task_thread.tasks.clear();
-                            ttd.first.store(0, Ordering::SeqCst);
-                            ttd.cur.set(c.fc.len() as u32);
-                            ttd.reset_task_cur.store(u32::MAX, Ordering::SeqCst);
-                            ttd.cond_signaled.store(0, Ordering::SeqCst);
-                            c.flush.store(false, Ordering::SeqCst);
+                            flush_tile_workers(c, fc, &mut task_thread_lock);
                             res = Err(EGeneric);
                             break;
                         }
@@ -5123,6 +5174,7 @@ pub(crate) fn rav1d_decode_frame(c: &Rav1dContext, fc: &Rav1dFrameContext) -> Ra
             }
         }
     }
+    exit_guard.armed = false;
     rav1d_decode_frame_exit(c, fc, res)
 }
 
@@ -5215,7 +5267,10 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
         let _ = mem::take(out);
         let _ = mem::take(&mut f.cur);
         let _ = mem::take(&mut f.sr_cur);
+        let _ = mem::take(&mut f.cur_segmap);
+        let _ = mem::take(&mut f.prev_segmap);
         let _ = mem::take(&mut f.mvs);
+        let _ = f.progress.take();
         let _ = mem::take(&mut f.seq_hdr);
         let _ = mem::take(&mut f.frame_hdr);
         *cached_error_props = m.clone();
@@ -5406,16 +5461,6 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
         f.resize_start[1] = get_upscale_x0(in_cw, out_cw, f.resize_step[1]);
     }
 
-    // move f->cur into output queue
-    if c.fc.len() == 1 {
-        if frame_hdr.show_frame != 0 || c.output_invisible_frames {
-            *out = f.sr_cur.clone();
-            state.event_flags |= f.sr_cur.flags.into();
-        }
-    } else {
-        *out = f.sr_cur.clone();
-    }
-
     f.w4 = frame_hdr.size.width[0] + 3 >> 2;
     f.h4 = frame_hdr.size.height + 3 >> 2;
     f.bw = (frame_hdr.size.width[0] + 7 >> 3) << 1;
@@ -5428,6 +5473,8 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
     f.b4_stride = (f.bw + 31 & !31) as ptrdiff_t;
     f.bitdepth_max = (1 << f.cur.p.bpc) - 1;
     fc.task_thread.error.store(0, Ordering::Relaxed);
+    *fc.task_thread.cancel_reason.lock() = None;
+    f.progress = None;
     let uses_2pass = (c.fc.len() > 1) as c_int;
     let cols = frame_hdr.tiling.cols;
     let rows = frame_hdr.tiling.rows;
@@ -5439,15 +5486,34 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
     // ref_mvs
     if frame_hdr.frame_type.is_inter_or_switch() || frame_hdr.allow_intrabc {
         let mvs_sz = f.sb128h as usize * 16 * (f.b4_stride >> 1) as usize;
-        let mut mvs = crate::src::disjoint_mut::dm_arc_try_new(mvs_sz, Default::default())
-            .map_err(|_| ENOMEM)?;
+        let Ok(mut mvs) = crate::src::disjoint_mut::dm_arc_try_new(mvs_sz, Default::default())
+        else {
+            on_error(
+                fc,
+                &mut f,
+                out,
+                &mut state.cached_error_props,
+                &state.in_0.m,
+            );
+            return Err(ENOMEM);
+        };
         std::sync::Arc::get_mut(&mut mvs.inner)
             .expect("new motion-vector storage is exclusively owned")
             .configure_parallelism(c.tc.len(), cols as usize * rows as usize);
         f.mvs = Some(mvs);
         if !frame_hdr.allow_intrabc {
             for i in 0..7 {
-                f.refpoc[i] = f.refp[i].p.frame_hdr.as_ref().ok_or(EINVAL)?.frame_offset as c_uint;
+                let Some(ref_hdr) = f.refp[i].p.frame_hdr.as_ref() else {
+                    on_error(
+                        fc,
+                        &mut f,
+                        out,
+                        &mut state.cached_error_props,
+                        &state.in_0.m,
+                    );
+                    return Err(EINVAL);
+                };
+                f.refpoc[i] = ref_hdr.frame_offset as c_uint;
             }
         } else {
             f.refpoc.fill(0);
@@ -5505,9 +5571,18 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
                     // Otherwise if there's no previous, we need to make a new map.
                     // Allocate one here and zero it out.
                     let segmap_size = f.b4_stride as usize * 32 * f.sb128h as usize;
-                    let mut segmap =
+                    let Ok(mut segmap) =
                         crate::src::disjoint_mut::dm_arc_try_new(segmap_size, Default::default())
-                            .map_err(|_| ENOMEM)?;
+                    else {
+                        on_error(
+                            fc,
+                            &mut f,
+                            out,
+                            &mut state.cached_error_props,
+                            &state.in_0.m,
+                        );
+                        return Err(ENOMEM);
+                    };
                     std::sync::Arc::get_mut(&mut segmap.inner)
                         .expect("new segmentation storage is exclusively owned")
                         .configure_parallelism(c.tc.len(), cols as usize * rows as usize);
@@ -5523,6 +5598,16 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
     } else {
         f.cur_segmap = None;
         f.prev_segmap = None;
+    }
+
+    // move f->cur into output queue
+    if c.fc.len() == 1 {
+        if frame_hdr.show_frame != 0 || c.output_invisible_frames {
+            *out = f.sr_cur.clone();
+            state.event_flags |= f.sr_cur.flags.into();
+        }
+    } else {
+        *out = f.sr_cur.clone();
     }
 
     // update references etc.
@@ -5549,45 +5634,131 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
         }
     }
 
-    // Decode reports through the caller-provided leaf pulse. One unit is a
-    // tile-sbrow in each entropy/reconstruction pass; one additional unit per
-    // sbrow in each pass covers the row completion/post-filter pipeline. In a
-    // one-pass decode this is exactly the single-threaded loop below.
-    // Plan after all fallible frame allocations succeed so failed allocations
-    // cannot inflate the caller's cumulative progress denominator.
-    let progress_units = (f.sbh.max(0) as u64)
-        .saturating_mul(u64::from(cols) + 1)
-        .saturating_mul(1 + u64::from(uses_2pass as u32));
-    f.progress = c.plan_frame_progress(progress_units);
     drop(f);
+
+    struct SubmitFrameCleanupGuard<'a> {
+        fc: &'a Rav1dFrameContext,
+        state: &'a mut Rav1dState,
+        out_delayed_idx: Option<usize>,
+        refresh_frame_flags: c_uint,
+        armed: bool,
+    }
+    impl Drop for SubmitFrameCleanupGuard<'_> {
+        fn drop(&mut self) {
+            if !self.armed {
+                return;
+            }
+            for i in 0..8 {
+                if self.refresh_frame_flags & (1 << i) != 0 {
+                    if self.state.refs[i].p.p.frame_hdr.is_some() {
+                        let _ = mem::take(&mut self.state.refs[i].p);
+                    }
+                    let _ = mem::take(&mut self.state.cdf[i]);
+                    let _ = mem::take(&mut self.state.refs[i].segmap);
+                    let _ = mem::take(&mut self.state.refs[i].refmvs);
+                }
+            }
+            let out = match self.out_delayed_idx {
+                Some(idx) => &mut self.state.frame_thread.out_delayed[idx],
+                None => &mut self.state.out,
+            };
+            let mut f = self.fc.data.try_write().unwrap();
+            on_error(
+                self.fc,
+                &mut f,
+                out,
+                &mut self.state.cached_error_props,
+                &self.state.in_0.m,
+            );
+        }
+    }
+
+    let mut cleanup = SubmitFrameCleanupGuard {
+        fc,
+        state,
+        out_delayed_idx: (c.fc.len() > 1).then_some(fc.index),
+        refresh_frame_flags,
+        armed: true,
+    };
 
     if c.fc.len() == 1 {
         let res = rav1d_decode_frame(c, &fc);
-        if res.is_err() {
-            let _ = mem::take(&mut state.out);
-            for i in 0..8 {
-                if refresh_frame_flags & (1 << i) != 0 {
-                    if state.refs[i].p.p.frame_hdr.is_some() {
-                        let _ = mem::take(&mut state.refs[i].p);
-                    }
-                    let _ = mem::take(&mut state.cdf[i]);
-                    let _ = mem::take(&mut state.refs[i].segmap);
-                    let _ = mem::take(&mut state.refs[i].refmvs);
-                }
-            }
-            let mut f = fc.data.try_write().unwrap();
-            on_error(
-                fc,
-                &mut f,
-                &mut state.out,
-                &mut state.cached_error_props,
-                &state.in_0.m,
-            );
-            return res;
+        if res.is_ok() {
+            cleanup.armed = false;
         }
+        return res;
+    } else if c.has_report_pulse() {
+        // Run frame init synchronously before queuing InitCdf when progress
+        // reporting is active so cumulative totals are committed before
+        // submit returns and only after all fallible allocations succeed.
+        let res = rav1d_decode_frame_init(c, fc, true);
+        if res.is_ok() {
+            cleanup.armed = false;
+            rav1d_task_frame_init_with(c, fc, TaskType::InitCdf);
+        }
+        return res;
     } else {
+        cleanup.armed = false;
         rav1d_task_frame_init(c, fc);
     }
 
     Ok(())
+}
+
+#[cfg(all(test, feature = "bitdepth_8"))]
+mod pulse_init_tests {
+    use super::*;
+    use crate::include::dav1d::data::Rav1dData;
+    use crate::include::dav1d::dav1d::Rav1dSettings;
+    use crate::src::c_box::CBox;
+    use crate::src::lib::rav1d_close;
+    use crate::src::lib::rav1d_get_picture;
+    use crate::src::lib::rav1d_open;
+    use crate::src::lib::rav1d_send_data;
+    use how_far_along::{Outcome, Phase, PulseTree, Total, Unstoppable};
+
+    #[test]
+    fn frame_init_oom_does_not_commit_progress_units() {
+        let mut settings = Rav1dSettings::default();
+        settings.n_threads = 1;
+        let (c, handles) = rav1d_open(&settings).expect("open decoder context");
+
+        let bytes = include_bytes!("../tests/crash_vectors/tile_threading_cdef_lpf_race.obu");
+        let cbox = CBox::from_box(bytes.to_vec().into_boxed_slice());
+        let mut data = Rav1dData {
+            data: Some(CArc::wrap(cbox).unwrap()),
+            m: Default::default(),
+        };
+        rav1d_send_data(&c, &mut data).unwrap();
+        let mut pic = Rav1dPicture::default();
+        rav1d_get_picture(&c, &mut pic).unwrap();
+        let seq_hdr = pic.seq_hdr.clone().unwrap();
+        let frame_hdr = pic.frame_hdr.clone().unwrap();
+
+        let tree = PulseTree::new(Phase::new("init_oom", Total::Unknown), Unstoppable);
+        let observer = tree.observer();
+        let shared = how_far_along::Pulse::share(&tree).unwrap();
+        c.set_pulse(Some(shared));
+
+        {
+            let mut f = c.fc[0].data.try_write().unwrap();
+            f.seq_hdr = Some(seq_hdr);
+            f.frame_hdr = Some(frame_hdr);
+            // Force `try_resize` inside `rav1d_decode_frame_init` to fail with ENOMEM.
+            f.sbh = c_int::MAX;
+            f.sb128w = 1;
+            f.sb128h = 1;
+        }
+
+        let res = rav1d_decode_frame_init(&c, &c.fc[0], true);
+        assert_eq!(res, Err(ENOMEM));
+        assert!(c.fc[0].data.try_read().unwrap().progress.is_none());
+        assert_eq!(observer.snapshot().total, Total::Unknown);
+
+        tree.finish(Outcome::Succeeded).unwrap();
+        rav1d_close(c);
+        for h in handles {
+            let _ = h.join();
+        }
+    }
 }
