@@ -421,8 +421,12 @@ fn drain_picture(c: &Rav1dContext, state: &mut Rav1dState, out: &mut Rav1dPictur
                 let _ = mem::take(out_delayed);
             })?;
         if out_delayed.p.data.is_some() {
-            let progress = out_delayed.progress.as_ref().unwrap()[1].load(Ordering::Relaxed);
-            if (out_delayed.visible || c.output_invisible_frames) && progress != FRAME_ERROR {
+            let progress = out_delayed.progress.as_ref().unwrap()[1].load(Ordering::SeqCst);
+            if progress < FRAME_ERROR && c.task_thread.panicked.load(Ordering::SeqCst) {
+                let _ = mem::take(out_delayed);
+                return Err(EGeneric);
+            }
+            if (out_delayed.visible || c.output_invisible_frames) && progress == u32::MAX {
                 state.out = out_delayed.clone();
                 state.event_flags |= out_delayed.flags.into();
             }

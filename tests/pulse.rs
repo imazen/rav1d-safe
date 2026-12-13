@@ -9,7 +9,7 @@
 compile_error!("pulse tests require release mode: cargo test --release");
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -836,6 +836,21 @@ fn frame_threaded_show_existing_frame_worker_panic_does_not_hang() {
             "show_existing_frame after worker panic must fail instead of hanging"
         );
         assert!(advances.load(Ordering::Acquire) >= 1);
+
+        // Calling `receive()` in a loop after the panic must never surface any
+        // partial/unfinished frame (including the queued `show_existing_frame` clone).
+        decoder.end_input();
+        for _ in 0..8 {
+            match decoder.receive() {
+                Ok(ReceiveStatus::Frame(_)) => {
+                    panic!("unfinished show_existing_frame leaked to receive() after worker panic");
+                }
+                Ok(ReceiveStatus::EndOfStream) => break,
+                Ok(ReceiveStatus::NeedInput) => unreachable!("input has ended"),
+                Ok(_) => panic!("unexpected receive status after worker panic"),
+                Err(_) => {}
+            }
+        }
         drop(decoder);
         tree.finish(Outcome::Cancelled).unwrap();
     });
@@ -850,4 +865,69 @@ fn frame_threaded_show_existing_frame_worker_panic_does_not_hang() {
         thread::sleep(Duration::from_millis(20));
     }
     done.join().expect("test thread panicked");
+}
+
+#[test]
+fn stale_in_flight_stop_check_does_not_abort_frame_after_clear() {
+    struct BarrierStop {
+        state: Mutex<(bool, bool)>, // (worker_entered, released)
+        cv: Condvar,
+    }
+
+    impl BarrierStop {
+        fn new() -> Self {
+            Self {
+                state: Mutex::new((false, false)),
+                cv: Condvar::new(),
+            }
+        }
+
+        fn wait_until_entered(&self) {
+            let mut g = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            while !g.0 {
+                g = self.cv.wait(g).unwrap_or_else(PoisonError::into_inner);
+            }
+        }
+
+        fn release(&self) {
+            let mut g = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            g.1 = true;
+            self.cv.notify_all();
+        }
+    }
+
+    impl Stop for BarrierStop {
+        fn check(&self) -> Result<(), StopReason> {
+            let mut g = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            g.0 = true;
+            self.cv.notify_all();
+            while !g.1 {
+                g = self.cv.wait(g).unwrap_or_else(PoisonError::into_inner);
+            }
+            // Return Cancelled after `set_stop(None)` already rotated `pulse_gen`.
+            Err(StopReason::Cancelled)
+        }
+    }
+
+    let barrier = Arc::new(BarrierStop::new());
+    let mut settings = Settings::default();
+    settings.threads = 4;
+    settings.max_frame_delay = 2;
+    let mut decoder = Decoder::with_settings(settings).unwrap();
+    decoder.set_stop(Some(Arc::clone(&barrier) as Arc<dyn Stop>));
+
+    let mut pkt = Packet::new(KODIM03.to_vec()).unwrap();
+    let _ = decoder.send_packet(&mut pkt).unwrap();
+
+    // Wait until a worker has captured the active generation and entered `check()`.
+    barrier.wait_until_entered();
+    // Clear the stop token before releasing the worker check, invalidating its generation.
+    decoder.set_stop(None);
+    barrier.release();
+
+    // The frame must complete cleanly rather than failing with Error::Cancelled.
+    let frames = decoder
+        .flush()
+        .expect("stale in-flight Stop::check must not abort frame after set_stop(None)");
+    assert_eq!(frames.len(), 1);
 }

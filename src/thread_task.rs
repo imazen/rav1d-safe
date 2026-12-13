@@ -1225,14 +1225,17 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                     Some((pulse_gen, s)) => match enough::Stop::check(&s) {
                         Ok(()) => 0,
                         Err(reason) => {
-                            if !c.flush.load(Ordering::SeqCst) {
-                                c.latch_stop_if_gen(pulse_gen, reason);
+                            if c.latch_stop_if_gen(pulse_gen, reason) {
+                                let mut cancel = fc.task_thread.cancel_reason.lock();
+                                if cancel.is_none() {
+                                    *cancel = Some(reason);
+                                }
+                                TASK_ERROR_CANCELED
+                            } else {
+                                // Token was replaced/cleared or a flush started
+                                // while `check()` was in flight; ignore stale stop.
+                                0
                             }
-                            let mut cancel = fc.task_thread.cancel_reason.lock();
-                            if cancel.is_none() {
-                                *cancel = Some(reason);
-                            }
-                            TASK_ERROR_CANCELED
                         }
                     },
                     None => 0,
