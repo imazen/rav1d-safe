@@ -861,8 +861,16 @@ impl Decoder {
     /// leaf reports and records `NotALeaf` through its issue channel instead.
     ///
     /// Installing a pulse replaces any token installed with [`set_stop`](Self::set_stop),
-    /// and vice versa. The caller retains completion ownership of the phase;
-    /// this decoder only shares observation/cancellation. Use `None` (the
+    /// and vice versa. Installing a different leaf resets the decoder's cumulative
+    /// total planning; use a fresh leaf for an independent stream because leaf
+    /// completed counts themselves never decrease. Reinstalling a clone of the
+    /// same [`how_far::SharedPulse`] preserves the cumulative denominator, allowing
+    /// frame-threaded work already queued for the current stream to finish while
+    /// newly discovered frames extend it. A separately-created view of the same
+    /// logical phase is treated as a replacement because the decoder cannot prove
+    /// that identity; clone the installed `SharedPulse` when intentionally
+    /// reinstalling one phase. The caller retains completion ownership of the
+    /// phase; this decoder only shares observation/cancellation. Use `None` (the
     /// default) or a default [`how_far::SharedPulse`] to disable the control.
     pub fn set_pulse(&mut self, pulse: Option<how_far::SharedPulse>) {
         self.ctx.set_pulse(pulse.clone());
@@ -890,7 +898,12 @@ impl Decoder {
     /// This is the borrow-taking counterpart of [`set_pulse`](Self::set_pulse).
     /// It succeeds for owned/shareable implementations such as `how-far-along`'s
     /// tracked views and returns [`how_far::PlanError::NotShareable`] for a
-    /// scoped pulse that cannot be owned by the decoder.
+    /// scoped pulse that cannot be owned by the decoder. Each successful call
+    /// may construct a separately-owned view, so repeated calls are replacement
+    /// rather than identity-preserving reinstall even for the same logical phase.
+    /// To reinstall one phase while frame-threaded work is queued, clone the
+    /// [`how_far::SharedPulse`] originally passed to [`set_pulse`](Self::set_pulse)
+    /// and pass that clone to `set_pulse` again.
     pub fn share_pulse(
         &mut self,
         pulse: &dyn how_far::Pulse,

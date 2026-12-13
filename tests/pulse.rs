@@ -9,7 +9,8 @@
 compile_error!("pulse tests require release mode: cargo test --release");
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use enough::{Stop, StopReason};
@@ -66,6 +67,139 @@ fn assert_leaf_complete(observer: how_far_along::Observer) {
         "every declared tile-sbrow and row-completion unit must be reported"
     );
     assert_eq!(snapshot.fraction(), Some(1.0));
+}
+
+fn exact_total(observer: &how_far_along::Observer) -> u64 {
+    match observer.snapshot().total {
+        Total::Exact(total) => total,
+        other => panic!("decoder must revise the leaf to an exact total, got {other:?}"),
+    }
+}
+
+fn read_obu_leb128(data: &[u8], pos: &mut usize) -> usize {
+    let mut value = 0usize;
+    let mut shift = 0usize;
+    loop {
+        let byte = data[*pos];
+        *pos += 1;
+        value |= usize::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return value;
+        }
+        shift += 7;
+        assert!(shift < usize::BITS as usize, "OBU length LEB128 overflow");
+    }
+}
+
+/// Starting offset of the final temporal unit in the generated low-overhead
+/// OBU stream. Splitting there lets a test put multiple frames in flight,
+/// change the installed pulse, and then discover one more frame.
+fn final_temporal_unit_start(data: &[u8]) -> usize {
+    let mut starts = Vec::new();
+    let mut pos = 0usize;
+    while pos < data.len() {
+        let start = pos;
+        let header = data[pos];
+        pos += 1;
+        let obu_type = (header >> 3) & 0x0f;
+        if header & 0x04 != 0 {
+            pos += 1; // extension byte
+        }
+        let payload_len = if header & 0x02 != 0 {
+            read_obu_leb128(data, &mut pos)
+        } else {
+            data.len() - pos
+        };
+        if obu_type == 2 {
+            starts.push(start);
+        }
+        pos = pos.checked_add(payload_len).expect("OBU length overflow");
+        assert!(pos <= data.len(), "generated vector has a truncated OBU");
+    }
+    assert_eq!(pos, data.len());
+    assert!(
+        starts.len() >= 4,
+        "generated vector must contain at least four temporal units"
+    );
+    starts[starts.len() - 1]
+}
+
+fn frame_threaded_decoder() -> Decoder {
+    let mut settings = Settings::default();
+    settings.threads = 4;
+    settings.max_frame_delay = 4;
+    Decoder::with_settings(settings).unwrap()
+}
+
+fn begin_frame_threaded_pulse_decode() -> (
+    PulseTree,
+    how_far_along::Observer,
+    how_far::SharedPulse,
+    Decoder,
+    Vec<Frame>,
+    u64,
+    usize,
+) {
+    let tree = PulseTree::new(Phase::new("decode_reinstall", Total::Unknown), Unstoppable);
+    let observer = tree.observer();
+    let shared = how_far_along::Pulse::share(&tree).unwrap();
+    let mut decoder = frame_threaded_decoder();
+    decoder.set_pulse(Some(shared.clone()));
+
+    let final_unit = final_temporal_unit_start(GEN_VIDEO_TILES);
+    let mut frames = Vec::new();
+    if let Some(frame) = decoder
+        .decode(&GEN_VIDEO_TILES[..final_unit])
+        .expect("frame-threaded decode before pulse control change")
+    {
+        frames.push(frame);
+    }
+    let planned_before = exact_total(&observer);
+    let completed_before = observer.snapshot().completed;
+    assert!(
+        planned_before > 0,
+        "the initial temporal units must leave discovered frame work on the leaf"
+    );
+    assert!(
+        completed_before < planned_before,
+        "initial decode must leave frame-threaded work incomplete across the control change: completed={completed_before}, planned={planned_before}"
+    );
+    (
+        tree,
+        observer,
+        shared,
+        decoder,
+        frames,
+        planned_before,
+        final_unit,
+    )
+}
+
+fn finish_frame_threaded_control_decode(
+    decoder: &mut Decoder,
+    frames: &mut Vec<Frame>,
+    planned_before: u64,
+    final_unit: usize,
+    observer: &how_far_along::Observer,
+) -> u64 {
+    if let Some(frame) = decoder
+        .decode(&GEN_VIDEO_TILES[final_unit..])
+        .expect("final temporal unit after pulse control change")
+    {
+        frames.push(frame);
+    }
+    frames.extend(
+        decoder
+            .flush()
+            .expect("frame-threaded flush after pulse control change"),
+    );
+    let planned_after = exact_total(observer);
+    assert!(
+        planned_after > planned_before,
+        "test input must discover additional frames after the control change: before={planned_before}, after={planned_after}"
+    );
+    assert!(frames.len() > 1);
+    planned_after
 }
 
 #[test]
@@ -139,6 +273,66 @@ fn pulse_reports_cumulative_units_across_frame_threaded_frames() {
 }
 
 #[test]
+fn reinstalling_same_shared_pulse_preserves_cumulative_frame_threaded_total() {
+    let (tree, observer, shared, mut decoder, mut frames, planned_before, final_unit) =
+        begin_frame_threaded_pulse_decode();
+
+    // Exact clones of one SharedPulse denote the same owned view. Reinstalling
+    // one must not reset the denominator while delayed frame-threaded workers
+    // are still reporting into that same leaf.
+    decoder.set_pulse(Some(shared));
+    finish_frame_threaded_control_decode(
+        &mut decoder,
+        &mut frames,
+        planned_before,
+        final_unit,
+        &observer,
+    );
+    tree.finish(Outcome::Succeeded).unwrap();
+    assert_leaf_complete(observer);
+}
+
+#[test]
+fn replacing_pulse_with_queued_frame_threaded_work_uses_a_fresh_denominator() {
+    let (old_tree, old_observer, _, mut decoder, mut frames, old_planned_before, final_unit) =
+        begin_frame_threaded_pulse_decode();
+    let replacement_tree = PulseTree::new(
+        Phase::new("decode_replacement", Total::Unknown),
+        Unstoppable,
+    );
+    let replacement_observer = replacement_tree.observer();
+    let replacement = how_far_along::Pulse::share(&replacement_tree).unwrap();
+
+    decoder.set_pulse(Some(replacement));
+    if let Some(frame) = decoder
+        .decode(&GEN_VIDEO_TILES[final_unit..])
+        .expect("final temporal unit after pulse replacement")
+    {
+        frames.push(frame);
+    }
+    frames.extend(
+        decoder
+            .flush()
+            .expect("frame-threaded flush after pulse replacement"),
+    );
+    assert!(frames.len() > 1);
+    assert_eq!(
+        exact_total(&old_observer),
+        old_planned_before,
+        "the replaced leaf must keep the denominator belonging to work already planned on it"
+    );
+    assert!(
+        exact_total(&replacement_observer) > 0,
+        "frames discovered after replacement must be counted on the fresh leaf"
+    );
+
+    old_tree.finish(Outcome::Succeeded).unwrap();
+    assert_leaf_complete(old_observer);
+    replacement_tree.finish(Outcome::Succeeded).unwrap();
+    assert_leaf_complete(replacement_observer);
+}
+
+#[test]
 fn reporting_pulse_preserves_exact_pixels() {
     let mut plain = Decoder::new().unwrap();
     let plain_frames = decode_frames(&mut plain, KODIM03).expect("plain decode");
@@ -159,17 +353,31 @@ struct FireAtPoll(Arc<FireAtPollState>);
 
 struct FireAtPollState {
     started: Instant,
+    creator: thread::ThreadId,
     fire_at: u64,
+    worker_only: bool,
     polls: AtomicU64,
+    fired: AtomicBool,
     fired_nanos: AtomicU64,
 }
 
 impl FireAtPoll {
     fn new(fire_at: u64) -> (Self, Arc<FireAtPollState>) {
+        Self::with_worker_only(fire_at, false)
+    }
+
+    fn new_worker(fire_at: u64) -> (Self, Arc<FireAtPollState>) {
+        Self::with_worker_only(fire_at, true)
+    }
+
+    fn with_worker_only(fire_at: u64, worker_only: bool) -> (Self, Arc<FireAtPollState>) {
         let state = Arc::new(FireAtPollState {
             started: Instant::now(),
+            creator: thread::current().id(),
             fire_at,
+            worker_only,
             polls: AtomicU64::new(0),
+            fired: AtomicBool::new(false),
             fired_nanos: AtomicU64::new(0),
         });
         (Self(state.clone()), state)
@@ -178,10 +386,17 @@ impl FireAtPoll {
 
 impl Stop for FireAtPoll {
     fn check(&self) -> Result<(), StopReason> {
+        if self.0.fired.load(Ordering::Acquire) {
+            return Err(StopReason::Cancelled);
+        }
+        if self.0.worker_only && thread::current().id() == self.0.creator {
+            return Ok(());
+        }
         let poll = self.0.polls.fetch_add(1, Ordering::AcqRel) + 1;
         if poll < self.0.fire_at {
             return Ok(());
         }
+        self.0.fired.store(true, Ordering::Release);
         let elapsed = self.0.started.elapsed();
         let nanos = elapsed.as_nanos().min(u128::from(u64::MAX - 1)) as u64 + 1;
         let _ = self
@@ -210,6 +425,39 @@ fn pulse_cancellation_latency_is_bounded() {
     assert!(
         latency <= Duration::from_millis(20),
         "cancellation latency {latency:?} exceeded 20 ms"
+    );
+    tree.finish(Outcome::Cancelled).unwrap();
+}
+
+#[test]
+fn pulse_cancellation_on_late_worker_poll_is_bounded() {
+    // Unlike the first-poll smoke test above, allow several task-boundary
+    // checks so tile/frame workers are already active when cancellation fires.
+    let (stop, state) = FireAtPoll::new_worker(4);
+    let tree = PulseTree::new(Phase::new("cancelled_worker_decode", Total::Unknown), stop);
+    let shared = how_far_along::Pulse::share(&tree).unwrap();
+    let mut decoder = frame_threaded_decoder();
+    decoder.set_pulse(Some(shared));
+
+    let error = match decoder.decode(GEN_VIDEO_TILES) {
+        Err(error) => error.error().clone(),
+        Ok(_) => match decoder.flush() {
+            Err(error) => error.error().clone(),
+            Ok(_) => panic!("late worker-poll cancellation must stop the decode"),
+        },
+    };
+    assert_eq!(error, Error::Cancelled);
+    assert!(
+        state.polls.load(Ordering::Acquire) >= 4,
+        "the cancellation test must reach the later worker-thread poll"
+    );
+
+    let fired = state.fired_nanos.load(Ordering::Acquire);
+    assert!(fired != 0, "pulse cancellation must fire during decode");
+    let latency = state.started.elapsed() - Duration::from_nanos(fired - 1);
+    assert!(
+        latency <= Duration::from_millis(20),
+        "late worker cancellation latency {latency:?} exceeded 20 ms"
     );
     tree.finish(Outcome::Cancelled).unwrap();
 }

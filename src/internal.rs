@@ -489,12 +489,22 @@ pub(crate) struct PulseControl {
 
 impl Rav1dContext {
     /// Set (or clear with `None`) the cancellation/progress pulse checked by
-    /// the decode loop. Installing a pulse resets this decoder's cumulative
-    /// total planning for subsequent frames.
+    /// the decode loop. Installing a different pulse resets this decoder's
+    /// cumulative total planning for subsequent frames. Reinstalling a clone of
+    /// the same [`how_far::SharedPulse`] preserves it, so frame-threaded work
+    /// queued before the reinstall can keep reporting into the same leaf while
+    /// later frames extend that denominator monotonically.
     pub(crate) fn set_pulse(&self, pulse: Option<how_far::SharedPulse>) {
         let mut control = self.control.lock();
+        let same_pulse = match (&control.token, &pulse) {
+            (Some(old), Some(new)) => core::ptr::eq(old.as_pulse(), new.as_pulse()),
+            (None, None) => true,
+            _ => false,
+        };
         control.token = pulse;
-        control.planned_units = 0;
+        if !same_pulse {
+            control.planned_units = 0;
+        }
     }
 
     /// Clone out the current cancellation token, if any. Callers clone once
