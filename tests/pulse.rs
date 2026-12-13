@@ -932,11 +932,17 @@ fn stale_in_flight_stop_check_does_not_abort_frame_after_clear() {
     assert_eq!(frames.len(), 1);
 }
 
+struct HandshakeState {
+    frame0_total: u64,
+    frame1_in_set_total: bool,
+    completed_units: u64,
+}
+
 #[derive(Clone)]
 struct SetTotalWaitsOnPriorAdvancePulse {
     inner: how_far::SharedPulse,
     set_total_calls: Arc<AtomicU64>,
-    advances: Arc<(Mutex<u64>, Condvar)>,
+    handshake: Arc<(Mutex<HandshakeState>, Condvar)>,
 }
 
 impl Stop for SetTotalWaitsOnPriorAdvancePulse {
@@ -956,9 +962,16 @@ impl how_far::Report for SetTotalWaitsOnPriorAdvancePulse {
 
     fn advance(&self, units: u64) {
         self.inner.advance(units);
-        let (lock, cv) = &*self.advances;
-        let mut count = lock.lock().unwrap_or_else(PoisonError::into_inner);
-        *count = count.saturating_add(1);
+        let (lock, cv) = &*self.handshake;
+        let mut state = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        // Gate Frame 0's progress until Frame 1 is inside `Pulse::set_total`, so
+        // Frame 0 cannot finish before Frame 1 starts waiting on it. Once
+        // Frame 1 signals `frame1_in_set_total`, Frame 0 must still acquire
+        // `c.task_thread.lock` to schedule/finish its remaining tasks.
+        while !state.frame1_in_set_total {
+            state = cv.wait(state).unwrap_or_else(PoisonError::into_inner);
+        }
+        state.completed_units = state.completed_units.saturating_add(units);
         cv.notify_all();
     }
 }
@@ -982,13 +995,23 @@ impl how_far::Pulse for SetTotalWaitsOnPriorAdvancePulse {
 
     fn set_total(&self, total: Total) -> Result<(), how_far::PlanError> {
         let call = self.set_total_calls.fetch_add(1, Ordering::AcqRel) + 1;
-        if call == 2 {
-            // Frame 1's submission waits for Frame 0's worker to advance progress.
-            // If submit holds `c.task_thread.lock`, Frame 0's worker deadlocks here.
-            let (lock, cv) = &*self.advances;
-            let mut count = lock.lock().unwrap_or_else(PoisonError::into_inner);
-            while *count == 0 {
-                count = cv.wait(count).unwrap_or_else(PoisonError::into_inner);
+        let (lock, cv) = &*self.handshake;
+        if call == 1 {
+            let Total::Exact(frame0_total) = total else {
+                panic!("expected exact total for Frame 0, got {total:?}");
+            };
+            assert!(frame0_total > 1);
+            let mut state = lock.lock().unwrap_or_else(PoisonError::into_inner);
+            state.frame0_total = frame0_total;
+            cv.notify_all();
+        } else if call == 2 {
+            // Announce Frame 1 has entered `set_total`, then wait for ALL of
+            // Frame 0's units to complete (requiring `c.task_thread.lock`).
+            let mut state = lock.lock().unwrap_or_else(PoisonError::into_inner);
+            state.frame1_in_set_total = true;
+            cv.notify_all();
+            while state.completed_units < state.frame0_total {
+                state = cv.wait(state).unwrap_or_else(PoisonError::into_inner);
             }
         }
         self.inner.as_pulse().set_total(total)
@@ -1007,7 +1030,14 @@ fn frame_threaded_set_total_waits_on_prior_frame_without_scheduler_deadlock() {
         let pulse = SetTotalWaitsOnPriorAdvancePulse {
             inner: how_far_along::Pulse::share(&tree).unwrap(),
             set_total_calls: Arc::new(AtomicU64::new(0)),
-            advances: Arc::new((Mutex::new(0), Condvar::new())),
+            handshake: Arc::new((
+                Mutex::new(HandshakeState {
+                    frame0_total: u64::MAX,
+                    frame1_in_set_total: false,
+                    completed_units: 0,
+                }),
+                Condvar::new(),
+            )),
         };
 
         let mut settings = Settings::default();
