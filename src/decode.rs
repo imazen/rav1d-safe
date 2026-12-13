@@ -5245,8 +5245,12 @@ fn get_upscale_x0(in_w: c_int, out_w: c_int, step: c_int) -> c_int {
 }
 
 pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResult {
-    // wait for c->out_delayed[next] and move into c->out if visible
-    let (fc, out, _task_thread_lock) = if c.fc.len() > 1 {
+    // Wait for `out_delayed[next]` and dequeue its output under `c.task_thread.lock`,
+    // then drop the lock before allocations / `rav1d_decode_frame_init` so any
+    // `Pulse::set_total` callback can wait on earlier frame progress without
+    // deadlocking against workers acquiring `c.task_thread.lock`. Re-acquire the
+    // scheduler lock only when inserting the initial task into `fc.task_thread.tasks`.
+    let (fc, out) = if c.fc.len() > 1 {
         let mut task_thread_lock = c.task_thread.lock.lock();
         let next = state.frame_thread.next;
         let fc = &c.fc[next as usize];
@@ -5297,9 +5301,10 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
             }
             let _ = mem::take(out_delayed);
         }
-        (fc, out_delayed, Some(task_thread_lock))
+        drop(task_thread_lock);
+        (fc, out_delayed)
     } else {
-        (&c.fc[0], &mut state.out, None)
+        (&c.fc[0], &mut state.out)
     };
 
     let mut f = fc.data.try_write().unwrap();
@@ -5758,11 +5763,13 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
         let res = rav1d_decode_frame_init(c, fc, true);
         if res.is_ok() {
             cleanup.armed = false;
+            let _task_thread_lock = c.task_thread.lock.lock();
             rav1d_task_frame_init_with(c, fc, TaskType::InitCdf);
         }
         return res;
     } else {
         cleanup.armed = false;
+        let _task_thread_lock = c.task_thread.lock.lock();
         rav1d_task_frame_init(c, fc);
     }
 

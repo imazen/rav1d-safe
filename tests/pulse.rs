@@ -931,3 +931,217 @@ fn stale_in_flight_stop_check_does_not_abort_frame_after_clear() {
         .expect("stale in-flight Stop::check must not abort frame after set_stop(None)");
     assert_eq!(frames.len(), 1);
 }
+
+#[derive(Clone)]
+struct SetTotalWaitsOnPriorAdvancePulse {
+    inner: how_far::SharedPulse,
+    set_total_calls: Arc<AtomicU64>,
+    advances: Arc<(Mutex<u64>, Condvar)>,
+}
+
+impl Stop for SetTotalWaitsOnPriorAdvancePulse {
+    fn check(&self) -> Result<(), StopReason> {
+        self.inner.check()
+    }
+
+    fn may_stop(&self) -> bool {
+        self.inner.may_stop()
+    }
+}
+
+impl how_far::Report for SetTotalWaitsOnPriorAdvancePulse {
+    fn may_report(&self) -> bool {
+        self.inner.may_report()
+    }
+
+    fn advance(&self, units: u64) {
+        self.inner.advance(units);
+        let (lock, cv) = &*self.advances;
+        let mut count = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        *count = count.saturating_add(1);
+        cv.notify_all();
+    }
+}
+
+impl how_far::Pulse for SetTotalWaitsOnPriorAdvancePulse {
+    fn record_issue(&self, error: how_far::PlanError) {
+        self.inner.as_pulse().record_issue(error);
+    }
+
+    fn split(
+        &self,
+        execution: how_far::Execution,
+        parts: &[how_far::PhaseSpec<'_>],
+    ) -> Result<Vec<how_far::Child<'_>>, how_far::PlanError> {
+        self.inner.as_pulse().split(execution, parts)
+    }
+
+    fn start(&self) -> Result<(), how_far::PlanError> {
+        self.inner.as_pulse().start()
+    }
+
+    fn set_total(&self, total: Total) -> Result<(), how_far::PlanError> {
+        let call = self.set_total_calls.fetch_add(1, Ordering::AcqRel) + 1;
+        if call == 2 {
+            // Frame 1's submission waits for Frame 0's worker to advance progress.
+            // If submit holds `c.task_thread.lock`, Frame 0's worker deadlocks here.
+            let (lock, cv) = &*self.advances;
+            let mut count = lock.lock().unwrap_or_else(PoisonError::into_inner);
+            while *count == 0 {
+                count = cv.wait(count).unwrap_or_else(PoisonError::into_inner);
+            }
+        }
+        self.inner.as_pulse().set_total(total)
+    }
+
+    fn share(&self) -> Result<how_far::SharedPulse, how_far::PlanError> {
+        Ok(how_far::SharedPulse::new(self.clone()))
+    }
+}
+
+#[test]
+fn frame_threaded_set_total_waits_on_prior_frame_without_scheduler_deadlock() {
+    let done = thread::spawn(|| {
+        let tree = PulseTree::new(Phase::new("no_deadlock", Total::Unknown), Unstoppable);
+        let observer = tree.observer();
+        let pulse = SetTotalWaitsOnPriorAdvancePulse {
+            inner: how_far_along::Pulse::share(&tree).unwrap(),
+            set_total_calls: Arc::new(AtomicU64::new(0)),
+            advances: Arc::new((Mutex::new(0), Condvar::new())),
+        };
+
+        let mut settings = Settings::default();
+        settings.threads = 2;
+        settings.max_frame_delay = 2;
+        let mut decoder = Decoder::with_settings(settings).unwrap();
+        decoder.share_pulse(&pulse).unwrap();
+
+        let mut pkt0 = Packet::new(KODIM03.to_vec()).unwrap();
+        let _ = decoder.send_packet(&mut pkt0).unwrap();
+        let mut pkt1 = Packet::new(KODIM03.to_vec()).unwrap();
+        let _ = decoder.send_packet(&mut pkt1).unwrap();
+
+        let frames = decoder.flush().unwrap();
+        assert_eq!(frames.len(), 2);
+        assert!(pulse.set_total_calls.load(Ordering::Acquire) >= 2);
+        assert_leaf_complete(observer);
+        tree.finish(Outcome::Succeeded).unwrap();
+    });
+
+    let start = Instant::now();
+    let timeout = Duration::from_secs(10);
+    while !done.is_finished() {
+        assert!(
+            start.elapsed() < timeout,
+            "Pulse::set_total waiting on earlier frame progress deadlocked against scheduler lock"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    done.join().expect("test thread panicked");
+}
+
+#[derive(Clone)]
+struct PanicOnceOnSetTotalPulse {
+    inner: how_far::SharedPulse,
+    panic_armed: Arc<AtomicBool>,
+}
+
+impl Stop for PanicOnceOnSetTotalPulse {
+    fn check(&self) -> Result<(), StopReason> {
+        self.inner.check()
+    }
+
+    fn may_stop(&self) -> bool {
+        self.inner.may_stop()
+    }
+}
+
+impl how_far::Report for PanicOnceOnSetTotalPulse {
+    fn may_report(&self) -> bool {
+        self.inner.may_report()
+    }
+
+    fn advance(&self, units: u64) {
+        self.inner.advance(units);
+    }
+}
+
+impl how_far::Pulse for PanicOnceOnSetTotalPulse {
+    fn record_issue(&self, error: how_far::PlanError) {
+        self.inner.as_pulse().record_issue(error);
+    }
+
+    fn split(
+        &self,
+        execution: how_far::Execution,
+        parts: &[how_far::PhaseSpec<'_>],
+    ) -> Result<Vec<how_far::Child<'_>>, how_far::PlanError> {
+        self.inner.as_pulse().split(execution, parts)
+    }
+
+    fn start(&self) -> Result<(), how_far::PlanError> {
+        self.inner.as_pulse().start()
+    }
+
+    fn set_total(&self, total: Total) -> Result<(), how_far::PlanError> {
+        if self.panic_armed.swap(false, Ordering::AcqRel) {
+            panic!("injected set_total panic");
+        }
+        self.inner.as_pulse().set_total(total)
+    }
+
+    fn share(&self) -> Result<how_far::SharedPulse, how_far::PlanError> {
+        Ok(how_far::SharedPulse::new(self.clone()))
+    }
+}
+
+#[test]
+fn set_total_panic_does_not_inflate_planned_units_on_retry() {
+    for max_frame_delay in [1, 2] {
+        // Measure expected total for a single KODIM03 frame under this configuration.
+        let baseline_tree = PulseTree::new(Phase::new("baseline", Total::Unknown), Unstoppable);
+        let baseline_obs = baseline_tree.observer();
+        let baseline_shared = how_far_along::Pulse::share(&baseline_tree).unwrap();
+        let mut base_settings = Settings::default();
+        base_settings.threads = 2;
+        base_settings.max_frame_delay = max_frame_delay;
+        let mut base_dec = Decoder::with_settings(base_settings).unwrap();
+        base_dec.share_pulse(&baseline_shared).unwrap();
+        assert_eq!(decode_frames(&mut base_dec, KODIM03).unwrap().len(), 1);
+        let expected_total = exact_total(&baseline_obs);
+        baseline_tree.finish(Outcome::Succeeded).unwrap();
+
+        let tree = PulseTree::new(Phase::new("retry_after_panic", Total::Unknown), Unstoppable);
+        let observer = tree.observer();
+        let panicking = PanicOnceOnSetTotalPulse {
+            inner: how_far_along::Pulse::share(&tree).unwrap(),
+            panic_armed: Arc::new(AtomicBool::new(true)),
+        };
+        // Share once into a `SharedPulse` and reinstall that same `SharedPulse`
+        // after `reset()` so `same_pulse` is true and `planned_units` would stay
+        // inflated if it had been incremented before `set_total` panicked.
+        let shared = how_far::Pulse::share(&panicking).unwrap();
+
+        let mut settings = Settings::default();
+        settings.threads = 2;
+        settings.max_frame_delay = max_frame_delay;
+        let mut decoder = Decoder::with_settings(settings).unwrap();
+        decoder.share_pulse(&shared).unwrap();
+
+        let mut pkt = Packet::new(KODIM03.to_vec()).unwrap();
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            decoder.send_packet(&mut pkt)
+        }));
+        assert!(panicked.is_err(), "first set_total must panic");
+
+        // Reset and reinstall the exact same SharedPulse (`same_pulse == true`):
+        // retry must not include phantom units from the aborted frame.
+        decoder.reset();
+        decoder.share_pulse(&shared).unwrap();
+        let frames = decode_frames(&mut decoder, KODIM03).unwrap();
+        assert_eq!(frames.len(), 1);
+        assert_eq!(exact_total(&observer), expected_total);
+        assert_leaf_complete(observer);
+        tree.finish(Outcome::Succeeded).unwrap();
+    }
+}

@@ -572,18 +572,30 @@ impl Rav1dContext {
         if !how_far::Report::may_report(&pulse) {
             return None;
         }
-        let total = {
-            let mut control = self.control.lock();
+        let (pulse_gen, new_total) = {
+            let control = self.control.lock();
             match &control.token {
-                Some(current) if core::ptr::eq(current.as_pulse(), pulse.as_pulse()) => {
-                    control.planned_units = control.planned_units.saturating_add(units);
-                    control.planned_units
-                }
+                Some(current) if core::ptr::eq(current.as_pulse(), pulse.as_pulse()) => (
+                    control.pulse_gen,
+                    control.planned_units.saturating_add(units),
+                ),
                 _ => return None,
             }
         };
-        if let Err(error) = how_far::Pulse::set_total(&pulse, how_far::Total::Exact(total)) {
+        if let Err(error) = how_far::Pulse::set_total(&pulse, how_far::Total::Exact(new_total)) {
             how_far::Pulse::record_issue(&pulse, error);
+        }
+        // Only commit `planned_units` after `set_total` returns normally so a
+        // panic in `set_total` does not leave phantom units from the aborted
+        // frame in subsequent totals for the same pulse.
+        let mut control = self.control.lock();
+        if control.pulse_gen == pulse_gen
+            && control
+                .token
+                .as_ref()
+                .is_some_and(|current| core::ptr::eq(current.as_pulse(), pulse.as_pulse()))
+        {
+            control.planned_units = control.planned_units.saturating_add(units);
         }
         Some(pulse)
     }
