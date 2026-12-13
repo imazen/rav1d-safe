@@ -5436,15 +5436,6 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
         Ordering::SeqCst,
     );
 
-    // Decode reports through the caller-provided leaf pulse. One unit is a
-    // tile-sbrow in each entropy/reconstruction pass; one additional unit per
-    // sbrow in each pass covers the row completion/post-filter pipeline. In a
-    // one-pass decode this is exactly the single-threaded loop below.
-    let progress_units = (f.sbh.max(0) as u64)
-        .saturating_mul(u64::from(cols) + 1)
-        .saturating_mul(1 + u64::from(uses_2pass as u32));
-    f.progress = c.plan_frame_progress(progress_units);
-
     // ref_mvs
     if frame_hdr.frame_type.is_inter_or_switch() || frame_hdr.allow_intrabc {
         let mvs_sz = f.sb128h as usize * 16 * (f.b4_stride >> 1) as usize;
@@ -5557,6 +5548,17 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
             state.refs[i].refpoc = f.refpoc;
         }
     }
+
+    // Decode reports through the caller-provided leaf pulse. One unit is a
+    // tile-sbrow in each entropy/reconstruction pass; one additional unit per
+    // sbrow in each pass covers the row completion/post-filter pipeline. In a
+    // one-pass decode this is exactly the single-threaded loop below.
+    // Plan after all fallible frame allocations succeed so failed allocations
+    // cannot inflate the caller's cumulative progress denominator.
+    let progress_units = (f.sbh.max(0) as u64)
+        .saturating_mul(u64::from(cols) + 1)
+        .saturating_mul(1 + u64::from(uses_2pass as u32));
+    f.progress = c.plan_frame_progress(progress_units);
     drop(f);
 
     if c.fc.len() == 1 {

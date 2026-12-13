@@ -8,8 +8,8 @@
 #[cfg(debug_assertions)]
 compile_error!("pulse tests require release mode: cargo test --release");
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -460,4 +460,153 @@ fn pulse_cancellation_on_late_worker_poll_is_bounded() {
         "late worker cancellation latency {latency:?} exceeded 20 ms"
     );
     tree.finish(Outcome::Cancelled).unwrap();
+}
+
+#[test]
+fn share_pulse_not_shareable_preserves_existing_control() {
+    let (stop, state) = FireAtPoll::new(1);
+    let tree = PulseTree::new(Phase::new("preserved_pulse", Total::Unknown), stop);
+    let shared = how_far_along::Pulse::share(&tree).unwrap();
+    let mut decoder = Decoder::new().unwrap().with_pulse(shared);
+
+    let borrowed = how_far::StopOnly::borrowed(&Unstoppable);
+    assert_eq!(
+        decoder.share_pulse(&borrowed),
+        Err(how_far::PlanError::NotShareable)
+    );
+
+    assert_eq!(
+        decode_frames(&mut decoder, KODIM03).err(),
+        Some(Error::Cancelled),
+        "existing stop/pulse must remain active after NotShareable"
+    );
+    assert!(state.polls.load(Ordering::Acquire) >= 1);
+    tree.finish(Outcome::Cancelled).unwrap();
+}
+
+#[test]
+fn set_stop_after_set_pulse_replaces_pulse() {
+    let prior_tree = PulseTree::new(Phase::new("prior_pulse", Total::Unknown), Unstoppable);
+    let prior_observer = prior_tree.observer();
+    let prior_shared = how_far_along::Pulse::share(&prior_tree).unwrap();
+
+    let (stop, stop_state) = FireAtPoll::new(1);
+    let mut decoder = Decoder::new().unwrap().with_pulse(prior_shared);
+    decoder.set_stop(Some(Arc::new(stop)));
+
+    assert_eq!(
+        decode_frames(&mut decoder, KODIM03).err(),
+        Some(Error::Cancelled),
+        "stop installed via set_stop must replace pulse"
+    );
+    assert!(stop_state.polls.load(Ordering::Acquire) >= 1);
+    let prior_snapshot = prior_observer.snapshot();
+    assert_eq!(prior_snapshot.total, Total::Unknown);
+    assert_eq!(prior_snapshot.completed, 0);
+    prior_tree.finish(Outcome::Succeeded).unwrap();
+}
+
+#[test]
+fn set_pulse_none_clears_pulse() {
+    let (stop, state) = FireAtPoll::new(1);
+    let tree = PulseTree::new(Phase::new("cleared_pulse", Total::Unknown), stop);
+    let observer = tree.observer();
+    let shared = how_far_along::Pulse::share(&tree).unwrap();
+
+    let mut decoder = Decoder::new().unwrap().with_pulse(shared);
+    decoder.set_pulse(None);
+
+    let frames = decode_frames(&mut decoder, KODIM03).expect("cleared pulse must not cancel");
+    assert!(!frames.is_empty());
+    assert_eq!(state.polls.load(Ordering::Acquire), 0);
+    let snapshot = observer.snapshot();
+    assert_eq!(snapshot.total, Total::Unknown);
+    assert_eq!(snapshot.completed, 0);
+    tree.finish(Outcome::Succeeded).unwrap();
+}
+
+#[derive(Clone)]
+struct IssueRecordingPulse {
+    inner: how_far::SharedPulse,
+    issues: Arc<Mutex<Vec<how_far::PlanError>>>,
+}
+
+impl Stop for IssueRecordingPulse {
+    fn check(&self) -> Result<(), StopReason> {
+        self.inner.check()
+    }
+    fn may_stop(&self) -> bool {
+        self.inner.may_stop()
+    }
+}
+
+impl how_far::Report for IssueRecordingPulse {
+    fn advance(&self, completed: u64) {
+        self.inner.advance(completed);
+    }
+    fn may_report(&self) -> bool {
+        true
+    }
+}
+
+impl how_far::Pulse for IssueRecordingPulse {
+    fn record_issue(&self, error: how_far::PlanError) {
+        self.issues
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(error);
+    }
+    fn split(
+        &self,
+        execution: how_far::Execution,
+        parts: &[how_far::PhaseSpec<'_>],
+    ) -> Result<Vec<how_far::Child<'_>>, how_far::PlanError> {
+        self.inner.as_pulse().split(execution, parts)
+    }
+    fn start(&self) -> Result<(), how_far::PlanError> {
+        self.inner.as_pulse().start()
+    }
+    fn set_total(&self, total: Total) -> Result<(), how_far::PlanError> {
+        self.inner.as_pulse().set_total(total)
+    }
+    fn share(&self) -> Result<how_far::SharedPulse, how_far::PlanError> {
+        Ok(how_far::SharedPulse::new(self.clone()))
+    }
+}
+
+#[test]
+fn non_leaf_pulse_records_not_a_leaf_and_still_decodes() {
+    let tree = PulseTree::new(Phase::new("parent_branch", Total::Unknown), Unstoppable);
+    let child = {
+        let mut children = how_far::Pulse::split(
+            &tree,
+            how_far::Execution::Sequence,
+            &[how_far::PhaseSpec::new("other_work", 1, Total::Exact(1))],
+        )
+        .unwrap();
+        children.pop().unwrap()
+    };
+
+    let issues = Arc::new(Mutex::new(Vec::new()));
+    let recorder = IssueRecordingPulse {
+        inner: how_far_along::Pulse::share(&tree).unwrap(),
+        issues: issues.clone(),
+    };
+
+    let mut decoder = Decoder::new().unwrap();
+    decoder.share_pulse(&recorder).unwrap();
+    let frames = decode_frames(&mut decoder, KODIM03).expect("non-leaf pulse must not fail decode");
+    assert!(!frames.is_empty());
+
+    let recorded = issues
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    assert!(
+        recorded.contains(&how_far::PlanError::NotALeaf),
+        "expected PlanError::NotALeaf to be recorded, got {recorded:?}"
+    );
+
+    child.finish(Outcome::Succeeded).unwrap();
+    tree.finish(Outcome::Succeeded).unwrap();
 }
