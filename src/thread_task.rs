@@ -1185,12 +1185,15 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
             // `stop_token()` returns `None` (a cheap unlocked-after-clone path)
             // when no token is set or it can never fire, so the common case adds
             // only one uncontended lock per sbrow-granularity task.
-            let stop = if fc.task_thread.error.load(Ordering::SeqCst) == 0 {
+            let flushing = c.flush.load(Ordering::SeqCst);
+            let stop = if !flushing && fc.task_thread.error.load(Ordering::SeqCst) == 0 {
                 match c.stop_token() {
                     Some(s) => match enough::Stop::check(&s) {
                         Ok(()) => 0,
                         Err(reason) => {
-                            c.latch_stop(reason);
+                            if !c.flush.load(Ordering::SeqCst) {
+                                c.latch_stop(reason);
+                            }
                             let mut cancel = fc.task_thread.cancel_reason.lock();
                             if cancel.is_none() {
                                 *cancel = Some(reason);
@@ -1203,11 +1206,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
             } else {
                 0
             };
-            let flush = if c.flush.load(Ordering::SeqCst) {
-                TASK_ERROR_EINVAL
-            } else {
-                0
-            } | stop;
+            let flush = if flushing { TASK_ERROR_EINVAL } else { 0 } | stop;
             let mut error_0 = fc.task_thread.error.fetch_or(flush, Ordering::SeqCst) | flush;
 
             // run it

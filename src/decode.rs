@@ -4448,6 +4448,21 @@ pub(crate) fn rav1d_decode_tile_sbrow(
     Ok(())
 }
 
+fn commit_frame_progress(c: &Rav1dContext, f: &mut Rav1dFrameData) {
+    if f.progress.is_some() {
+        return;
+    }
+    let Some(frame_hdr) = f.frame_hdr.as_ref() else {
+        return;
+    };
+    let uses_2pass = c.fc.len() > 1;
+    let cols = frame_hdr.tiling.cols;
+    let progress_units = (f.sbh.max(0) as u64)
+        .saturating_mul(u64::from(cols) + 1)
+        .saturating_mul(1 + u64::from(uses_2pass as u32));
+    f.progress = c.plan_frame_progress(progress_units);
+}
+
 pub(crate) fn rav1d_decode_frame_init(
     c: &Rav1dContext,
     fc: &Rav1dFrameContext,
@@ -4792,8 +4807,6 @@ pub(crate) fn rav1d_decode_frame_init(
         }
     }
 
-    let cols = frame_hdr.tiling.cols;
-
     // Per-worker owned reconstruction bands. Must come after `f.cur`,
     // `f.bw`/`f.bh` and the tiling are final; declines (leaving
     // `f.owned_recon = false`, i.e. today's shared-picture path) for any frame
@@ -4802,17 +4815,13 @@ pub(crate) fn rav1d_decode_frame_init(
 
     // Decode reports through the caller-provided leaf pulse. One unit is a
     // tile-sbrow in each entropy/reconstruction pass; one additional unit per
-    // sbrow in each pass covers the row completion/post-filter pipeline. In a
-    // one-pass decode this is exactly the single-threaded loop below.
-    // Plan here — after all fallible allocations in rav1d_submit_frame and
-    // rav1d_decode_frame_init succeed — so failed allocations cannot inflate
-    // the caller's cumulative progress denominator.
+    // sbrow in each pass covers the row completion/post-filter pipeline.
+    // For frame-threaded decodes (plan_progress=true), plan here after all
+    // fallible init allocations succeed; single/tile-threaded decodes defer
+    // until rav1d_decode_frame_init_cdf and filter-row progress buffer
+    // allocation also succeed.
     if plan_progress {
-        let uses_2pass = c.fc.len() > 1;
-        let progress_units = (f.sbh.max(0) as u64)
-            .saturating_mul(u64::from(cols) + 1)
-            .saturating_mul(1 + u64::from(uses_2pass as u32));
-        f.progress = c.plan_frame_progress(progress_units);
+        commit_frame_progress(c, f);
     }
 
     Ok(())
@@ -5116,7 +5125,7 @@ pub(crate) fn rav1d_decode_frame(c: &Rav1dContext, fc: &Rav1dFrameContext) -> Ra
     let mut exit_guard = DecodeFrameExitGuard { c, fc, armed: true };
     // if.tc.len() > 1 (but n_fc == 1), we could run init/exit in the task
     // threads also. Not sure it makes a measurable difference.
-    let mut res = rav1d_decode_frame_init(c, fc, true);
+    let mut res = rav1d_decode_frame_init(c, fc, false);
     {
         // scope ensures f is dropped before rav1d_decode_frame_exit is called
         let mut f = fc.data.try_write().unwrap();
@@ -5127,6 +5136,9 @@ pub(crate) fn rav1d_decode_frame(c: &Rav1dContext, fc: &Rav1dFrameContext) -> Ra
         if res.is_ok() {
             if c.tc.len() > 1 {
                 res = rav1d_task_create_tile_sbrow(fc, &f, 0, 1);
+                if res.is_ok() {
+                    commit_frame_progress(c, &mut f);
+                }
                 drop(f); // release the frame data before waiting for the other threads
                 let ttd = &*fc.task_thread.ttd;
                 let mut task_thread_lock = ttd.lock.lock();
@@ -5157,6 +5169,7 @@ pub(crate) fn rav1d_decode_frame(c: &Rav1dContext, fc: &Rav1dFrameContext) -> Ra
                     res = fc.task_thread.retval.try_lock().unwrap().err_or(());
                 }
             } else {
+                commit_frame_progress(c, &mut f);
                 res = rav1d_decode_frame_main(c, &mut f);
                 let frame_hdr = &***f.frame_hdr.as_ref().ok_or(EINVAL)?;
                 if res.is_ok() && frame_hdr.refresh_context != 0 && fc.task_thread.update_set.get()
@@ -5716,6 +5729,7 @@ mod pulse_init_tests {
     use crate::src::lib::rav1d_open;
     use crate::src::lib::rav1d_send_data;
     use how_far_along::{Outcome, Phase, PulseTree, Total, Unstoppable};
+    use std::sync::Arc;
 
     #[test]
     fn frame_init_oom_does_not_commit_progress_units() {
@@ -5742,16 +5756,93 @@ mod pulse_init_tests {
 
         {
             let mut f = c.fc[0].data.try_write().unwrap();
-            f.seq_hdr = Some(seq_hdr);
-            f.frame_hdr = Some(frame_hdr);
-            // Force `try_resize` inside `rav1d_decode_frame_init` to fail with ENOMEM.
-            f.sbh = c_int::MAX;
+            let sbh = frame_hdr.tiling.row_start_sb[frame_hdr.tiling.rows as usize].max(1) as c_int;
+            f.seq_hdr = Some(seq_hdr.clone());
+            f.frame_hdr = Some(frame_hdr.clone());
+            f.cur = pic.clone();
+            f.sr_cur.p = pic.clone();
+            // Overflow `isize::MAX` in `cdef_line_buf.try_resize` without
+            // committing multi-GB memory in `start_of_tile_row`.
+            f.sbh = sbh;
             f.sb128w = 1;
             f.sb128h = 1;
+            f.cur.stride[0] = ((isize::MAX as usize / (4 * sbh as usize)) + 1) as isize;
+            f.cur.stride[1] = 0;
         }
 
         let res = rav1d_decode_frame_init(&c, &c.fc[0], true);
         assert_eq!(res, Err(ENOMEM));
+        assert!(c.fc[0].data.try_read().unwrap().progress.is_none());
+        assert_eq!(observer.snapshot().total, Total::Unknown);
+
+        tree.finish(Outcome::Succeeded).unwrap();
+        rav1d_close(c);
+        for h in handles {
+            let _ = h.join();
+        }
+    }
+
+    #[test]
+    fn tile_threaded_init_cdf_error_does_not_commit_progress_units() {
+        let mut settings = Rav1dSettings::default();
+        settings.n_threads = 2;
+        settings.max_frame_delay = 1;
+        let (c, handles) = rav1d_open(&settings).expect("open tile-threaded context");
+
+        let bytes = include_bytes!("../tests/crash_vectors/tile_threading_cdef_lpf_race.obu");
+        let cbox = CBox::from_box(bytes.to_vec().into_boxed_slice());
+        let mut data = Rav1dData {
+            data: Some(CArc::wrap(cbox).unwrap()),
+            m: Default::default(),
+        };
+        rav1d_send_data(&c, &mut data).unwrap();
+        let mut pic = Rav1dPicture::default();
+        rav1d_get_picture(&c, &mut pic).unwrap();
+
+        let tree = PulseTree::new(Phase::new("tile_init_cdf_err", Total::Unknown), Unstoppable);
+        let observer = tree.observer();
+        let shared = how_far_along::Pulse::share(&tree).unwrap();
+        c.set_pulse(Some(shared));
+
+        {
+            let mut f = c.fc[0].data.try_write().unwrap();
+            f.seq_hdr = pic.seq_hdr.clone();
+            let mut hdr = pic.frame_hdr.as_ref().unwrap().rav1d.clone();
+            // Force `rav1d_decode_frame_init_cdf` to return Err(EINVAL) via
+            // `n_bytes > data.len()` when a tile group with >1 tile has empty data.
+            hdr.tiling.cols = 2;
+            hdr.tiling.rows = 1;
+            hdr.tiling.n_bytes = 4;
+            hdr.tiling.col_start_sb[0] = 0;
+            hdr.tiling.col_start_sb[1] = 1;
+            hdr.tiling.col_start_sb[2] = 2;
+            hdr.tiling.row_start_sb[0] = 0;
+            hdr.tiling.row_start_sb[1] = 1;
+            f.frame_hdr = Some(Arc::new(
+                crate::include::dav1d::headers::DRav1d::from_rav1d(hdr),
+            ));
+            f.cur = pic.clone();
+            f.sr_cur.p = pic.clone();
+            f.sbh = 1;
+            f.sb128w = 1;
+            f.sb128h = 1;
+            f.bw = 16;
+            f.bh = 16;
+            f.b4_stride = 32;
+            f.bitdepth_max = (1 << f.cur.p.bpc) - 1;
+            f.dsp = crate::src::internal::Rav1dBitDepthDSPContext::get(f.cur.p.bpc).unwrap();
+            let empty_cbox = CBox::from_box(Vec::<u8>::new().into_boxed_slice());
+            f.tiles = vec![crate::src::internal::Rav1dTileGroup {
+                data: Rav1dData {
+                    data: Some(CArc::wrap(empty_cbox).unwrap()),
+                    m: Default::default(),
+                },
+                hdr: crate::src::internal::Rav1dTileGroupHeader { start: 0, end: 1 },
+            }];
+        }
+
+        let res = rav1d_decode_frame(&c, &c.fc[0]);
+        assert_eq!(res, Err(EINVAL));
         assert!(c.fc[0].data.try_read().unwrap().progress.is_none());
         assert_eq!(observer.snapshot().total, Total::Unknown);
 

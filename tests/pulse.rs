@@ -747,3 +747,72 @@ fn one_shot_worker_pulse_cancellation_maps_to_cancelled() {
         assert!(stop.fired.load(Ordering::Acquire));
     }
 }
+
+#[test]
+fn reset_clears_latched_stop_after_workers_park() {
+    let stop = Arc::new(OneShotWorkerStop::new(2));
+    let mut settings = Settings::default();
+    settings.threads = 4;
+    settings.max_frame_delay = 4;
+    let mut decoder = Decoder::with_settings(settings).unwrap();
+    decoder.set_stop(Some(stop.clone()));
+
+    let err = decode_frames(&mut decoder, GEN_VIDEO_TILES)
+        .err()
+        .expect("one-shot worker stop must cancel initial stream");
+    assert_eq!(err, Error::Cancelled);
+    assert!(stop.fired.load(Ordering::Acquire));
+
+    decoder.reset();
+    // Corrupt stream after reset must report InvalidData, never stale Cancelled
+    // from an in-flight worker re-latching during reset.
+    let err = decode_frames(&mut decoder, &[0xff; 64])
+        .err()
+        .expect("corrupt input after reset must fail");
+    assert_eq!(err, Error::InvalidData);
+}
+
+#[test]
+fn frame_threaded_show_existing_frame_worker_panic_does_not_hang() {
+    const REORDERED: &[u8] = include_bytes!("media_vectors/native-reordered-17x17-444.obu");
+
+    let done = thread::spawn(|| {
+        let tree = PulseTree::new(
+            Phase::new("show_existing_worker_panic", Total::Unknown),
+            Unstoppable,
+        );
+        let advances = Arc::new(AtomicU64::new(0));
+        let panicking = PanicOnAdvancePulse {
+            inner: how_far_along::Pulse::share(&tree).unwrap(),
+            panic_on_call: 1,
+            advances: advances.clone(),
+        };
+
+        let mut settings = Settings::default();
+        settings.threads = 4;
+        // Two frame slots wrap to fc[0] on the third TU (show_existing_frame).
+        settings.max_frame_delay = 2;
+        let mut decoder = Decoder::with_settings(settings).unwrap();
+        decoder.share_pulse(&panicking).unwrap();
+
+        let res = decode_frames(&mut decoder, REORDERED);
+        assert!(
+            res.is_err(),
+            "show_existing_frame after worker panic must fail instead of succeeding"
+        );
+        assert!(advances.load(Ordering::Acquire) >= 1);
+        drop(decoder);
+        tree.finish(Outcome::Cancelled).unwrap();
+    });
+
+    let start = Instant::now();
+    let timeout = Duration::from_secs(10);
+    while !done.is_finished() {
+        assert!(
+            start.elapsed() < timeout,
+            "frame-threaded show_existing_frame hung after worker Pulse::advance panic"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    done.join().expect("test thread panicked");
+}

@@ -541,7 +541,6 @@ pub(crate) fn rav1d_apply_grain(
 }
 
 pub(crate) fn rav1d_flush(c: &Rav1dContext) {
-    c.clear_latched_stop();
     let state = &mut *c.state.try_lock().unwrap();
 
     let old_state = mem::take(state);
@@ -554,6 +553,7 @@ pub(crate) fn rav1d_flush(c: &Rav1dContext) {
     state.event_flags = old_state.event_flags;
 
     if c.fc.len() == 1 && c.tc.len() == 1 {
+        c.clear_latched_stop();
         return;
     }
     c.flush.store(true, Ordering::SeqCst);
@@ -585,6 +585,9 @@ pub(crate) fn rav1d_flush(c: &Rav1dContext) {
         }
         state.frame_thread.next = 0;
     }
+    // Clear after workers have parked under `c.flush = true` so an in-flight
+    // one-shot check cannot re-latch cancellation while reset is tearing down.
+    c.clear_latched_stop();
     c.flush.store(false, Ordering::SeqCst);
 }
 

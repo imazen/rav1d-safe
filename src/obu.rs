@@ -56,6 +56,7 @@ use crate::include::dav1d::headers::Rav1dWarpedMotionType;
 use crate::src::c_arc::CArc;
 use crate::src::decode::rav1d_submit_frame;
 use crate::src::env::get_poc_diff;
+use crate::src::error::Rav1dError::EGeneric;
 use crate::src::error::Rav1dError::EINVAL;
 #[cfg(feature = "c-ffi")]
 use crate::src::error::Rav1dError::ENOENT;
@@ -2563,6 +2564,11 @@ fn parse_obus(
 
                 let fc = &c.fc[next as usize];
                 while !fc.task_thread.finished.load(Ordering::SeqCst) {
+                    // A worker died by panic: the in-flight frame can never finish
+                    // (zenavif#30) — fail instead of waiting forever.
+                    if c.task_thread.panicked.load(Ordering::SeqCst) {
+                        return Err(EGeneric);
+                    }
                     fc.task_thread.cond.wait(&mut task_thread_lock);
                 }
                 let out_delayed = &mut state.frame_thread.out_delayed[next as usize];
