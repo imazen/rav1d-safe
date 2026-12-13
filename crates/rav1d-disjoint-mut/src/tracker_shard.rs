@@ -496,13 +496,15 @@ pub mod wide_probe {
 ///
 /// # The waiting policy
 ///
-/// A pure relaxed-load spin that never yields. Four alternative waiting
-/// policies — spin-then-yield (`__probe_lock_backoff`), yield on every
-/// iteration (`__probe_lock_yield`), exponential pause between loads
-/// (`__probe_lock_relax`) and `parking_lot::RawMutex` (`__probe_lock_park`) —
-/// measured null on `c256x2048` t=8 (#504) and on `v4k_8tile` at t=1/2/4/8
-/// (#471). #471 measured 0.955 / 0.960 at t=16, the one cell where threads
-/// exceeded cores, which was never refuted. See `docs/C256_CONTENTION.md`.
+/// A relaxed-load spin bounded to 64 iterations before `yield_now` in `std`
+/// builds. Four alternative waiting policies — this spin-then-yield policy,
+/// yield on every iteration, exponential pause between loads and
+/// `parking_lot::RawMutex` — measured null on `c256x2048` t=8 (#504) and on
+/// `v4k_8tile` at t=1/2/4/8 (#471). #471 measured 0.955 / 0.960 for
+/// spin-then-yield at t=16, the one cell where threads exceeded cores; its
+/// fat-tail premise was refuted, but the oversubscribed median win was not.
+/// `no_std` has nowhere to yield to and keeps spinning. See
+/// `docs/C256_CONTENTION.md`.
 #[cfg(not(disjoint_mut_loom))]
 struct TinyLock(AtomicBool);
 
@@ -551,12 +553,19 @@ impl TinyLock {
         loop {
             // Spin on a load, not a swap: a read-only spin keeps the line in
             // Shared instead of ping-ponging it Exclusive between waiters.
+            let mut spins = 0u32;
             while self.0.load(Ordering::Relaxed) {
                 #[cfg(feature = "__probe_wide")]
                 {
                     total += 1;
                 }
                 core::hint::spin_loop();
+                spins += 1;
+                if spins >= 64 {
+                    spins = 0;
+                    #[cfg(feature = "std")]
+                    std::thread::yield_now();
+                }
             }
             if !self.0.swap(true, Ordering::Acquire) {
                 #[cfg(feature = "__probe_wide")]
