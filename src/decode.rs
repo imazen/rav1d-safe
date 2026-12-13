@@ -4938,6 +4938,7 @@ fn rav1d_decode_frame_main(c: &Rav1dContext, f: &mut Rav1dFrameData) -> Rav1dRes
     // unset / `Unstoppable`), then poll it per sbrow — the natural granularity
     // for bounding an in-flight decode without abandoning the calling thread.
     let stop = c.stop_token();
+    let progress = f.progress.clone();
     for (tile_row, sbh_start_end) in row_start_sb[..rows + 1].windows(2).take(rows).enumerate() {
         // Needed until #[feature(array_windows)] stabilizes; it should hopefully optimize out.
         let [sbh_start, sbh_end] = <[u16; 2]>::try_from(sbh_start_end).unwrap();
@@ -4946,7 +4947,7 @@ fn rav1d_decode_frame_main(c: &Rav1dContext, f: &mut Rav1dFrameData) -> Rav1dRes
 
         for sby in sbh_start.into()..sbh_end {
             if let Some(stop) = &stop
-                && stop.check().is_err()
+                && enough::Stop::check(stop).is_err()
             {
                 return Err(ECANCELED);
             }
@@ -4969,6 +4970,9 @@ fn rav1d_decode_frame_main(c: &Rav1dContext, f: &mut Rav1dFrameData) -> Rav1dRes
             for col in 0..cols {
                 t.ts = tile_row * cols + col;
                 rav1d_decode_tile_sbrow(c, &mut t, f).map_err(|()| EINVAL)?;
+                if let Some(pulse) = &progress {
+                    Rav1dContext::advance_progress(pulse, 1);
+                }
             }
             if f.frame_hdr().frame_type.is_inter_or_switch() {
                 c.dsp
@@ -4979,6 +4983,9 @@ fn rav1d_decode_frame_main(c: &Rav1dContext, f: &mut Rav1dFrameData) -> Rav1dRes
 
             // loopfilter + cdef + restoration
             (f.bd_fn().filter_sbrow)(c, f, &mut t, sby);
+            if let Some(pulse) = &progress {
+                Rav1dContext::advance_progress(pulse, 1);
+            }
         }
     }
 
@@ -5033,6 +5040,7 @@ pub(crate) fn rav1d_decode_frame_exit(
     let _ = mem::take(&mut f.cur_segmap);
     let _ = mem::take(&mut f.prev_segmap);
     let _ = mem::take(&mut f.mvs);
+    let _ = f.progress.take();
     let _ = mem::take(&mut f.seq_hdr);
     let _ = mem::take(&mut f.frame_hdr);
     f.tiles.clear();
@@ -5427,6 +5435,15 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
         cols as c_int * rows as c_int + f.sbh << uses_2pass,
         Ordering::SeqCst,
     );
+
+    // Decode reports through the caller-provided leaf pulse. One unit is a
+    // tile-sbrow in each entropy/reconstruction pass; one additional unit per
+    // sbrow in each pass covers the row completion/post-filter pipeline. In a
+    // one-pass decode this is exactly the single-threaded loop below.
+    let progress_units = (f.sbh.max(0) as u64)
+        .saturating_mul(u64::from(cols) + 1)
+        .saturating_mul(1 + u64::from(uses_2pass as u32));
+    f.progress = c.plan_frame_progress(progress_units);
 
     // ref_mvs
     if frame_hdr.frame_type.is_inter_or_switch() || frame_hdr.allow_intrabc {

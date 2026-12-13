@@ -1152,7 +1152,9 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
             // `stop_token()` returns `None` (a cheap unlocked-after-clone path)
             // when no token is set or it can never fire, so the common case adds
             // only one uncontended lock per sbrow-granularity task.
-            let stop = c.stop_token().is_some_and(|s| s.should_stop()) as i32;
+            let stop = c
+                .stop_token()
+                .is_some_and(|s| enough::Stop::should_stop(&s)) as i32;
             let flush = c.flush.load(Ordering::SeqCst) as i32 | stop;
             let mut error_0 = fc.task_thread.error.fetch_or(flush, Ordering::SeqCst) | flush;
 
@@ -1291,6 +1293,11 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                             };
                             #[cfg(feature = "__probe_tasktime")]
                             crate::src::probe_tasktime::stage_end(__p, if p_1 { 0 } else { 1 });
+                            if error_0 == 0
+                                && let Some(pulse) = &f.progress
+                            {
+                                Rav1dContext::advance_progress(pulse, 1);
+                            }
                         }
                         let progress = if error_0 != 0 { TILE_ERROR } else { 1 + sby };
 
@@ -1510,6 +1517,11 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
             }
             // if task completed [typically LR], signal picture progress as per below
             let f = fc.data.try_read().unwrap();
+            if fc.task_thread.error.load(Ordering::SeqCst) == 0
+                && let Some(pulse) = &f.progress
+            {
+                Rav1dContext::advance_progress(pulse, 1);
+            }
             let uses_2pass_0 = (c.fc.len() > 1) as c_int;
             let sbh = f.sbh;
             let sbsz = f.sb_step * 4;

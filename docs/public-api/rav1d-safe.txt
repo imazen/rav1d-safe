@@ -6,7 +6,7 @@
 # impls omitted; re-export duplicates annotated `[also: path]`.
 # DO NOT EDIT BY HAND — commit regenerated changes with the code.
 #
-# files: rav1d-safe.txt 230 lines (supported surface) | rav1d-safe.features.txt 0 added (features: asm,asm_arm64_dotprod,asm_arm64_i8mm,asm_arm64_sve2,bitdepth_16,bitdepth_8,c-ffi,dav1d-compat,libc,partial_asm,untracked) | rav1d-safe.internal.txt 179 lines (224 hidden + 0 excluded-feature)
+# files: rav1d-safe.txt 236 lines (supported surface) | rav1d-safe.features.txt 0 added (features: asm,asm_arm64_dotprod,asm_arm64_i8mm,asm_arm64_sve2,bitdepth_16,bitdepth_8,c-ffi,dav1d-compat,libc,partial_asm,untracked) | rav1d-safe.internal.txt 179 lines (224 hidden + 0 excluded-feature)
 
 ## summary
 #
@@ -14,19 +14,23 @@
 #   pub types (struct/enum/trait/alias)        26
 #   pub consts/statics                          9
 #   free functions                              1
-#   inherent methods                           58
+#   inherent methods                           61
 #   struct fields                              28
 #   enum variants                              80
+#   re-exports                                  3
 #   trait roster entries (type × trait)        83
 #   auto-trait-complete types                  17
 #   auto-trait exceptions                       8
 #
 # per-module pub lines:
-#   (root)                          203
+#   (root)                          209
 
-## items (203 lines)
+## items (209 lines)
 
 pub mod rav1d_safe
+pub use PlanError
+pub use Pulse
+pub use SharedPulse
 #[repr(u8)] pub enum ColorPrimaries
 pub ColorPrimaries::BT2020 = 9
 pub ColorPrimaries::BT470BG = 5
@@ -139,7 +143,10 @@ pub fn Decoder::new() -> Result<Self>
 pub fn Decoder::receive(&mut self) -> Result<ReceiveStatus>
 pub fn Decoder::reset(&mut self)
 pub fn Decoder::send_packet(&mut self, &mut Packet) -> Result<SendStatus>
+pub fn Decoder::set_pulse(&mut self, core::option::Option<how_far::pulse::SharedPulse>)
 pub fn Decoder::set_stop(&mut self, core::option::Option<alloc::rcs::arc::Arc<dyn enough::Stop>>)
+pub fn Decoder::share_pulse(&mut self, &dyn how_far::pulse::Pulse) -> core::result::Result<(), how_far::pulse::PlanError>
+pub fn Decoder::with_pulse(self, how_far::pulse::SharedPulse) -> Self
 pub fn Decoder::with_settings(Settings) -> Result<Self>
 pub struct Frame
 pub fn Frame::bit_depth(&self) -> u8

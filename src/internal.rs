@@ -464,23 +464,37 @@ pub struct Rav1dContext {
 
     pub(crate) picture_pool: Arc<MemPool<u8>>,
 
-    /// Cooperative cancellation token (issue #412). When set, the decode loop
+    /// Cooperative cancellation/progress control. When set, the decode loop
     /// checks it at sbrow boundaries (single-threaded) and at task boundaries
     /// (multi-threaded) and aborts the in-flight frame with
     /// [`Rav1dError::ECANCELED`](crate::src::error::Rav1dError::ECANCELED) if it
-    /// fires. `None` (the default) means never stop — zero overhead. Behind a
-    /// `Mutex` because the context is shared `Arc` across worker threads and the
-    /// owner may swap the token between decodes; the lock is taken only once per
-    /// frame (the token `Arc` is cloned out before the per-sbrow loop), never in
-    /// an inner pixel loop.
-    pub(crate) stop: Mutex<Option<Arc<dyn enough::Stop>>>,
+    /// fires. A reporting pulse also receives one unit per decoded tile-sbrow
+    /// and one per completed filter/progress sbrow. `None` (the default) means
+    /// never stop and never report — zero overhead. Behind a `Mutex` because
+    /// the context is shared `Arc` across worker threads and the owner may swap
+    /// the control between decodes; the lock is taken only once per frame (the
+    /// pulse is cloned out before the per-sbrow loop), never in an inner pixel
+    /// loop.
+    pub(crate) control: Mutex<PulseControl>,
+}
+
+#[derive(Default)]
+pub(crate) struct PulseControl {
+    token: Option<how_far::SharedPulse>,
+    /// Cumulative units declared for the currently installed token. Frames may
+    /// be planned while earlier frame-threaded work is still running, so the
+    /// leaf total must be cumulative rather than per-frame.
+    planned_units: u64,
 }
 
 impl Rav1dContext {
-    /// Set (or clear with `None`) the cooperative cancellation token checked by
-    /// the decode loop. See [`Rav1dContext::stop`].
-    pub(crate) fn set_stop(&self, stop: Option<Arc<dyn enough::Stop>>) {
-        *self.stop.lock() = stop;
+    /// Set (or clear with `None`) the cancellation/progress pulse checked by
+    /// the decode loop. Installing a pulse resets this decoder's cumulative
+    /// total planning for subsequent frames.
+    pub(crate) fn set_pulse(&self, pulse: Option<how_far::SharedPulse>) {
+        let mut control = self.control.lock();
+        control.token = pulse;
+        control.planned_units = 0;
     }
 
     /// Clone out the current cancellation token, if any. Callers clone once
@@ -488,9 +502,37 @@ impl Rav1dContext {
     /// re-locking. Returns `None` when no token is set or the token can never
     /// fire ([`enough::Stop::may_stop`] is `false`, e.g. `Unstoppable`), so the
     /// hot loop skips the check entirely.
-    pub(crate) fn stop_token(&self) -> Option<Arc<dyn enough::Stop>> {
-        let token = self.stop.lock().clone()?;
-        token.may_stop().then_some(token)
+    pub(crate) fn stop_token(&self) -> Option<how_far::SharedPulse> {
+        let token = self.control.lock().token.clone()?;
+        enough::Stop::may_stop(&token).then_some(token)
+    }
+
+    /// Declare `units` of frame work on the installed reporting pulse and
+    /// return its owned view for that frame. Decode uses the caller's pulse as
+    /// a leaf: frame-threaded work can outlive the synchronous decode entry
+    /// point, so the decoder cannot own a scoped child phase safely. Revising
+    /// the leaf total cumulatively lets concurrent frame-threaded frames share
+    /// one denominator without a data race on planning.
+    pub(crate) fn plan_frame_progress(&self, units: u64) -> Option<how_far::SharedPulse> {
+        let mut control = self.control.lock();
+        let pulse = control.token.clone()?;
+        if !how_far::Report::may_report(&pulse) {
+            return None;
+        }
+        control.planned_units = control.planned_units.saturating_add(units);
+        if let Err(error) =
+            how_far::Pulse::set_total(&pulse, how_far::Total::Exact(control.planned_units))
+        {
+            how_far::Pulse::record_issue(&pulse, error);
+        }
+        Some(pulse)
+    }
+
+    #[inline(always)]
+    pub(crate) fn advance_progress(pulse: &how_far::SharedPulse, units: u64) {
+        if how_far::Report::may_report(pulse) {
+            how_far::Report::advance(pulse, units);
+        }
     }
 }
 
@@ -939,6 +981,11 @@ pub(crate) struct Rav1dFrameData {
     pub frame_thread: Rav1dFrameContextFrameThread,
     pub lf: Rav1dFrameContextLf,
     pub lowest_pixel_mem: DisjointMut<Vec<[[c_int; 2]; 7]>>,
+    /// Owned view of the caller's leaf pulse for this frame. Kept with the
+    /// frame because frame-threaded work can outlive the synchronous decode
+    /// entry point; workers borrow this clone rather than re-reading the
+    /// decoder's swappable control.
+    pub progress: Option<how_far::SharedPulse>,
 }
 
 impl Rav1dFrameData {
