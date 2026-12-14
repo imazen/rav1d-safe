@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - 'crates/rav1d-disjoint-mut/**'
+      - '.config/nextest.toml'
       - '.github/workflows/disjoint-mut-ci.yml'
       - 'scripts/review-feature-gate.sh'
   pull_request:
     paths:
       - 'crates/rav1d-disjoint-mut/**'
+      - '.config/nextest.toml'
       - '.github/workflows/disjoint-mut-ci.yml'
       - 'scripts/review-feature-gate.sh'
   # The path filter is right for the common case, but it also means a PR that
@@ -138,7 +140,7 @@ jobs:
       # `pic_buf_overflow` never ran at all, and their silence was mistaken for
       # health. With nextest + `--no-fail-fast`, every test runs in its own
       # process and reports across the 4 hash-partitioned shards.
-      - run: cargo +nightly miri nextest run --profile ci --no-fail-fast -p rav1d-disjoint-mut --features aligned,pic-buf --partition hash:${{ matrix.shard }}/4
+      - run: cargo +nightly miri nextest run --profile miri --no-fail-fast -p rav1d-disjoint-mut --features aligned,pic-buf --partition hash:${{ matrix.shard }}/4
         env:
           MIRIFLAGS: ${{ matrix.model.flags }}
       - name: Run doctests under Miri
