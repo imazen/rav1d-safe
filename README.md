@@ -29,7 +29,7 @@ container handling and color conversion. See the
 Add to your `Cargo.toml`:
 ```toml
 [dependencies]
-rav1d-safe = "0.7.0"
+rav1d-safe = "0.8.0"
 ```
 
 Decode an AV1 bitstream:
@@ -65,9 +65,10 @@ fn decode(obu_data: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
 
 ## API Overview
 
-The reference below describes the 0.7 API, including `Strictness` and
-cooperative cancellation. The [historical runnable codec examples](docs/RUST_CODEC_WORKFLOW.md)
-remain pinned to the published versions used for their recorded validation.
+The reference below describes the 0.8 API, including `Strictness`,
+`how_far::Pulse` progress/cancellation, and `Error::Cancelled(enough::StopReason)`.
+The [historical runnable codec examples](docs/RUST_CODEC_WORKFLOW.md) remain
+pinned to the published versions used for their recorded validation.
 
 The public API lives in `src/managed.rs` and is re-exported at the crate root, so **every public type is reachable directly from `rav1d_safe`** — no `src::managed::` path needed. One canonical import covering the whole surface:
 
@@ -113,7 +114,7 @@ downstream callers use field assignment rather than a struct literal.
 | `PlaneView8` / `PlaneView16` | Zero-copy 2D view: `row(y)`, `pixel(x, y)`, `rows()`, `width()`, `height()`, `stride()` |
 | `Settings` | Thread count, film grain, frame size limit, inloop filters, CPU level, etc. |
 | `CpuLevel` | SIMD dispatch level (`Scalar`, `X86V2`, `X86V3`, `X86V4`, `Neon`, `Native`) |
-| `Error` | Enum: `InvalidData`, `OutOfMemory`, `NeedMoreData`, `InvalidSettings(&str)`, `InitFailed`, `Cancelled`, `Other(String)` |
+| `Error` | Non-exhaustive enum: `InvalidData`, `OutOfMemory`, `NeedMoreData`, `InvalidSettings(&str)`, `InitFailed`, `Cancelled(enough::StopReason)`, `Other(String)` |
 
 > **Naming note (reconciles the example above):** `Depth8` / `Depth16` are the *variants* of the `Planes` enum — you write `Planes::Depth8(..)` in a `match`. `Planes8` / `Planes16` are the *struct types* those variants wrap, and are also re-exported at the crate root so you can name them in signatures. Both are correct; they refer to different things.
 
@@ -188,7 +189,7 @@ With `threads >= 2` or `threads == 0`, the decoder uses tile threading to parall
 **Tile threading works in the default `forbid(unsafe_code)` build.** No special feature flags needed:
 
 ```toml
-rav1d-safe = { version = "0.7.0", features = ["bitdepth_8", "bitdepth_16"] }
+rav1d-safe = { version = "0.8.0", features = ["bitdepth_8", "bitdepth_16"] }
 ```
 
 Still-image scaling depends on the encoded tile layout. A single-tile image
@@ -225,16 +226,17 @@ let color = frame.color_info();
 
 ### Error Handling
 
-Fallible operations return the crate's `Result<T>` alias, which is `Result<T, whereat::At<Error>>` — the `Error` is wrapped in [`whereat`]'s `At<…>`, recording the source location where the failure surfaced (handy for server logs). Unwrap the inner `Error` with `err.error()` (borrow) or `err.decompose().0` (owned). `Error` variants: `InvalidData`, `OutOfMemory`, `NeedMoreData`, `InitFailed`, `InvalidSettings(&str)`, `Cancelled`, `Other(String)`. (`From<Rav1dError>` maps the internal `EAGAIN → NeedMoreData`, `ENOMEM → OutOfMemory`, `EINVAL → InvalidData`, and everything else — including the `frame_size_limit` `ERANGE` — to `Other`.)
+Fallible operations return the crate's `Result<T>` alias, which is `Result<T, whereat::At<Error>>` — the `Error` is wrapped in [`whereat`]'s `At<…>`, recording the source location where the failure surfaced (handy for server logs). Unwrap the inner `Error` with `err.error()` (borrow) or `err.decompose().0` (owned). `Error` is `#[non_exhaustive]` with variants: `InvalidData`, `OutOfMemory`, `NeedMoreData`, `InitFailed`, `InvalidSettings(&str)`, `Cancelled(enough::StopReason)`, `Other(String)`. `Error` implements `From<enough::StopReason>` and `enough::AsStopReason`. (`From<Rav1dError>` maps the internal `EAGAIN → NeedMoreData`, `ENOMEM → OutOfMemory`, `EINVAL → InvalidData`, `ECANCELED → Cancelled(StopReason::Cancelled)`, and everything else — including the `frame_size_limit` `ERANGE` — to `Other`.)
 
 ### Cancellation
 
 `Decoder::set_stop` accepts an `Option<Arc<dyn enough::Stop>>`. Single-threaded
-decoding checks at superblock-row boundaries; tile workers also check for
-cancellation. A triggered token returns `Error::Cancelled`. `None` disables
-cancellation checks. This is cooperative cancellation, not a hard wall-clock
-deadline; `frame_size_limit` remains useful as a separate bound on declared
-dimensions.
+decoding checks at superblock-row boundaries; tile and frame workers also check
+for cancellation. A triggered token returns `Error::Cancelled(reason)` carrying
+the accepted `enough::StopReason` (`Cancelled`, `TimedOut`, etc.). `None`
+disables cancellation checks. This is cooperative cancellation, not a hard
+wall-clock deadline; `frame_size_limit` remains useful as a separate bound on
+declared dimensions.
 
 `Decoder::set_pulse`, `Decoder::with_pulse` and `Decoder::share_pulse` accept a
 `how_far` pulse when the caller wants progress observation as well as

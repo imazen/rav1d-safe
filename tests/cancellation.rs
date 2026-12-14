@@ -74,7 +74,12 @@ fn decode_full(d: &mut Decoder, data: &[u8]) -> Result<usize, Error> {
 /// `Frame` is not `Debug`.
 fn assert_cancelled(d: &mut Decoder, data: &[u8]) {
     match d.decode(data) {
-        Err(e) => assert_eq!(*e.error(), Error::Cancelled, "got {:?}", e.error()),
+        Err(e) => assert_eq!(
+            *e.error(),
+            Error::Cancelled(StopReason::Cancelled),
+            "got {:?}",
+            e.error()
+        ),
         Ok(_) => panic!("decode must be cancelled, but it completed"),
     }
 }
@@ -123,7 +128,7 @@ fn cancel_tile_threaded_yields_cancelled() {
     // With frame threading off (n_fc=1) the decode is synchronous, so the abort
     // surfaces on this decode call (or, defensively, on the flush drain).
     match decode_full(&mut d, KODIM03) {
-        Err(Error::Cancelled) => {}
+        Err(Error::Cancelled(StopReason::Cancelled)) => {}
         other => panic!("tile-threaded decode must cancel, got {other:?}"),
     }
 }

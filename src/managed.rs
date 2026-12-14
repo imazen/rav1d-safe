@@ -66,16 +66,17 @@ use enough::Stop;
 
 /// Decoder errors
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Error {
     InvalidSettings(&'static str),
     InitFailed,
     OutOfMemory,
     InvalidData,
     NeedMoreData,
-    /// The in-flight decode was stopped cooperatively via the token set with
-    /// [`Decoder::set_stop`] (issue #412). The caller owns the token and knows
-    /// why it fired (cancellation vs. timeout); re-check it for the reason.
-    Cancelled,
+    /// The in-flight decode was stopped cooperatively via the stop token or
+    /// pulse set with [`Decoder::set_stop`] / [`Decoder::set_pulse`] (issue #412),
+    /// carrying the accepted [`enough::StopReason`] (`Cancelled`, `TimedOut`, etc.).
+    Cancelled(enough::StopReason),
     Other(String),
 }
 
@@ -87,7 +88,7 @@ impl std::fmt::Display for Error {
             Self::OutOfMemory => write!(f, "out of memory"),
             Self::InvalidData => write!(f, "invalid data"),
             Self::NeedMoreData => write!(f, "need more data"),
-            Self::Cancelled => write!(f, "decode cancelled via stop token"),
+            Self::Cancelled(reason) => write!(f, "decode stopped: {}", reason),
             Self::Other(msg) => write!(f, "decode error: {}", msg),
         }
     }
@@ -101,11 +102,26 @@ impl From<Rav1dError> for Error {
             Rav1dError::EAGAIN => Self::NeedMoreData,
             Rav1dError::ENOMEM => Self::OutOfMemory,
             Rav1dError::EINVAL => Self::InvalidData,
-            Rav1dError::ECANCELED => Self::Cancelled,
+            Rav1dError::ECANCELED => Self::Cancelled(enough::StopReason::Cancelled),
             #[cfg(not(feature = "c-ffi"))]
             Rav1dError::EPICLIMIT => Self::Other("native picture storage limit exceeded".into()),
             Rav1dError::EGeneric => Self::Other("generic error".to_string()),
             _ => Self::Other(format!("{:?}", err)),
+        }
+    }
+}
+
+impl From<enough::StopReason> for Error {
+    fn from(reason: enough::StopReason) -> Self {
+        Self::Cancelled(reason)
+    }
+}
+
+impl enough::AsStopReason for Error {
+    fn as_stop_reason(&self) -> Option<enough::StopReason> {
+        match self {
+            Self::Cancelled(reason) => Some(*reason),
+            _ => None,
         }
     }
 }
@@ -635,7 +651,6 @@ pub struct Decoder {
     /// report [`Error::Cancelled`] by re-checking the caller's control —
     /// independent of how the internal error code is plumbed.
     stop: Option<how_far::SharedPulse>,
-    last_cancel_reason: Option<enough::StopReason>,
     input_ended: bool,
     drained: bool,
     /// Pictures taken out of the decoder to let a blocked `decode()` retry its packet
@@ -813,7 +828,6 @@ impl Decoder {
             ctx,
             worker_handles,
             stop: None,
-            last_cancel_reason: None,
             input_ended: false,
             drained: false,
             pending: std::collections::VecDeque::new(),
@@ -914,41 +928,24 @@ impl Decoder {
         Ok(())
     }
 
-    /// Stop reason for the most recent [`Error::Cancelled`] returned by this
-    /// decoder, if any.
-    ///
-    /// Populated strictly from accepted cancellation checks (never from stale
-    /// pulse generations discarded after [`set_pulse`](Self::set_pulse) or
-    /// [`reset`](Self::reset)), and cleared on successful calls, non-cancel
-    /// errors, and [`reset`](Self::reset).
-    pub fn last_cancel_reason(&self) -> Option<enough::StopReason> {
-        self.last_cancel_reason
-    }
-
     /// If a cancellation token fired during decode (either reported directly as
     /// `ECANCELED`, latched on the context from a one-shot token, or still
-    /// signalling stop), returns `Err(Cancelled)` and records its
-    /// [`enough::StopReason`]; otherwise clears `last_cancel_reason` and maps
-    /// the raw error normally.
-    fn classify_decode_error(&mut self, e: Rav1dError) -> whereat::At<Error> {
+    /// signalling stop), returns `Err(Cancelled(reason))` with the accepted
+    /// [`enough::StopReason`]; otherwise maps the raw error normally.
+    fn classify_decode_error(&self, e: Rav1dError) -> whereat::At<Error> {
         let state_reason = self.ctx.take_state_cancel_reason();
         let latched = self.ctx.latched_stop();
         if e == Rav1dError::ECANCELED {
-            self.last_cancel_reason = Some(
-                state_reason
-                    .or(latched)
-                    .or_else(|| self.stop.as_ref().and_then(|s| s.check().err()))
-                    .unwrap_or(enough::StopReason::Cancelled),
-            );
-            whereat::at(Error::Cancelled)
+            let reason = state_reason
+                .or(latched)
+                .or_else(|| self.stop.as_ref().and_then(|s| s.check().err()))
+                .unwrap_or(enough::StopReason::Cancelled);
+            whereat::at(Error::Cancelled(reason))
         } else if let Some(reason) = latched {
-            self.last_cancel_reason = Some(reason);
-            whereat::at(Error::Cancelled)
+            whereat::at(Error::Cancelled(reason))
         } else if let Some(Err(reason)) = self.stop.as_ref().map(|s| s.check()) {
-            self.last_cancel_reason = Some(reason);
-            whereat::at(Error::Cancelled)
+            whereat::at(Error::Cancelled(reason))
         } else {
-            self.last_cancel_reason = None;
             whereat::at(Error::from(e))
         }
     }
@@ -966,7 +963,6 @@ impl Decoder {
     // about 1.3 MiB taken by thread-local scratch, so every extra KB counts.
     #[inline(never)]
     pub fn send_packet(&mut self, packet: &mut Packet) -> Result<SendStatus> {
-        self.last_cancel_reason = None;
         if self.input_ended {
             return Err(Error::Other(
                 "input has ended; reset before submitting a new stream".into(),
@@ -1003,7 +999,6 @@ impl Decoder {
     // about 1.3 MiB taken by thread-local scratch, so every extra KB counts.
     #[inline(never)]
     pub fn receive(&mut self) -> Result<ReceiveStatus> {
-        self.last_cancel_reason = None;
         if let Some(frame) = self.pending.pop_front() {
             return Ok(ReceiveStatus::Frame(frame));
         }
@@ -1035,7 +1030,6 @@ impl Decoder {
     pub fn reset(&mut self) {
         crate::src::lib::rav1d_flush(&self.ctx);
         self.pending.clear();
-        self.last_cancel_reason = None;
         self.input_ended = false;
         self.drained = false;
     }
@@ -1070,7 +1064,6 @@ impl Decoder {
     // about 1.3 MiB taken by thread-local scratch, so every extra KB counts.
     #[inline(never)]
     pub fn decode(&mut self, data: &[u8]) -> Result<Option<Frame>> {
-        self.last_cancel_reason = None;
         if self.input_ended {
             return Err(Error::Other(
                 "input has ended; reset before submitting a new stream".into(),
@@ -1180,15 +1173,8 @@ impl Decoder {
             }
         };
 
-        let cancel_reason = if drained.is_err() {
-            self.last_cancel_reason
-        } else {
-            None
-        };
-
         // Now reset, so the next decode() starts a fresh stream.
         self.reset();
-        self.last_cancel_reason = cancel_reason;
 
         drained?;
         Ok(frames)

@@ -4,6 +4,8 @@ All notable changes to `rav1d-disjoint-mut` are documented in this file. Format 
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-14
+
 ### Changed
 - `TinyLock` bounds relaxed-load spinning to 64 iterations before
   `std::thread::yield_now` on `std` targets. Measurement behind the port showed
@@ -11,6 +13,8 @@ All notable changes to `rav1d-disjoint-mut` are documented in this file. Format 
   oversubscribed sixteen-thread cell; the originally hypothesized fat-tail
   collapse was refuted. `no_std` retains the pure spin because no yield primitive
   exists there.
+- Gate the 65,536-wide-id exhaustion test in `tests/audit_pins.rs` off under
+  Miri so CI Miri runs complete within timeout.
 
 ## [0.4.0] - 2026-10-01
 

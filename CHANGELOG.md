@@ -6,6 +6,17 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-14
+
+### Breaking changes
+- `Error` is now `#[non_exhaustive]`.
+- `Error::Cancelled` now carries `enough::StopReason` (`Error::Cancelled(enough::StopReason)`)
+  so callers can distinguish `StopReason::TimedOut` from `StopReason::Cancelled`
+  directly from the returned error without re-polling the stop token.
+  Implemented `From<enough::StopReason>` and `enough::AsStopReason` for `Error`.
+  Accepted stop reasons are latched per frame slot and context across
+  single-threaded, tile-threaded, and frame-threaded decodes.
+
 ### Added
 - Semver-additive `how_far::Pulse` cancellation and progress support on the
   managed decoder: `set_pulse`, `with_pulse`, `share_pulse`, and public
@@ -15,11 +26,19 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
   remains source-compatible and is wrapped as stop-only pulse control.
 
 ### Changed
+- Bump `rav1d-disjoint-mut` dependency to `0.4.1`.
 - The disjoint-mut tracker shard wait policy now bounds relaxed spinning to
   64 iterations before `yield_now` on `std` targets. This ports the measured
   oversubscribed-thread median win from the park-not-spin evaluation without
   claiming the refuted fat-tail mechanism; `no_std` keeps spinning because it
   has no scheduler yield primitive.
+
+### Fixed
+- Harden `how_far::Pulse` cancellation and progress reporting across threaded
+  decodes: reject stale pulse generations after `set_pulse` / `reset`, latch
+  one-shot worker stops on frame contexts, guard against `Pulse::set_total` /
+  `Pulse::advance` panics and scheduler-lock deadlocks, handle worker panics in
+  `show_existing_frame` waits, and propagate OOM and CDF-init errors cleanly.
 
 ## [0.7.0] - 2026-12-09
 

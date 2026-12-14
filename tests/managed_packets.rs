@@ -550,11 +550,17 @@ fn packet_context_cancelled_decode_releases_owners_on_reset_and_drop() {
         let mut decoder = Decoder::with_settings(settings).unwrap();
         decoder.set_stop(Some(Arc::new(Cancel)));
         match decoder.send_packet(&mut packet) {
-            Err(error) => assert_eq!(error.error(), &rav1d_safe::Error::Cancelled),
+            Err(error) => assert_eq!(
+                error.error(),
+                &rav1d_safe::Error::Cancelled(enough::StopReason::Cancelled)
+            ),
             Ok(SendStatus::Accepted) => {
                 decoder.end_input();
                 match decoder.receive() {
-                    Err(error) => assert_eq!(error.error(), &rav1d_safe::Error::Cancelled),
+                    Err(error) => assert_eq!(
+                        error.error(),
+                        &rav1d_safe::Error::Cancelled(enough::StopReason::Cancelled)
+                    ),
                     Ok(_) => panic!("cancelled input produced a successful receive"),
                 }
             }

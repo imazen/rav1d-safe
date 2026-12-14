@@ -13,7 +13,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use enough::{Stop, StopReason};
+use enough::{AsStopReason as _, Stop, StopReason};
 use how_far_along::{Outcome, Phase, PulseTree, Total, Unstoppable};
 use rav1d_safe::{Decoder, Error, Frame, Packet, Planes, ReceiveStatus, Settings, Strictness};
 
@@ -415,7 +415,7 @@ fn pulse_cancellation_latency_is_bounded() {
     let mut decoder = Decoder::new().unwrap().with_pulse(shared);
 
     match decoder.decode(KODIM03) {
-        Err(error) => assert_eq!(error.error(), &Error::Cancelled),
+        Err(error) => assert_eq!(error.error(), &Error::Cancelled(StopReason::Cancelled)),
         Ok(_) => panic!("decode must be cancelled"),
     }
 
@@ -446,7 +446,7 @@ fn pulse_cancellation_on_late_worker_poll_is_bounded() {
             Ok(_) => panic!("late worker-poll cancellation must stop the decode"),
         },
     };
-    assert_eq!(error, Error::Cancelled);
+    assert_eq!(error, Error::Cancelled(StopReason::Cancelled));
     assert!(
         state.polls.load(Ordering::Acquire) >= 4,
         "the cancellation test must reach the later worker-thread poll"
@@ -477,7 +477,7 @@ fn share_pulse_not_shareable_preserves_existing_control() {
 
     assert_eq!(
         decode_frames(&mut decoder, KODIM03).err(),
-        Some(Error::Cancelled),
+        Some(Error::Cancelled(StopReason::Cancelled)),
         "existing stop/pulse must remain active after NotShareable"
     );
     assert!(state.polls.load(Ordering::Acquire) >= 1);
@@ -496,7 +496,7 @@ fn set_stop_after_set_pulse_replaces_pulse() {
 
     assert_eq!(
         decode_frames(&mut decoder, KODIM03).err(),
-        Some(Error::Cancelled),
+        Some(Error::Cancelled(StopReason::Cancelled)),
         "stop installed via set_stop must replace pulse"
     );
     assert!(stop_state.polls.load(Ordering::Acquire) >= 1);
@@ -741,7 +741,7 @@ fn one_shot_worker_pulse_cancellation_maps_to_cancelled() {
             .expect("one-shot worker stop must abort threaded decode");
         assert_eq!(
             err,
-            Error::Cancelled,
+            Error::Cancelled(StopReason::Cancelled),
             "one-shot worker stop (max_frame_delay={max_frame_delay}) must map to Cancelled, not {err:?}"
         );
         assert!(stop.fired.load(Ordering::Acquire));
@@ -760,7 +760,7 @@ fn reset_clears_latched_stop_after_workers_park() {
     let err = decode_frames(&mut decoder, GEN_VIDEO_TILES)
         .err()
         .expect("one-shot worker stop must cancel initial stream");
-    assert_eq!(err, Error::Cancelled);
+    assert_eq!(err, Error::Cancelled(StopReason::Cancelled));
     assert!(stop.fired.load(Ordering::Acquire));
 
     decoder.reset();
@@ -1242,26 +1242,33 @@ impl Stop for OneShotReasonWorkerStop {
 }
 
 #[test]
-fn last_cancel_reason_reports_timed_out_vs_cancelled_single_threaded() {
+fn error_cancelled_carries_timed_out_vs_cancelled_single_threaded() {
+    let timed_out = Error::from(StopReason::TimedOut);
+    assert_eq!(timed_out, Error::Cancelled(StopReason::TimedOut));
+    assert_eq!(timed_out.as_stop_reason(), Some(StopReason::TimedOut));
+    assert_eq!(Error::InvalidData.as_stop_reason(), None);
+
     let mut decoder = Decoder::new().unwrap();
-    assert_eq!(decoder.last_cancel_reason(), None);
 
     decoder.set_stop(Some(Arc::new(ReasonAtPoll::new(1, StopReason::TimedOut))));
     match decoder.decode(KODIM03) {
-        Err(e) => assert_eq!(*e.error(), Error::Cancelled),
+        Err(e) => {
+            assert_eq!(*e.error(), Error::Cancelled(StopReason::TimedOut));
+            assert_eq!(e.error().as_stop_reason(), Some(StopReason::TimedOut));
+        }
         Ok(_) => panic!("TimedOut stop must cancel single-threaded decode"),
     }
-    assert_eq!(decoder.last_cancel_reason(), Some(StopReason::TimedOut));
 
     decoder.reset();
-    assert_eq!(decoder.last_cancel_reason(), None);
 
     decoder.set_stop(Some(Arc::new(ReasonAtPoll::new(1, StopReason::Cancelled))));
     match decoder.decode(KODIM03) {
-        Err(e) => assert_eq!(*e.error(), Error::Cancelled),
+        Err(e) => {
+            assert_eq!(*e.error(), Error::Cancelled(StopReason::Cancelled));
+            assert_eq!(e.error().as_stop_reason(), Some(StopReason::Cancelled));
+        }
         Ok(_) => panic!("Cancelled stop must cancel single-threaded decode"),
     }
-    assert_eq!(decoder.last_cancel_reason(), Some(StopReason::Cancelled));
 }
 
 #[test]
@@ -1345,10 +1352,9 @@ fn frame_threaded_stale_timed_out_rejected_then_accepted_cancelled_preserved_acr
     decoder.set_pulse(None);
     decoder.end_input();
     match decoder.receive() {
-        Err(e) => assert_eq!(*e.error(), Error::Cancelled),
+        Err(e) => assert_eq!(*e.error(), Error::Cancelled(StopReason::Cancelled)),
         Ok(_) => panic!("accepted gen1 cancellation must surface on receive()"),
     }
-    assert_eq!(decoder.last_cancel_reason(), Some(StopReason::Cancelled));
 }
 
 #[test]
@@ -1383,10 +1389,9 @@ fn frame_threaded_accepted_one_shot_timed_out_preserved_across_clear() {
         decoder.set_pulse(None);
         decoder.end_input();
         match decoder.receive() {
-            Err(e) => assert_eq!(*e.error(), Error::Cancelled),
+            Err(e) => assert_eq!(*e.error(), Error::Cancelled(StopReason::TimedOut)),
             Ok(_) => panic!("accepted one-shot TimedOut must surface on receive()"),
         }
-        assert_eq!(decoder.last_cancel_reason(), Some(StopReason::TimedOut));
     }
 
     // Path 2: drained directly by `drain_picture` on `receive()`.
@@ -1405,17 +1410,16 @@ fn frame_threaded_accepted_one_shot_timed_out_preserved_across_clear() {
         );
         decoder.end_input();
         match decoder.receive() {
-            Err(e) => assert_eq!(*e.error(), Error::Cancelled),
+            Err(e) => assert_eq!(*e.error(), Error::Cancelled(StopReason::TimedOut)),
             Ok(_) => panic!("accepted one-shot TimedOut must surface during drain_picture"),
         }
         assert!(one_shot.fired.load(Ordering::Acquire));
-        assert_eq!(decoder.last_cancel_reason(), Some(StopReason::TimedOut));
     }
 }
 
 #[test]
-fn last_cancel_reason_preserved_on_flush_error_and_cleared_on_reset_ok_and_invalid_data() {
-    // 1. `flush()` preserves `last_cancel_reason()` on cancel error, and `reset()` clears it.
+fn cancel_reason_surfaces_on_flush_and_clears_on_reset_ok_and_invalid_data() {
+    // 1. `flush()` surfaces `Error::Cancelled(StopReason::TimedOut)` and resets cleanly.
     let mut settings = Settings::default();
     settings.threads = 2;
     settings.max_frame_delay = 2;
@@ -1423,15 +1427,20 @@ fn last_cancel_reason_preserved_on_flush_error_and_cleared_on_reset_ok_and_inval
     decoder.set_stop(Some(Arc::new(ReasonAtPoll::new(1, StopReason::TimedOut))));
     assert!(decoder.decode(KODIM03).unwrap().is_none());
     match decoder.flush() {
-        Err(e) => assert_eq!(*e.error(), Error::Cancelled),
-        Ok(_) => panic!("flush() must propagate Cancelled"),
+        Err(e) => assert_eq!(*e.error(), Error::Cancelled(StopReason::TimedOut)),
+        Ok(_) => panic!("flush() must propagate Cancelled(TimedOut)"),
     }
-    assert_eq!(decoder.last_cancel_reason(), Some(StopReason::TimedOut));
 
+    // After `flush()` reset and clearing stop, corrupt input reports `InvalidData`, not stale `Cancelled`.
+    decoder.set_stop(None);
+    let mut corrupt = Packet::new(vec![0xff; 64]).unwrap();
+    match decoder.send_packet(&mut corrupt) {
+        Err(e) => assert_eq!(*e.error(), Error::InvalidData),
+        Ok(_) => panic!("corrupt OBU after flush() must return InvalidData"),
+    }
+
+    // 2. Non-cancel `InvalidData` error after `receive()` cancellation without `reset()` does not leak cancel reason.
     decoder.reset();
-    assert_eq!(decoder.last_cancel_reason(), None);
-
-    // 2. Non-cancel `InvalidData` error clears `last_cancel_reason()` via `classify_decode_error`.
     let one_shot = Arc::new(OneShotReasonWorkerStop::new(1, StopReason::TimedOut));
     decoder.set_stop(Some(one_shot));
     let mut pkt0 = Packet::new(KODIM03.to_vec()).unwrap();
@@ -1450,10 +1459,9 @@ fn last_cancel_reason_preserved_on_flush_error_and_cleared_on_reset_ok_and_inval
         rav1d_safe::SendStatus::Accepted
     );
     match decoder.receive() {
-        Err(e) => assert_eq!(*e.error(), Error::Cancelled),
-        Ok(_) => panic!("expected Cancelled on receive()"),
+        Err(e) => assert_eq!(*e.error(), Error::Cancelled(StopReason::TimedOut)),
+        Ok(_) => panic!("expected Cancelled(TimedOut) on receive()"),
     }
-    assert_eq!(decoder.last_cancel_reason(), Some(StopReason::TimedOut));
 
     decoder.set_pulse(None);
     let mut corrupt = Packet::new(vec![0xff; 64]).unwrap();
@@ -1461,21 +1469,21 @@ fn last_cancel_reason_preserved_on_flush_error_and_cleared_on_reset_ok_and_inval
         Err(e) => assert_eq!(*e.error(), Error::InvalidData),
         Ok(_) => panic!("corrupt OBU must return InvalidData"),
     }
-    assert_eq!(decoder.last_cancel_reason(), None);
 
-    // 3. `Ok(...)` call clears `last_cancel_reason()`.
-    decoder.reset();
+    // 3. `Ok(...)` call after cancel clears state and returns `NeedInput` / decodes cleanly after `reset()`.
     let mut single = Decoder::new().unwrap();
     single.set_stop(Some(Arc::new(ReasonAtPoll::new(1, StopReason::TimedOut))));
     match single.decode(KODIM03) {
-        Err(e) => assert_eq!(*e.error(), Error::Cancelled),
-        Ok(_) => panic!("expected Cancelled"),
+        Err(e) => assert_eq!(*e.error(), Error::Cancelled(StopReason::TimedOut)),
+        Ok(_) => panic!("expected Cancelled(TimedOut)"),
     }
-    assert_eq!(single.last_cancel_reason(), Some(StopReason::TimedOut));
     match single.receive() {
         Ok(ReceiveStatus::NeedInput) => {}
         Ok(_) => panic!("expected NeedInput"),
         Err(e) => panic!("unexpected error on receive(): {e:?}"),
     }
-    assert_eq!(single.last_cancel_reason(), None);
+    single.set_stop(None);
+    single.reset();
+    let frames = decode_frames(&mut single, KODIM03).expect("clean decode after reset()");
+    assert_eq!(frames.len(), 1);
 }
