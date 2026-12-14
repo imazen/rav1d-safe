@@ -424,6 +424,8 @@ pub struct Rav1dState {
     pub(crate) event_flags: Rav1dEventFlags,
     pub(crate) cached_error_props: Rav1dDataProps,
     pub(crate) cached_error: Option<Rav1dError>,
+    pub(crate) cached_cancel_reason: Option<enough::StopReason>,
+    pub(crate) last_cancel_reason: Option<enough::StopReason>,
 }
 
 #[derive(Default)]
@@ -503,18 +505,24 @@ impl Rav1dContext {
     /// queued before the reinstall can keep reporting into the same leaf while
     /// later frames extend that denominator monotonically.
     pub(crate) fn set_pulse(&self, pulse: Option<how_far::SharedPulse>) {
-        let mut control = self.control.lock();
-        let same_pulse = match (&control.token, &pulse) {
-            (Some(old), Some(new)) => core::ptr::eq(old.as_pulse(), new.as_pulse()),
-            (None, None) => true,
-            _ => false,
+        let prev = {
+            let mut control = self.control.lock();
+            let same_pulse = match (&control.token, &pulse) {
+                (Some(old), Some(new)) => core::ptr::eq(old.as_pulse(), new.as_pulse()),
+                (None, None) => true,
+                _ => false,
+            };
+            let prev = core::mem::replace(&mut control.token, pulse);
+            if !same_pulse {
+                control.pulse_gen = control.pulse_gen.wrapping_add(1);
+                control.planned_units = 0;
+                control.latched_stop = None;
+            }
+            prev
         };
-        control.token = pulse;
-        if !same_pulse {
-            control.pulse_gen = control.pulse_gen.wrapping_add(1);
-            control.planned_units = 0;
-            control.latched_stop = None;
-        }
+        // Drop the previous pulse outside `self.control` so a caller `Drop`
+        // that joins/calls back into the decoder cannot invert locks.
+        drop(prev);
     }
 
     pub(crate) fn has_report_pulse(&self) -> bool {
@@ -536,6 +544,7 @@ impl Rav1dContext {
         true
     }
 
+    #[cfg(test)]
     pub(crate) fn latched_stop(&self) -> Option<enough::StopReason> {
         self.control.lock().latched_stop
     }
@@ -544,6 +553,12 @@ impl Rav1dContext {
         let mut control = self.control.lock();
         control.pulse_gen = control.pulse_gen.wrapping_add(1);
         control.latched_stop = None;
+    }
+
+    pub(crate) fn take_state_cancel_reason(&self) -> Option<enough::StopReason> {
+        self.state
+            .try_lock()
+            .and_then(|mut s| s.last_cancel_reason.take())
     }
 
     /// Clone out the current cancellation token alongside its generation, if any.

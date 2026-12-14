@@ -66,16 +66,17 @@ use enough::Stop;
 
 /// Decoder errors
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Error {
     InvalidSettings(&'static str),
     InitFailed,
     OutOfMemory,
     InvalidData,
     NeedMoreData,
-    /// The in-flight decode was stopped cooperatively via the token set with
-    /// [`Decoder::set_stop`] (issue #412). The caller owns the token and knows
-    /// why it fired (cancellation vs. timeout); re-check it for the reason.
-    Cancelled,
+    /// The in-flight decode was stopped cooperatively via the stop token or
+    /// pulse set with [`Decoder::set_stop`] / [`Decoder::set_pulse`] (issue #412),
+    /// carrying the accepted [`enough::StopReason`] (`Cancelled`, `TimedOut`, etc.).
+    Cancelled(enough::StopReason),
     Other(String),
 }
 
@@ -87,7 +88,7 @@ impl std::fmt::Display for Error {
             Self::OutOfMemory => write!(f, "out of memory"),
             Self::InvalidData => write!(f, "invalid data"),
             Self::NeedMoreData => write!(f, "need more data"),
-            Self::Cancelled => write!(f, "decode cancelled via stop token"),
+            Self::Cancelled(reason) => write!(f, "decode stopped: {}", reason),
             Self::Other(msg) => write!(f, "decode error: {}", msg),
         }
     }
@@ -101,11 +102,26 @@ impl From<Rav1dError> for Error {
             Rav1dError::EAGAIN => Self::NeedMoreData,
             Rav1dError::ENOMEM => Self::OutOfMemory,
             Rav1dError::EINVAL => Self::InvalidData,
-            Rav1dError::ECANCELED => Self::Cancelled,
+            Rav1dError::ECANCELED => Self::Cancelled(enough::StopReason::Cancelled),
             #[cfg(not(feature = "c-ffi"))]
             Rav1dError::EPICLIMIT => Self::Other("native picture storage limit exceeded".into()),
             Rav1dError::EGeneric => Self::Other("generic error".to_string()),
             _ => Self::Other(format!("{:?}", err)),
+        }
+    }
+}
+
+impl From<enough::StopReason> for Error {
+    fn from(reason: enough::StopReason) -> Self {
+        Self::Cancelled(reason)
+    }
+}
+
+impl enough::AsStopReason for Error {
+    fn as_stop_reason(&self) -> Option<enough::StopReason> {
+        match self {
+            Self::Cancelled(reason) => Some(*reason),
+            _ => None,
         }
     }
 }
@@ -630,11 +646,6 @@ impl std::fmt::Display for CpuLevel {
 pub struct Decoder {
     ctx: Arc<Rav1dContext>,
     worker_handles: Vec<std::thread::JoinHandle<()>>,
-    /// Cooperative cancellation/progress control (issue #412). Kept here as
-    /// well as in the context so that on any decode error we can authoritatively
-    /// report [`Error::Cancelled`] by re-checking the caller's control —
-    /// independent of how the internal error code is plumbed.
-    stop: Option<how_far::SharedPulse>,
     input_ended: bool,
     drained: bool,
     /// Pictures taken out of the decoder to let a blocked `decode()` retry its packet
@@ -811,7 +822,6 @@ impl Decoder {
         Ok(Self {
             ctx,
             worker_handles,
-            stop: None,
             input_ended: false,
             drained: false,
             pending: std::collections::VecDeque::new(),
@@ -873,8 +883,7 @@ impl Decoder {
     /// phase; this decoder only shares observation/cancellation. Use `None` (the
     /// default) or a default [`how_far::SharedPulse`] to disable the control.
     pub fn set_pulse(&mut self, pulse: Option<how_far::SharedPulse>) {
-        self.ctx.set_pulse(pulse.clone());
-        self.stop = pulse;
+        self.ctx.set_pulse(pulse);
     }
 
     /// Builder form of [`set_pulse`](Self::set_pulse).
@@ -912,16 +921,14 @@ impl Decoder {
         Ok(())
     }
 
-    /// If a cancellation token fired during decode (either reported directly as
-    /// `ECANCELED`, latched on the context from a one-shot token, or still
-    /// signalling stop), returns `Err(Cancelled)`; otherwise maps the raw error
-    /// normally.
+    /// Maps [`Rav1dError::ECANCELED`] to [`Error::Cancelled`] carrying the
+    /// accepted [`enough::StopReason`] latched for that call; all other errors
+    /// map directly via [`Error::from`].
     fn classify_decode_error(&self, e: Rav1dError) -> whereat::At<Error> {
-        if e == Rav1dError::ECANCELED
-            || self.ctx.latched_stop().is_some()
-            || self.stop.as_ref().is_some_and(|s| s.should_stop())
-        {
-            whereat::at(Error::Cancelled)
+        let state_reason = self.ctx.take_state_cancel_reason();
+        if e == Rav1dError::ECANCELED {
+            let reason = state_reason.unwrap_or(enough::StopReason::Cancelled);
+            whereat::at(Error::Cancelled(reason))
         } else {
             whereat::at(Error::from(e))
         }

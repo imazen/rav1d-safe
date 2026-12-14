@@ -4992,7 +4992,11 @@ pub(crate) fn rav1d_decode_frame_init_cdf(
     Ok(())
 }
 
-fn rav1d_decode_frame_main(c: &Rav1dContext, f: &mut Rav1dFrameData) -> Rav1dResult {
+fn rav1d_decode_frame_main(
+    c: &Rav1dContext,
+    f: &mut Rav1dFrameData,
+    cancel_reason: &parking_lot::Mutex<Option<enough::StopReason>>,
+) -> Rav1dResult {
     assert!(c.tc.len() == 1);
 
     let Rav1dContextTaskType::Single(t) = &c.tc[0].task else {
@@ -5029,6 +5033,7 @@ fn rav1d_decode_frame_main(c: &Rav1dContext, f: &mut Rav1dFrameData) -> Rav1dRes
                 && let Err(reason) = enough::Stop::check(stop)
                 && c.latch_stop_if_gen(*pulse_gen, reason)
             {
+                *cancel_reason.lock() = Some(reason);
                 return Err(ECANCELED);
             }
             let seq_hdr = &***f.seq_hdr.as_ref().ok_or(EINVAL)?;
@@ -5217,7 +5222,7 @@ pub(crate) fn rav1d_decode_frame(c: &Rav1dContext, fc: &Rav1dFrameContext) -> Ra
                 }
             } else {
                 commit_frame_progress(c, &mut f);
-                res = rav1d_decode_frame_main(c, &mut f);
+                res = rav1d_decode_frame_main(c, &mut f, &fc.task_thread.cancel_reason);
                 let frame_hdr = &***f.frame_hdr.as_ref().ok_or(EINVAL)?;
                 if res.is_ok() && frame_hdr.refresh_context != 0 && fc.task_thread.update_set.get()
                 {
@@ -5285,8 +5290,14 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
             }
         }
         let error = &mut *fc.task_thread.retval.try_lock().unwrap();
+        let cancel_reason = mem::take(&mut *fc.task_thread.cancel_reason.lock());
         if error.is_some() {
             state.cached_error = mem::take(&mut *error);
+            state.cached_cancel_reason = if state.cached_error == Some(ECANCELED) {
+                cancel_reason
+            } else {
+                None
+            };
             state.cached_error_props = out_delayed.p.m.clone();
             let _ = mem::take(out_delayed);
         } else if out_delayed.p.data.is_some() {
@@ -5752,8 +5763,14 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
 
     if c.fc.len() == 1 {
         let res = rav1d_decode_frame(c, &fc);
+        let cancel_reason = mem::take(&mut *fc.task_thread.cancel_reason.lock());
         if res.is_ok() {
             cleanup.armed = false;
+            cleanup.state.last_cancel_reason = None;
+        } else if res == Err(ECANCELED) {
+            cleanup.state.last_cancel_reason = cancel_reason;
+        } else {
+            cleanup.state.last_cancel_reason = None;
         }
         return res;
     } else if c.has_report_pulse() {
@@ -6229,6 +6246,49 @@ mod pulse_init_tests {
 
         c.set_pulse(None);
         tree.finish(Outcome::Succeeded).unwrap();
+        rav1d_close(c);
+        for h in handles {
+            let _ = h.join();
+        }
+    }
+
+    #[test]
+    fn set_pulse_drops_previous_pulse_after_releasing_mutex() {
+        struct DropTouchesControl(Option<Arc<Rav1dContext>>);
+
+        impl enough::Stop for DropTouchesControl {
+            fn check(&self) -> Result<(), enough::StopReason> {
+                Ok(())
+            }
+        }
+
+        impl Drop for DropTouchesControl {
+            fn drop(&mut self) {
+                if let Some(c) = self.0.take() {
+                    // Spawns a thread that acquires `c.control` via both
+                    // `stop_token_with_gen` and `set_pulse(None)`. Deadlocks
+                    // if the outer `set_pulse` still holds `c.control` while
+                    // dropping the previous pulse.
+                    std::thread::spawn(move || {
+                        assert!(c.stop_token_with_gen().is_none());
+                        c.set_pulse(None);
+                    })
+                    .join()
+                    .expect("drop helper thread panicked");
+                }
+            }
+        }
+
+        let mut settings = Rav1dSettings::default();
+        settings.n_threads = 1;
+        let (c, handles) = rav1d_open(&settings).expect("open decoder context");
+
+        let shared = how_far::SharedPulse::new(how_far::StopOnly::new(DropTouchesControl(Some(
+            Arc::clone(&c),
+        ))));
+        c.set_pulse(Some(shared));
+        c.set_pulse(None);
+
         rav1d_close(c);
         for h in handles {
             let _ = h.join();

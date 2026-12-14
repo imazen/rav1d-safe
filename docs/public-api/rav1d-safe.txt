@@ -18,7 +18,7 @@
 #   struct fields                              28
 #   enum variants                              80
 #   re-exports                                  3
-#   trait roster entries (type × trait)        83
+#   trait roster entries (type × trait)        85
 #   auto-trait-complete types                  17
 #   auto-trait exceptions                       8
 #
@@ -65,8 +65,8 @@ pub DecodeFrameType::All
 pub DecodeFrameType::Intra
 pub DecodeFrameType::Key
 pub DecodeFrameType::Reference
-pub enum Error
-pub Error::Cancelled
+#[non_exhaustive] pub enum Error
+pub Error::Cancelled(enough::reason::StopReason)
 pub Error::InitFailed
 pub Error::InvalidData
 pub Error::InvalidSettings(&'static str)
@@ -246,7 +246,7 @@ ContentLightLevel: Clone, Copy, Debug
 CpuLevel: Clone, Copy, Debug, Default, Display, Eq, Hash, PartialEq
 DecodeFrameType: Clone, Copy, Debug, Eq, PartialEq
 Decoder: Drop
-Error: Clone, Debug, Display, Eq, Error, PartialEq
+Error: Clone, Debug, Display, Eq, Error, From<enough::reason::StopReason>, PartialEq, enough::reason::AsStopReason
 Frame: Clone
 InloopFilters: Clone, Copy, Debug, Eq, Hash, PartialEq
 MasteringDisplay: Clone, Copy, Debug
