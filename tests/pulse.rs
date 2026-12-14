@@ -1447,8 +1447,9 @@ impl how_far::Pulse for PinnedFc0OneShotTimeoutPulse {
 
 /// Submit 3 frames on a 2-slot frame-threaded decoder with `fc[0]`'s worker
 /// pinned before `pkt1` is submitted so `fc[1]` cannot steal the one-shot
-/// `TimedOut`. After `pkt2` finishes waiting on `fc[0]`, clears the pulse.
-fn retire_pinned_fc0_timeout(decoder: &mut Decoder) -> PulseTree {
+/// `TimedOut`. Optionally clears the pulse after `pkt2` finishes waiting on
+/// `fc[0]`.
+fn retire_pinned_fc0_timeout(decoder: &mut Decoder, clear_pulse: bool) -> PulseTree {
     let tree = PulseTree::new(
         Phase::new("pinned_fc0_timeout", Total::Unknown),
         Unstoppable,
@@ -1501,7 +1502,9 @@ fn retire_pinned_fc0_timeout(decoder: &mut Decoder) -> PulseTree {
             .fired
     );
 
-    decoder.set_pulse(None);
+    if clear_pulse {
+        decoder.set_pulse(None);
+    }
     tree
 }
 
@@ -1514,7 +1517,7 @@ fn frame_threaded_accepted_one_shot_timed_out_preserved_across_clear() {
         settings.threads = 2;
         settings.max_frame_delay = 2;
         let mut decoder = Decoder::with_settings(settings).unwrap();
-        let tree = retire_pinned_fc0_timeout(&mut decoder);
+        let tree = retire_pinned_fc0_timeout(&mut decoder, true);
 
         decoder.end_input();
         match decoder.receive() {
@@ -1604,29 +1607,11 @@ fn malformed_packet_returns_invalid_data_even_when_token_fires_or_prior_frame_ti
     // `latched_stop` remains `Some(TimedOut)` and `send_packet` with corrupt
     // OBUs must still return `InvalidData`.
     {
-        let one_shot = Arc::new(OneShotReasonWorkerStop::new(1, StopReason::TimedOut));
         let mut settings = Settings::default();
         settings.threads = 2;
         settings.max_frame_delay = 2;
         let mut decoder = Decoder::with_settings(settings).unwrap();
-        decoder.set_stop(Some(one_shot.clone()));
-
-        let mut pkt0 = Packet::new(KODIM03.to_vec()).unwrap();
-        assert_eq!(
-            decoder.send_packet(&mut pkt0).unwrap(),
-            rav1d_safe::SendStatus::Accepted
-        );
-        let mut pkt1 = Packet::new(KODIM03.to_vec()).unwrap();
-        assert_eq!(
-            decoder.send_packet(&mut pkt1).unwrap(),
-            rav1d_safe::SendStatus::Accepted
-        );
-        let mut pkt2 = Packet::new(KODIM03.to_vec()).unwrap();
-        assert_eq!(
-            decoder.send_packet(&mut pkt2).unwrap(),
-            rav1d_safe::SendStatus::Accepted
-        );
-        assert!(one_shot.fired.load(Ordering::Acquire));
+        let tree = retire_pinned_fc0_timeout(&mut decoder, false);
 
         match decoder.receive() {
             Err(e) => assert_eq!(*e.error(), Error::Cancelled(StopReason::TimedOut)),
@@ -1639,6 +1624,8 @@ fn malformed_packet_returns_invalid_data_even_when_token_fires_or_prior_frame_ti
             Err(e) => assert_eq!(*e.error(), Error::InvalidData),
             Ok(_) => panic!("malformed packet must return InvalidData"),
         }
+        drop(decoder);
+        tree.finish(Outcome::Cancelled).unwrap();
     }
 
     // 2b. Frame-threaded with an always-firing sticky TimedOut token kept
@@ -1706,7 +1693,7 @@ fn cancel_reason_surfaces_on_flush_and_clears_on_reset_ok_and_invalid_data() {
 
     // 2. Non-cancel `InvalidData` error after `receive()` cancellation without `reset()` does not leak cancel reason.
     decoder.reset();
-    let tree = retire_pinned_fc0_timeout(&mut decoder);
+    let tree = retire_pinned_fc0_timeout(&mut decoder, true);
     match decoder.receive() {
         Err(e) => assert_eq!(*e.error(), Error::Cancelled(StopReason::TimedOut)),
         Ok(_) => panic!("expected Cancelled(TimedOut) on receive()"),
