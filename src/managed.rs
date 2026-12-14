@@ -646,11 +646,6 @@ impl std::fmt::Display for CpuLevel {
 pub struct Decoder {
     ctx: Arc<Rav1dContext>,
     worker_handles: Vec<std::thread::JoinHandle<()>>,
-    /// Cooperative cancellation/progress control (issue #412). Kept here as
-    /// well as in the context so that on any decode error we can authoritatively
-    /// report [`Error::Cancelled`] by re-checking the caller's control —
-    /// independent of how the internal error code is plumbed.
-    stop: Option<how_far::SharedPulse>,
     input_ended: bool,
     drained: bool,
     /// Pictures taken out of the decoder to let a blocked `decode()` retry its packet
@@ -827,7 +822,6 @@ impl Decoder {
         Ok(Self {
             ctx,
             worker_handles,
-            stop: None,
             input_ended: false,
             drained: false,
             pending: std::collections::VecDeque::new(),
@@ -889,8 +883,7 @@ impl Decoder {
     /// phase; this decoder only shares observation/cancellation. Use `None` (the
     /// default) or a default [`how_far::SharedPulse`] to disable the control.
     pub fn set_pulse(&mut self, pulse: Option<how_far::SharedPulse>) {
-        self.ctx.set_pulse(pulse.clone());
-        self.stop = pulse;
+        self.ctx.set_pulse(pulse);
     }
 
     /// Builder form of [`set_pulse`](Self::set_pulse).
@@ -928,22 +921,13 @@ impl Decoder {
         Ok(())
     }
 
-    /// If a cancellation token fired during decode (either reported directly as
-    /// `ECANCELED`, latched on the context from a one-shot token, or still
-    /// signalling stop), returns `Err(Cancelled(reason))` with the accepted
-    /// [`enough::StopReason`]; otherwise maps the raw error normally.
+    /// Maps [`Rav1dError::ECANCELED`] to [`Error::Cancelled`] carrying the
+    /// accepted [`enough::StopReason`] latched for that call; all other errors
+    /// map directly via [`Error::from`].
     fn classify_decode_error(&self, e: Rav1dError) -> whereat::At<Error> {
         let state_reason = self.ctx.take_state_cancel_reason();
-        let latched = self.ctx.latched_stop();
         if e == Rav1dError::ECANCELED {
-            let reason = state_reason
-                .or(latched)
-                .or_else(|| self.stop.as_ref().and_then(|s| s.check().err()))
-                .unwrap_or(enough::StopReason::Cancelled);
-            whereat::at(Error::Cancelled(reason))
-        } else if let Some(reason) = latched {
-            whereat::at(Error::Cancelled(reason))
-        } else if let Some(Err(reason)) = self.stop.as_ref().map(|s| s.check()) {
+            let reason = state_reason.unwrap_or(enough::StopReason::Cancelled);
             whereat::at(Error::Cancelled(reason))
         } else {
             whereat::at(Error::from(e))

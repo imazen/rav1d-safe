@@ -538,6 +538,7 @@ impl Rav1dContext {
         true
     }
 
+    #[cfg(test)]
     pub(crate) fn latched_stop(&self) -> Option<enough::StopReason> {
         self.control.lock().latched_stop
     }
