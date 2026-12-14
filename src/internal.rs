@@ -464,33 +464,147 @@ pub struct Rav1dContext {
 
     pub(crate) picture_pool: Arc<MemPool<u8>>,
 
-    /// Cooperative cancellation token (issue #412). When set, the decode loop
+    /// Cooperative cancellation/progress control. When set, the decode loop
     /// checks it at sbrow boundaries (single-threaded) and at task boundaries
     /// (multi-threaded) and aborts the in-flight frame with
     /// [`Rav1dError::ECANCELED`](crate::src::error::Rav1dError::ECANCELED) if it
-    /// fires. `None` (the default) means never stop — zero overhead. Behind a
-    /// `Mutex` because the context is shared `Arc` across worker threads and the
-    /// owner may swap the token between decodes; the lock is taken only once per
-    /// frame (the token `Arc` is cloned out before the per-sbrow loop), never in
-    /// an inner pixel loop.
-    pub(crate) stop: Mutex<Option<Arc<dyn enough::Stop>>>,
+    /// fires. A reporting pulse also receives one unit per decoded tile-sbrow
+    /// and one per completed filter/progress sbrow. `None` (the default) means
+    /// never stop and never report — zero overhead. Behind a `Mutex` because
+    /// the context is shared `Arc` across worker threads and the owner may swap
+    /// the control between decodes; the lock is taken only once per frame (the
+    /// pulse is cloned out before the per-sbrow loop), never in an inner pixel
+    /// loop.
+    pub(crate) control: Mutex<PulseControl>,
+}
+
+#[derive(Default)]
+pub(crate) struct PulseControl {
+    token: Option<how_far::SharedPulse>,
+    /// Monotonic generation bumped whenever the token is replaced/cleared or
+    /// latched stop state is reset on flush, preventing stale in-flight
+    /// stop checks from latching onto a subsequent token or stream.
+    pulse_gen: u64,
+    /// Cumulative units declared for the currently installed token. Frames may
+    /// be planned while earlier frame-threaded work is still running, so the
+    /// leaf total must be cumulative rather than per-frame.
+    planned_units: u64,
+    /// First stop reason observed while the active pulse was installed.
+    /// Latching avoids misclassifying a one-shot token's cancellation as
+    /// `InvalidData` if the managed boundary re-polls after it resets.
+    latched_stop: Option<enough::StopReason>,
 }
 
 impl Rav1dContext {
-    /// Set (or clear with `None`) the cooperative cancellation token checked by
-    /// the decode loop. See [`Rav1dContext::stop`].
-    pub(crate) fn set_stop(&self, stop: Option<Arc<dyn enough::Stop>>) {
-        *self.stop.lock() = stop;
+    /// Set (or clear with `None`) the cancellation/progress pulse checked by
+    /// the decode loop. Installing a different pulse resets this decoder's
+    /// cumulative total planning for subsequent frames. Reinstalling a clone of
+    /// the same [`how_far::SharedPulse`] preserves it, so frame-threaded work
+    /// queued before the reinstall can keep reporting into the same leaf while
+    /// later frames extend that denominator monotonically.
+    pub(crate) fn set_pulse(&self, pulse: Option<how_far::SharedPulse>) {
+        let mut control = self.control.lock();
+        let same_pulse = match (&control.token, &pulse) {
+            (Some(old), Some(new)) => core::ptr::eq(old.as_pulse(), new.as_pulse()),
+            (None, None) => true,
+            _ => false,
+        };
+        control.token = pulse;
+        if !same_pulse {
+            control.pulse_gen = control.pulse_gen.wrapping_add(1);
+            control.planned_units = 0;
+            control.latched_stop = None;
+        }
     }
 
-    /// Clone out the current cancellation token, if any. Callers clone once
-    /// before a decode and then check the returned token per sbrow/task without
-    /// re-locking. Returns `None` when no token is set or the token can never
-    /// fire ([`enough::Stop::may_stop`] is `false`, e.g. `Unstoppable`), so the
-    /// hot loop skips the check entirely.
-    pub(crate) fn stop_token(&self) -> Option<Arc<dyn enough::Stop>> {
-        let token = self.stop.lock().clone()?;
-        token.may_stop().then_some(token)
+    pub(crate) fn has_report_pulse(&self) -> bool {
+        let token = self.control.lock().token.clone();
+        token.as_ref().is_some_and(how_far::Report::may_report)
+    }
+
+    pub(crate) fn latch_stop_if_gen(&self, pulse_gen: u64, reason: enough::StopReason) -> bool {
+        if self.flush.load(Ordering::SeqCst) {
+            return false;
+        }
+        let mut control = self.control.lock();
+        if control.pulse_gen != pulse_gen || self.flush.load(Ordering::SeqCst) {
+            return false;
+        }
+        if control.latched_stop.is_none() {
+            control.latched_stop = Some(reason);
+        }
+        true
+    }
+
+    pub(crate) fn latched_stop(&self) -> Option<enough::StopReason> {
+        self.control.lock().latched_stop
+    }
+
+    pub(crate) fn clear_latched_stop(&self) {
+        let mut control = self.control.lock();
+        control.pulse_gen = control.pulse_gen.wrapping_add(1);
+        control.latched_stop = None;
+    }
+
+    /// Clone out the current cancellation token alongside its generation, if any.
+    /// Callers clone once before a decode and then check the returned token per
+    /// sbrow/task without re-locking. Drops the control mutex before invoking
+    /// [`enough::Stop::may_stop`], returning `None` when no token is set or
+    /// the token can never fire (e.g. `Unstoppable`), so the hot loop skips
+    /// the check entirely.
+    pub(crate) fn stop_token_with_gen(&self) -> Option<(u64, how_far::SharedPulse)> {
+        let (pulse_gen, token) = {
+            let control = self.control.lock();
+            (control.pulse_gen, control.token.clone()?)
+        };
+        enough::Stop::may_stop(&token).then_some((pulse_gen, token))
+    }
+
+    /// Declare `units` of frame work on the installed reporting pulse and
+    /// return its owned view for that frame. Decode uses the caller's pulse as
+    /// a leaf: frame-threaded work can outlive the synchronous decode entry
+    /// point, so the decoder cannot own a scoped child phase safely. Revising
+    /// the leaf total cumulatively lets concurrent frame-threaded frames share
+    /// one denominator without a data race on planning. Drops the control mutex
+    /// before invoking caller `Pulse` trait methods to avoid lock inversion.
+    pub(crate) fn plan_frame_progress(&self, units: u64) -> Option<how_far::SharedPulse> {
+        let pulse = self.control.lock().token.clone()?;
+        if !how_far::Report::may_report(&pulse) {
+            return None;
+        }
+        let (pulse_gen, new_total) = {
+            let control = self.control.lock();
+            match &control.token {
+                Some(current) if core::ptr::eq(current.as_pulse(), pulse.as_pulse()) => (
+                    control.pulse_gen,
+                    control.planned_units.saturating_add(units),
+                ),
+                _ => return None,
+            }
+        };
+        if let Err(error) = how_far::Pulse::set_total(&pulse, how_far::Total::Exact(new_total)) {
+            how_far::Pulse::record_issue(&pulse, error);
+        }
+        // Only commit `planned_units` after `set_total` returns normally so a
+        // panic in `set_total` does not leave phantom units from the aborted
+        // frame in subsequent totals for the same pulse.
+        let mut control = self.control.lock();
+        if control.pulse_gen == pulse_gen
+            && control
+                .token
+                .as_ref()
+                .is_some_and(|current| core::ptr::eq(current.as_pulse(), pulse.as_pulse()))
+        {
+            control.planned_units = control.planned_units.saturating_add(units);
+        }
+        Some(pulse)
+    }
+
+    #[inline(always)]
+    pub(crate) fn advance_progress(pulse: &how_far::SharedPulse, units: u64) {
+        if how_far::Report::may_report(pulse) {
+            how_far::Report::advance(pulse, units);
+        }
     }
 }
 
@@ -517,9 +631,9 @@ pub struct Rav1dTask {
 }
 
 impl Rav1dTask {
-    pub fn init(frame_idx: c_uint) -> Self {
+    pub fn init_with_type(frame_idx: c_uint, type_0: TaskType) -> Self {
         Self {
-            type_0: TaskType::Init,
+            type_0,
             frame_idx,
             sby: 0,
             deblock_progress: 0,
@@ -817,6 +931,7 @@ pub(crate) struct Rav1dFrameContextTaskThread {
     pub update_set: RelaxedAtomic<bool>, // whether we need to update CDF reference
     pub error: AtomicI32,
     pub task_counter: AtomicI32,
+    pub cancel_reason: Mutex<Option<enough::StopReason>>,
 }
 
 #[derive(Default)]
@@ -939,6 +1054,11 @@ pub(crate) struct Rav1dFrameData {
     pub frame_thread: Rav1dFrameContextFrameThread,
     pub lf: Rav1dFrameContextLf,
     pub lowest_pixel_mem: DisjointMut<Vec<[[c_int; 2]; 7]>>,
+    /// Owned view of the caller's leaf pulse for this frame. Kept with the
+    /// frame because frame-threaded work can outlive the synchronous decode
+    /// entry point; workers borrow this clone rather than re-reading the
+    /// decoder's swappable control.
+    pub progress: Option<how_far::SharedPulse>,
 }
 
 impl Rav1dFrameData {

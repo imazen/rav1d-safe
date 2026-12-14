@@ -10,7 +10,6 @@
 //!   record would refuse an unrelated mutable borrow.
 #![forbid(unsafe_code)]
 
-use rav1d_disjoint_mut::DisjointMut;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 fn message(payload: &Box<dyn std::any::Any + Send>) -> String {
@@ -53,9 +52,14 @@ fn set_usable_len_refusal_names_the_overflow_in_every_profile() {
 /// the next wide request is refused. Dropping every guard must leave NO record behind: a later
 /// mutable borrow that has to consult the wide list (one live wide reader keeps `state != 0`)
 /// must not see a ghost of the refused request.
-#[cfg(not(any(feature = "untracked", feature = "__probe_count")))]
+///
+/// Gated off under `miri` (matching `tests/lock_liveness_after_panic.rs`): filling all 65,536
+/// `u16` wide-record slots executes O(N^2) wide-list scans (~4.3e9 checks) and holds 65,543
+/// simultaneous borrows on byte 0, which exceeds Miri's 6h CI timeout on both models.
+#[cfg(not(any(feature = "untracked", feature = "__probe_count", miri)))]
 #[test]
 fn capacity_refusal_leaves_no_stale_wide_record() {
+    use rav1d_disjoint_mut::DisjointMut;
     let dm = DisjointMut::new(vec![0u8; 8]);
     let mut held = Vec::new();
     let refusal = catch_unwind(AssertUnwindSafe(|| {

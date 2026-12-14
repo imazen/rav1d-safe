@@ -2,6 +2,16 @@
 
 All notable changes to `rav1d-disjoint-mut` are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/). Versions before `0.3.1` were not changelogged; see git history.
 
+## [Unreleased]
+
+### Changed
+- `TinyLock` bounds relaxed-load spinning to 64 iterations before
+  `std::thread::yield_now` on `std` targets. Measurement behind the port showed
+  no regression through thread count eight and a median win only in the
+  oversubscribed sixteen-thread cell; the originally hypothesized fat-tail
+  collapse was refuted. `no_std` retains the pure spin because no yield primitive
+  exists there.
+
 ## [0.4.0] - 2026-10-01
 
 Breaking release (see "Changed (breaking)" and "Removed"). The 0.3 line continues

@@ -6,6 +6,21 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
 
 ## [Unreleased]
 
+### Added
+- Semver-additive `how_far::Pulse` cancellation and progress support on the
+  managed decoder: `set_pulse`, `with_pulse`, `share_pulse`, and public
+  re-exports of `Pulse`, `SharedPulse` and `PlanError`. Decode reports
+  tile-superblock-row and row-completion units through a caller-owned leaf
+  pulse, with cumulative totals across frame-threaded sequences; `set_stop`
+  remains source-compatible and is wrapped as stop-only pulse control.
+
+### Changed
+- The disjoint-mut tracker shard wait policy now bounds relaxed spinning to
+  64 iterations before `yield_now` on `std` targets. This ports the measured
+  oversubscribed-thread median win from the park-not-spin evaluation without
+  claiming the refuted fat-tail mechanism; `no_std` keeps spinning because it
+  has no scheduler yield primitive.
+
 ## [0.7.0] - 2026-12-09
 
 ### Added

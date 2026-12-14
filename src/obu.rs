@@ -56,6 +56,7 @@ use crate::include::dav1d::headers::Rav1dWarpedMotionType;
 use crate::src::c_arc::CArc;
 use crate::src::decode::rav1d_submit_frame;
 use crate::src::env::get_poc_diff;
+use crate::src::error::Rav1dError::EGeneric;
 use crate::src::error::Rav1dError::EINVAL;
 #[cfg(feature = "c-ffi")]
 use crate::src::error::Rav1dError::ENOENT;
@@ -2557,14 +2558,20 @@ fn parse_obus(
                     .into();
             } else {
                 let mut task_thread_lock = c.task_thread.lock.lock();
-                // Need to append this to the frame output queue.
+                // Need to append this to the frame output queue. Wait for `fc[next]`
+                // before advancing `state.frame_thread.next` so a worker panic does
+                // not skip past the unfinished slot into later queued entries.
                 let next = state.frame_thread.next;
-                state.frame_thread.next = (state.frame_thread.next + 1) % c.fc.len() as u32;
-
                 let fc = &c.fc[next as usize];
                 while !fc.task_thread.finished.load(Ordering::SeqCst) {
+                    // A worker died by panic: the in-flight frame can never finish
+                    // (zenavif#30) — fail instead of waiting forever.
+                    if c.task_thread.panicked.load(Ordering::SeqCst) {
+                        return Err(EGeneric);
+                    }
                     fc.task_thread.cond.wait(&mut task_thread_lock);
                 }
+                state.frame_thread.next = (next + 1) % c.fc.len() as u32;
                 let out_delayed = &mut state.frame_thread.out_delayed[next as usize];
                 if out_delayed.p.data.is_some() || fc.task_thread.error.load(Ordering::SeqCst) != 0
                 {
@@ -2592,10 +2599,12 @@ fn parse_obus(
                     state.cached_error_props = out_delayed.p.m.clone();
                     let _ = mem::take(out_delayed);
                 } else if out_delayed.p.data.is_some() {
-                    let progress =
-                        out_delayed.progress.as_ref().unwrap()[1].load(Ordering::Relaxed);
-                    if (out_delayed.visible || c.output_invisible_frames) && progress != FRAME_ERROR
-                    {
+                    let progress = out_delayed.progress.as_ref().unwrap()[1].load(Ordering::SeqCst);
+                    if progress < FRAME_ERROR && c.task_thread.panicked.load(Ordering::SeqCst) {
+                        let _ = mem::take(out_delayed);
+                        return Err(EGeneric);
+                    }
+                    if (out_delayed.visible || c.output_invisible_frames) && progress == u32::MAX {
                         state.out = out_delayed.clone();
                         state.event_flags |= out_delayed.flags.into();
                     }

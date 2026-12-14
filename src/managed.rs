@@ -630,11 +630,11 @@ impl std::fmt::Display for CpuLevel {
 pub struct Decoder {
     ctx: Arc<Rav1dContext>,
     worker_handles: Vec<std::thread::JoinHandle<()>>,
-    /// Cooperative cancellation token (issue #412). Kept here as well as in the
-    /// context so that on any decode error we can authoritatively report
-    /// [`Error::Cancelled`] by re-checking the caller's token — independent of
-    /// how the internal error code is plumbed.
-    stop: Option<Arc<dyn Stop>>,
+    /// Cooperative cancellation/progress control (issue #412). Kept here as
+    /// well as in the context so that on any decode error we can authoritatively
+    /// report [`Error::Cancelled`] by re-checking the caller's control —
+    /// independent of how the internal error code is plumbed.
+    stop: Option<how_far::SharedPulse>,
     input_ended: bool,
     drained: bool,
     /// Pictures taken out of the decoder to let a blocked `decode()` retry its packet
@@ -846,15 +846,81 @@ impl Decoder {
     /// # }
     /// ```
     pub fn set_stop(&mut self, stop: Option<Arc<dyn Stop>>) {
-        self.ctx.set_stop(stop.clone());
-        self.stop = stop;
+        let pulse = stop.map(|stop| how_far::SharedPulse::new(how_far::StopOnly::new(stop)));
+        self.set_pulse(pulse);
     }
 
-    /// If a cancellation token is set and currently signalling stop, returns
-    /// `Err(Cancelled)`; otherwise maps the raw error normally. Used to give the
-    /// caller an authoritative `Cancelled` regardless of the internal error code.
+    /// Set (or clear with `None`) a cooperative cancellation/progress pulse.
+    ///
+    /// The decoder treats the pulse as a leaf phase: it is checked at the same
+    /// sbrow/task boundaries as [`set_stop`](Self::set_stop), and it receives
+    /// one progress unit for each decoded tile-sbrow plus one for each completed
+    /// filter/progress sbrow. Frame totals are revised cumulatively as frames
+    /// are discovered, which also covers frame-threaded sequences. Pass a leaf
+    /// pulse; a pulse that has already been split into children cannot accept
+    /// leaf reports and records `NotALeaf` through its issue channel instead.
+    ///
+    /// Installing a pulse replaces any token installed with [`set_stop`](Self::set_stop),
+    /// and vice versa. Installing a different leaf resets the decoder's cumulative
+    /// total planning; use a fresh leaf for an independent stream because leaf
+    /// completed counts themselves never decrease. Reinstalling a clone of the
+    /// same [`how_far::SharedPulse`] preserves the cumulative denominator, allowing
+    /// frame-threaded work already queued for the current stream to finish while
+    /// newly discovered frames extend it. A separately-created view of the same
+    /// logical phase is treated as a replacement because the decoder cannot prove
+    /// that identity; clone the installed `SharedPulse` when intentionally
+    /// reinstalling one phase. The caller retains completion ownership of the
+    /// phase; this decoder only shares observation/cancellation. Use `None` (the
+    /// default) or a default [`how_far::SharedPulse`] to disable the control.
+    pub fn set_pulse(&mut self, pulse: Option<how_far::SharedPulse>) {
+        self.ctx.set_pulse(pulse.clone());
+        self.stop = pulse;
+    }
+
+    /// Builder form of [`set_pulse`](Self::set_pulse).
+    ///
+    /// ```no_run
+    /// # use rav1d_safe::Decoder;
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let pulse = how_far::SharedPulse::default();
+    /// let decoder = Decoder::new()?.with_pulse(pulse);
+    /// # drop(decoder);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn with_pulse(mut self, pulse: how_far::SharedPulse) -> Self {
+        self.set_pulse(Some(pulse));
+        self
+    }
+
+    /// Share a borrowed pulse as this decoder's cancellation/progress control.
+    ///
+    /// This is the borrow-taking counterpart of [`set_pulse`](Self::set_pulse).
+    /// It succeeds for owned/shareable implementations such as `how-far-along`'s
+    /// tracked views and returns [`how_far::PlanError::NotShareable`] for a
+    /// scoped pulse that cannot be owned by the decoder. Each successful call
+    /// may construct a separately-owned view, so repeated calls are replacement
+    /// rather than identity-preserving reinstall even for the same logical phase.
+    /// To reinstall one phase while frame-threaded work is queued, clone the
+    /// [`how_far::SharedPulse`] originally passed to [`set_pulse`](Self::set_pulse)
+    /// and pass that clone to `set_pulse` again.
+    pub fn share_pulse(
+        &mut self,
+        pulse: &dyn how_far::Pulse,
+    ) -> std::result::Result<(), how_far::PlanError> {
+        self.set_pulse(Some(pulse.share()?));
+        Ok(())
+    }
+
+    /// If a cancellation token fired during decode (either reported directly as
+    /// `ECANCELED`, latched on the context from a one-shot token, or still
+    /// signalling stop), returns `Err(Cancelled)`; otherwise maps the raw error
+    /// normally.
     fn classify_decode_error(&self, e: Rav1dError) -> whereat::At<Error> {
-        if self.stop.as_ref().is_some_and(|s| s.should_stop()) {
+        if e == Rav1dError::ECANCELED
+            || self.ctx.latched_stop().is_some()
+            || self.stop.as_ref().is_some_and(|s| s.should_stop())
+        {
             whereat::at(Error::Cancelled)
         } else {
             whereat::at(Error::from(e))

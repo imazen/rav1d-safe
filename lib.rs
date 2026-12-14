@@ -254,6 +254,7 @@ mod src {
 
 // The supported API: the managed decoder, re-exported at the crate root. Everything else in
 // this crate (the decoder core under `src`, the dav1d-shaped types under `include`) is private.
+pub use how_far::{PlanError, Pulse, SharedPulse};
 pub use src::managed::{
     ColorInfo, ColorPrimaries, ColorRange, ContentLightLevel, CpuLevel, DecodeFrameType, Decoder,
     Error, Frame, InloopFilters, MasteringDisplay, MatrixCoefficients, Packet, PixelLayout,

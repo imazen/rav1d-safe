@@ -281,7 +281,7 @@ pub(crate) fn rav1d_open(
         flush: Default::default(),
         dsp: Default::default(),
         picture_pool: Default::default(),
-        stop: Default::default(),
+        control: Default::default(),
     };
 
     #[cfg_attr(not(feature = "c-ffi"), allow(unused_mut))]
@@ -336,10 +336,12 @@ fn output_image(c: &Rav1dContext, state: &mut Rav1dState, out: &mut Rav1dPicture
     };
     if !c.apply_grain || !r#in.p.has_grain() {
         *out = mem::take(&mut r#in.p);
+        let _ = mem::take(r#in);
     } else {
-        res = rav1d_apply_grain(c, out, &r#in.p);
+        let pic = mem::take(&mut r#in.p);
+        let _ = mem::take(r#in);
+        res = rav1d_apply_grain(c, out, &pic);
     }
-    let _ = mem::take(r#in);
 
     if use_cache && state.out.p.data.is_some() {
         state.cache = mem::take(&mut state.out);
@@ -419,8 +421,12 @@ fn drain_picture(c: &Rav1dContext, state: &mut Rav1dState, out: &mut Rav1dPictur
                 let _ = mem::take(out_delayed);
             })?;
         if out_delayed.p.data.is_some() {
-            let progress = out_delayed.progress.as_ref().unwrap()[1].load(Ordering::Relaxed);
-            if (out_delayed.visible || c.output_invisible_frames) && progress != FRAME_ERROR {
+            let progress = out_delayed.progress.as_ref().unwrap()[1].load(Ordering::SeqCst);
+            if progress < FRAME_ERROR && c.task_thread.panicked.load(Ordering::SeqCst) {
+                let _ = mem::take(out_delayed);
+                return Err(EGeneric);
+            }
+            if (out_delayed.visible || c.output_invisible_frames) && progress == u32::MAX {
                 state.out = out_delayed.clone();
                 state.event_flags |= out_delayed.flags.into();
             }
@@ -447,10 +453,8 @@ fn gen_picture(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResult {
     } = mem::take(&mut state.in_0);
     let Some(mut r#in) = r#in else { return Ok(()) };
     while !r#in.is_empty() {
-        let len = rav1d_parse_obus(c, state, &r#in, &props);
-        if let Ok(len) = len {
-            r#in.slice_in_place(len..);
-        }
+        let len = rav1d_parse_obus(c, state, &r#in, &props)?;
+        r#in.slice_in_place(len..);
         // Note that [`output_picture_ready`] doesn't read [`Rav1dContext::in_0`].
         if output_picture_ready(c, state, false) {
             // Restore into `c` when there's still data left.
@@ -462,7 +466,6 @@ fn gen_picture(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResult {
             }
             break;
         }
-        len?;
     }
     Ok(())
 }
@@ -551,6 +554,7 @@ pub(crate) fn rav1d_flush(c: &Rav1dContext) {
     state.event_flags = old_state.event_flags;
 
     if c.fc.len() == 1 && c.tc.len() == 1 {
+        c.clear_latched_stop();
         return;
     }
     c.flush.store(true, Ordering::SeqCst);
@@ -582,6 +586,9 @@ pub(crate) fn rav1d_flush(c: &Rav1dContext) {
         }
         state.frame_thread.next = 0;
     }
+    // Clear after workers have parked under `c.flush = true` so an in-flight
+    // one-shot check cannot re-latch cancellation while reset is tearing down.
+    c.clear_latched_stop();
     c.flush.store(false, Ordering::SeqCst);
 }
 

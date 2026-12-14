@@ -236,6 +236,13 @@ cancellation checks. This is cooperative cancellation, not a hard wall-clock
 deadline; `frame_size_limit` remains useful as a separate bound on declared
 dimensions.
 
+`Decoder::set_pulse`, `Decoder::with_pulse` and `Decoder::share_pulse` accept a
+`how_far` pulse when the caller wants progress observation as well as
+cancellation. The decoder treats it as a leaf phase and reports tile-superblock-row
+work plus row-completion/post-filter work; frame totals are revised cumulatively
+as frames are discovered, including frame-threaded sequences. Installing a pulse
+replaces the older stop-token control and vice versa.
+
 ## Safety Model
 
 The default library compiles under crate-wide `forbid(unsafe_code)` and uses
