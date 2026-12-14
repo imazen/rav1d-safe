@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [ main, feat/*, develop ]
+    branches: [ main ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -10,13 +10,14 @@ on:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: "0"
 
 # Superseded runs only waste runner queue — particularly the macOS
 # jobs, which wait on GitHub's scarcest pool. Only the newest
-# commit's run matters per ref.
+# commit's run matters per ref, while pushes to main always run to completion.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   feature-policy:
@@ -198,14 +199,11 @@ jobs:
         if: matrix.label == 'i686' && runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y gcc-multilib
 
-      - name: Build (debug)
-        run: cargo build --no-default-features --features "${{ matrix.features }}" ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
-
       - name: Build (release)
         run: cargo build --no-default-features --features "${{ matrix.features }}" --release ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
 
       - name: Run unit tests
-        run: cargo nextest run --profile ci --no-default-features --features "${{ matrix.features }}" --release --lib ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+        run: cargo nextest run --profile ci --no-default-features --features "${{ matrix.features }}" --cargo-profile release-thin --lib ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
 
       # Committed-vector integration tests — no download needed, run on every
       # platform (incl. native arm64) as a HARD gate. decode_md5_committed pins
@@ -217,7 +215,7 @@ jobs:
       # flush_drains (#423) rides along because its frame-threading half only
       # has teeth where n_fc > 1 exists — the `asm` legs of this matrix.
       - name: Run committed-vector decode tests (cross-arch correctness)
-        run: cargo nextest run --profile ci --no-default-features --features "${{ matrix.features }}" --release --test decode_md5_committed --test decode_concurrent_md5 --test safe_simd_crashes --test flush_drains --test strictness ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+        run: cargo nextest run --profile ci --no-default-features --features "${{ matrix.features }}" --cargo-profile release-thin --test decode_md5_committed --test decode_concurrent_md5 --test safe_simd_crashes --test flush_drains --test strictness ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
 
       # Fuzz-crash regression gate. Every committed repro (fuzz/regression/ +
       # tests/crash_vectors/) through every fuzz target's entry point, on stable —
@@ -225,7 +223,7 @@ jobs:
       # than only where nightly + cargo-fuzz exist. This is the gate whose absence
       # is why ~13 fuzz issues are titled "RECURRED after <link>".
       - name: Run fuzz-crash regression gate
-        run: cargo nextest run --profile ci --no-default-features --features "${{ matrix.features }}" --release --test fuzz_regression ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+        run: cargo nextest run --profile ci --no-default-features --features "${{ matrix.features }}" --cargo-profile release-thin --test fuzz_regression ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
 
       # The committed-vector, concurrency, and crash suites again, in the DEV profile. Not redundancy: this is
       # the only place in CI where `overflow-checks` are live during a decode.
@@ -267,7 +265,7 @@ jobs:
       # stays one `__ablate` rebuild.
       - name: Run fuzz-regression liveness gate (__ablate activity counters)
         if: matrix.os == 'ubuntu-24.04-arm' && matrix.label == 'safe-simd-arm64'
-        run: cargo nextest run --profile ci --no-default-features --features "${{ matrix.features }},__ablate" --release --test fuzz_regression -E 'test(fuzz_regression_corpus_exercises_instrumented_kernels)'
+        run: cargo nextest run --profile ci --no-default-features --features "${{ matrix.features }},__ablate" --cargo-profile release-thin --test fuzz_regression -E 'test(fuzz_regression_corpus_exercises_instrumented_kernels)'
 
       # SIMD-vs-spec bit-exactness gate (issue #400). The `__simd_test` feature makes
       # every inverse-transform call dual-compute SIMD and the generic scalar itx
@@ -278,7 +276,7 @@ jobs:
       # single-worker decodes. The concurrent binary runs in both regular
       # profiles above, with every original thread count and hash assertion.
       - name: Run itx NEON/SIMD bit-exactness check (__simd_test)
-        run: cargo nextest run --profile ci --no-default-features --features "${{ matrix.features }},__simd_test" --release --test decode_md5_committed ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+        run: cargo nextest run --profile ci --no-default-features --features "${{ matrix.features }},__simd_test" --cargo-profile release-thin --test decode_md5_committed ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
 
       # Download test vectors and run the full dav1d MD5 conformance. Runs on x86
       # AND native arm64 (safe-simd-arm64) — the comprehensive aarch64 regression
@@ -299,6 +297,13 @@ jobs:
       #
       # The download is retried instead of ignored: a network flake should cost
       # a retry, not silently disarm the conformance suite.
+      - name: Cache test vectors
+        if: (matrix.label == 'safe-simd' || matrix.label == 'safe-simd-arm64') && runner.os == 'Linux'
+        uses: actions/cache@v5
+        with:
+          path: test-vectors/dav1d-test-data
+          key: dav1d-test-data-v1-${{ hashFiles('scripts/download-test-vectors.sh') }}
+
       - name: Download test vectors
         if: (matrix.label == 'safe-simd' || matrix.label == 'safe-simd-arm64') && runner.os == 'Linux'
         run: |
@@ -312,7 +317,7 @@ jobs:
 
       - name: Run MD5 decode parity tests (t=1)
         if: (matrix.label == 'safe-simd' || matrix.label == 'safe-simd-arm64') && runner.os == 'Linux'
-        run: cargo nextest run --profile ci --no-default-features --features "${{ matrix.features }}" --release --test decode_md5_verify
+        run: cargo nextest run --profile ci --no-default-features --features "${{ matrix.features }}" --cargo-profile release-thin --test decode_md5_verify
 
       # Tile-threaded conformance. Same 766 vectors, same expected MD5s — a
       # decode that changes with the worker count is a bug in the threading, and
@@ -322,7 +327,7 @@ jobs:
         if: (matrix.label == 'safe-simd' || matrix.label == 'safe-simd-arm64') && runner.os == 'Linux'
         env:
           RAV1D_MD5_THREADS: 8
-        run: cargo nextest run --profile ci --no-default-features --features "${{ matrix.features }}" --release --test decode_md5_verify
+        run: cargo nextest run --profile ci --no-default-features --features "${{ matrix.features }}" --cargo-profile release-thin --test decode_md5_verify
 
   # ==========================================================================
   # Clippy lint check
@@ -460,14 +465,16 @@ jobs:
   # Conformance: MD5 parity across all CPU tiers and bit depths
   # ==========================================================================
   conformance:
-    name: Conformance (decode permutations, ${{ matrix.arch }})
+    name: Conformance (decode permutations, ${{ matrix.arch }}, shard ${{ matrix.shard }}/3)
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        arch: [x86_64, aarch64]
+        shard: [1, 2, 3]
         include:
-          - os: ubuntu-latest
-            arch: x86_64
+          - arch: x86_64
+            os: ubuntu-latest
             timeout: 30
           # THE aarch64 LEG IS LOAD-BEARING — do not drop it back to a single
           # x86_64 runner. `decode_permutations` is the only gate on
@@ -477,8 +484,8 @@ jobs:
           # were failing on aarch64 (`Arm64::summon().unwrap()` panics in
           # mc_arm / filmgrain_arm) and CI could not see it.
           # `macos-latest` is also an aarch64 runner if this one is unavailable.
-          - os: ubuntu-24.04-arm
-            arch: aarch64
+          - arch: aarch64
+            os: ubuntu-24.04-arm
             # The scalar tier now really runs the whole 8-bit/data corpus here
             # (before the fix it panicked out in milliseconds). 605 s wall for
             # the full 19 tests on an M-series box; give the slower Neoverse
@@ -492,26 +499,36 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest,just
+      - name: Cache test vectors
+        uses: actions/cache@v5
+        with:
+          path: test-vectors/dav1d-test-data
+          key: dav1d-test-data-v1-${{ hashFiles('scripts/download-test-vectors.sh') }}
       - name: Download test vectors
         run: |
-          if [ ! -d test-vectors/dav1d-test-data ]; then
+          if [ ! -f test-vectors/dav1d-test-data/8-bit/data/meson.build ]; then
+            rm -rf test-vectors/dav1d-test-data
             git clone --depth 1 https://code.videolan.org/videolan/dav1d-test-data.git test-vectors/dav1d-test-data
           fi
       - name: Legacy integration corpus gate (explicit selection)
+        if: matrix.shard == 1
         run: just test-integration-selection test-vectors
         timeout-minutes: 10
       - name: Sidecar token tier guards
+        if: matrix.shard == 1
         run: just test-conformance-token-tiers
       - name: Film grain with threading and debug extent checks (#526)
+        if: matrix.shard == 1
         run: cargo nextest run --profile ci --test filmgrain_threads --test-threads 1
         timeout-minutes: 10
       - name: Film grain with parallel frame contexts and tile workers (#526)
+        if: matrix.shard == 1
         run: cargo nextest run --profile ci --features untracked --lib --test filmgrain_threads -E 'binary(filmgrain_threads) | test(parallel_frame_tile_contexts)' --test-threads 1 --success-output immediate
         timeout-minutes: 10
       - name: Run conformance (all vectors × all CPU tiers)
         # Each per-tier test runs in its own process, so switching the global
         # CPU-flags mask can't race across tests (no --test-threads=1 needed).
-        run: cargo nextest run --profile ci --no-default-features --features "bitdepth_8,bitdepth_16" --release --test decode_permutations
+        run: cargo nextest run --profile ci --no-default-features --features "bitdepth_8,bitdepth_16" --cargo-profile release-thin --test decode_permutations --partition count:${{ matrix.shard }}/3
         timeout-minutes: ${{ matrix.timeout }}
 
   # ==========================================================================
@@ -539,9 +556,15 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Cache test vectors
+        uses: actions/cache@v5
+        with:
+          path: test-vectors/dav1d-test-data
+          key: dav1d-test-data-v1-${{ hashFiles('scripts/download-test-vectors.sh') }}
       - name: Download test vectors
         run: |
-          if [ ! -d test-vectors/dav1d-test-data ]; then
+          if [ ! -f test-vectors/dav1d-test-data/8-bit/data/meson.build ]; then
+            rm -rf test-vectors/dav1d-test-data
             git clone --depth 1 https://code.videolan.org/videolan/dav1d-test-data.git test-vectors/dav1d-test-data
           fi
       - name: Extent budget over committed vectors + the dav1d corpus
@@ -564,22 +587,28 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Cache test vectors
+        uses: actions/cache@v5
+        with:
+          path: test-vectors/dav1d-test-data
+          key: dav1d-test-data-v1-${{ hashFiles('scripts/download-test-vectors.sh') }}
       - name: Download test vectors
         run: |
-          if [ ! -d test-vectors/dav1d-test-data ]; then
+          if [ ! -f test-vectors/dav1d-test-data/8-bit/data/meson.build ]; then
+            rm -rf test-vectors/dav1d-test-data
             git clone --depth 1 https://code.videolan.org/videolan/dav1d-test-data.git test-vectors/dav1d-test-data
           fi
       - name: Install cargo-nextest
         uses: taiki-e/install-action@nextest
       - name: Build threading tests
-        run: cargo nextest run --no-default-features --features "bitdepth_8,bitdepth_16" --release --test reproduce_overlap --no-run
+        run: cargo nextest run --no-default-features --features "bitdepth_8,bitdepth_16" --cargo-profile release-thin --test reproduce_overlap --no-run
         timeout-minutes: 15
       - name: Run threading tests (tile threading, checked mode)
         # The heavy-threading test-group in .config/nextest.toml caps these to
         # one at a time (each spawns its own worker pool), preserving the old
         # --test-threads=1 behavior while keeping per-test process isolation.
         run: |
-          cargo nextest run --profile ci --no-default-features --features "bitdepth_8,bitdepth_16" --release \
+          cargo nextest run --profile ci --no-default-features --features "bitdepth_8,bitdepth_16" --cargo-profile release-thin \
             --test reproduce_overlap --run-ignored ignored-only \
             -E 'test(test_single_obu_tile_threading) | test(test_frame_threading_inter) | test(test_frame_threading_allintra) | test(test_single_obu_frame_threading)'
         timeout-minutes: 5
@@ -607,12 +636,12 @@ jobs:
         uses: taiki-e/install-action@nextest
       - name: Guard-race and overlap gates (committed crash vectors)
         run: |
-          cargo nextest run --profile ci --no-default-features --features "bitdepth_8,bitdepth_16" --release \
+          cargo nextest run --profile ci --no-default-features --features "bitdepth_8,bitdepth_16" --cargo-profile release-thin \
             --test tile_threading_overlap --run-ignored ignored-only
         timeout-minutes: 15
       - name: Worker-panic recovery gates (decode must fail, not wedge)
         run: |
-          cargo nextest run --profile ci --no-default-features --features "bitdepth_8,bitdepth_16,__test_induce_worker_panic" --release \
+          cargo nextest run --profile ci --no-default-features --features "bitdepth_8,bitdepth_16,__test_induce_worker_panic" --cargo-profile release-thin \
             --test worker_panic_recovery --run-ignored ignored-only
         timeout-minutes: 10
       - name: Synthesize the 4K multi-tile mt_stress vector
@@ -626,7 +655,7 @@ jobs:
         timeout-minutes: 10
       - name: mt_stress_4k (threads 1..16 x 5 trials)
         run: |
-          cargo nextest run --profile ci --no-default-features --features "bitdepth_8,bitdepth_16" --release \
+          cargo nextest run --profile ci --no-default-features --features "bitdepth_8,bitdepth_16" --cargo-profile release-thin \
             --test mt_stress
         timeout-minutes: 20
 
@@ -647,6 +676,8 @@ jobs:
       - name: Install cargo-nextest
         uses: taiki-e/install-action@nextest
       - name: Generate coverage
+        env:
+          CARGO_PROFILE_DEV_OPT_LEVEL: "1"
         run: cargo llvm-cov nextest --no-default-features --features "bitdepth_8,bitdepth_16" --lib --lcov --output-path lcov.info
       - name: Upload to codecov
         uses: codecov/codecov-action@v7

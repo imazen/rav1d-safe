@@ -2,6 +2,7 @@ name: disjoint-mut CI
 
 on:
   push:
+    branches: [main]
     paths:
       - 'crates/rav1d-disjoint-mut/**'
       - '.github/workflows/disjoint-mut-ci.yml'
@@ -20,13 +21,14 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
 
 # Superseded runs only waste runner queue — particularly the macOS
 # jobs, which wait on GitHub's scarcest pool. Only the newest
-# commit's run matters per ref.
+# commit's run matters per ref, while pushes to main always run to completion.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   protocol:
@@ -35,6 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - run: cargo test -p rav1d-disjoint-mut --lib loom_protocol -- --test-threads=1
         env:
           RUSTFLAGS: --cfg disjoint_mut_loom
@@ -74,6 +77,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - run: cargo test -p rav1d-disjoint-mut ${{ matrix.features }} ${{ matrix.args }}
 
   # The wide-path lock-ordering TOCTOU (4af62ae) has exactly ONE gate:
@@ -94,6 +98,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - run: cargo test -p rav1d-disjoint-mut --features __probe_wide --test wide_exclusion -- --nocapture
 
   # Miri is the ONLY thing in this repo that checks the aliasing model rather
@@ -107,12 +112,13 @@ jobs:
     # BOTH legs and a failure cannot be attributed to a memory model. In run
     # 31292996318 one leg was `failure` and the other `cancelled` and there was
     # no way to tell which model found the UB.
-    name: Miri (${{ matrix.model.name }})
+    name: Miri (${{ matrix.model.name }}, shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     strategy:
       # Same reason: one model failing must not cancel the other's evidence.
       fail-fast: false
       matrix:
+        shard: [1, 2, 3, 4]
         model:
           - name: "Stacked Borrows"
             flags: ""
@@ -123,13 +129,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: miri
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@nextest
       # `--no-fail-fast` is load-bearing. Miri aborts the process on the first
       # UB, and cargo stops at the first failing test TARGET — so in run
       # 31292996318 the abort in `narrow_release` meant `soundness`,
       # `shard_liveness`, `wide_exclusion`, `aligned_miri` and
       # `pic_buf_overflow` never ran at all, and their silence was mistaken for
-      # health. With this flag every target reports.
-      - run: cargo +nightly miri test -p rav1d-disjoint-mut --features aligned,pic-buf --no-fail-fast
+      # health. With nextest + `--no-fail-fast`, every test runs in its own
+      # process and reports across the 4 hash-partitioned shards.
+      - run: cargo +nightly miri nextest run --profile ci --no-fail-fast -p rav1d-disjoint-mut --features aligned,pic-buf --partition hash:${{ matrix.shard }}/4
         env:
           MIRIFLAGS: ${{ matrix.model.flags }}
 
@@ -141,6 +150,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
       - run: cargo fmt -p rav1d-disjoint-mut -- --check
       - run: cargo clippy -p rav1d-disjoint-mut -- -D warnings
       - run: cargo clippy -p rav1d-disjoint-mut --no-default-features -- -D warnings
@@ -153,6 +163,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.85"
+      - uses: Swatinem/rust-cache@v2
       - run: cargo check -p rav1d-disjoint-mut
       - run: cargo check -p rav1d-disjoint-mut --no-default-features
       # Compile real const/static clients on the minimum supported compiler.
@@ -164,6 +175,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - run: cargo doc -p rav1d-disjoint-mut --features aligned,pic-buf --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
