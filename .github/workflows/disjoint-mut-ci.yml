@@ -27,7 +27,7 @@ env:
 # jobs, which wait on GitHub's scarcest pool. Only the newest
 # commit's run matters per ref, while pushes to main always run to completion.
 concurrency:
-  group: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && format('{0}-main-{1}', github.workflow, github.run_id) || format('{0}-{1}-{2}', github.workflow, github.event.pull_request.head.repo.full_name || github.repository, github.head_ref || github.ref_name) }}
+  group: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && format('{0}-main-{1}', github.workflow, github.run_id) || format('{0}-{1}', github.workflow, github.ref) }}
   cancel-in-progress: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 jobs:
@@ -142,7 +142,7 @@ jobs:
         env:
           MIRIFLAGS: ${{ matrix.model.flags }}
       - name: Run doctests under Miri
-        if: matrix.shard == 1
+        if: ${{ !cancelled() && matrix.shard == 1 }}
         run: cargo +nightly miri test -p rav1d-disjoint-mut --features aligned,pic-buf --doc
         env:
           MIRIFLAGS: ${{ matrix.model.flags }}

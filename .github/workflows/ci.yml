@@ -16,7 +16,7 @@ env:
 # jobs, which wait on GitHub's scarcest pool. Only the newest
 # commit's run matters per ref, while pushes to main always run to completion.
 concurrency:
-  group: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && format('{0}-main-{1}', github.workflow, github.run_id) || format('{0}-{1}-{2}', github.workflow, github.event.pull_request.head.repo.full_name || github.repository, github.head_ref || github.ref_name) }}
+  group: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && format('{0}-main-{1}', github.workflow, github.run_id) || format('{0}-{1}', github.workflow, github.ref) }}
   cancel-in-progress: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 jobs:
@@ -320,23 +320,32 @@ jobs:
 
       - name: Download test vectors
         if: (matrix.label == 'safe-simd' || matrix.label == 'safe-simd-arm64') && runner.os == 'Linux'
+        env:
+          CORPUS_SHA: ${{ steps.corpus-rev.outputs.sha }}
         run: |
           if [ ! -f test-vectors/dav1d-test-data/8-bit/data/meson.build ] || \
-             [ "$(git -C test-vectors/dav1d-test-data rev-parse HEAD 2>/dev/null || true)" != "${{ steps.corpus-rev.outputs.sha }}" ]; then
+             [ "$(git -C test-vectors/dav1d-test-data rev-parse HEAD 2>/dev/null || true)" != "$CORPUS_SHA" ]; then
             rm -rf test-vectors/dav1d-test-data
-          fi
-          ok=0
-          for attempt in 1 2 3; do
-            if bash scripts/download-test-vectors.sh; then ok=1; break; fi
-            echo "download-test-vectors.sh failed (attempt $attempt/3); retrying in $((attempt * 10))s" >&2
-            sleep $((attempt * 10))
-          done
-          if [ "$ok" != "1" ]; then
-            echo "download-test-vectors.sh failed after 3 attempts" >&2
-            exit 1
+            ok=0
+            for attempt in 1 2 3; do
+              if git init test-vectors/dav1d-test-data && \
+                 git -C test-vectors/dav1d-test-data remote add origin https://code.videolan.org/videolan/dav1d-test-data.git && \
+                 git -C test-vectors/dav1d-test-data fetch --depth 1 origin "$CORPUS_SHA" && \
+                 git -C test-vectors/dav1d-test-data checkout --detach FETCH_HEAD; then
+                ok=1
+                break
+              fi
+              echo "dav1d-test-data fetch failed (attempt $attempt/3); retrying in $((attempt * 10))s" >&2
+              rm -rf test-vectors/dav1d-test-data
+              sleep $((attempt * 10))
+            done
+            if [ "$ok" != "1" ]; then
+              echo "dav1d-test-data fetch failed after 3 attempts" >&2
+              exit 1
+            fi
           fi
           test -f test-vectors/dav1d-test-data/8-bit/data/meson.build
-          test "$(git -C test-vectors/dav1d-test-data rev-parse HEAD 2>/dev/null || true)" = "${{ steps.corpus-rev.outputs.sha }}"
+          test "$(git -C test-vectors/dav1d-test-data rev-parse HEAD 2>/dev/null || true)" = "$CORPUS_SHA"
 
       - name: Run MD5 decode parity tests (t=1)
         if: (matrix.label == 'safe-simd' || matrix.label == 'safe-simd-arm64') && runner.os == 'Linux'
@@ -540,24 +549,32 @@ jobs:
           path: test-vectors/dav1d-test-data
           key: dav1d-test-data-v2-${{ runner.os }}-${{ steps.corpus-rev.outputs.sha }}
       - name: Download test vectors
+        env:
+          CORPUS_SHA: ${{ steps.corpus-rev.outputs.sha }}
         run: |
           if [ ! -f test-vectors/dav1d-test-data/8-bit/data/meson.build ] || \
-             [ "$(git -C test-vectors/dav1d-test-data rev-parse HEAD 2>/dev/null || true)" != "${{ steps.corpus-rev.outputs.sha }}" ]; then
+             [ "$(git -C test-vectors/dav1d-test-data rev-parse HEAD 2>/dev/null || true)" != "$CORPUS_SHA" ]; then
             rm -rf test-vectors/dav1d-test-data
             ok=0
             for attempt in 1 2 3; do
-              if git clone --depth 1 https://code.videolan.org/videolan/dav1d-test-data.git test-vectors/dav1d-test-data; then ok=1; break; fi
-              echo "git clone failed (attempt $attempt/3); retrying in $((attempt * 10))s" >&2
+              if git init test-vectors/dav1d-test-data && \
+                 git -C test-vectors/dav1d-test-data remote add origin https://code.videolan.org/videolan/dav1d-test-data.git && \
+                 git -C test-vectors/dav1d-test-data fetch --depth 1 origin "$CORPUS_SHA" && \
+                 git -C test-vectors/dav1d-test-data checkout --detach FETCH_HEAD; then
+                ok=1
+                break
+              fi
+              echo "dav1d-test-data fetch failed (attempt $attempt/3); retrying in $((attempt * 10))s" >&2
               rm -rf test-vectors/dav1d-test-data
               sleep $((attempt * 10))
             done
             if [ "$ok" != "1" ]; then
-              echo "dav1d-test-data clone failed after 3 attempts" >&2
+              echo "dav1d-test-data fetch failed after 3 attempts" >&2
               exit 1
             fi
           fi
           test -f test-vectors/dav1d-test-data/8-bit/data/meson.build
-          test "$(git -C test-vectors/dav1d-test-data rev-parse HEAD 2>/dev/null || true)" = "${{ steps.corpus-rev.outputs.sha }}"
+          test "$(git -C test-vectors/dav1d-test-data rev-parse HEAD 2>/dev/null || true)" = "$CORPUS_SHA"
       - name: Legacy integration corpus gate (explicit selection)
         if: matrix.shard == 1
         run: just test-integration-selection test-vectors
@@ -622,24 +639,32 @@ jobs:
           path: test-vectors/dav1d-test-data
           key: dav1d-test-data-v2-${{ runner.os }}-${{ steps.corpus-rev.outputs.sha }}
       - name: Download test vectors
+        env:
+          CORPUS_SHA: ${{ steps.corpus-rev.outputs.sha }}
         run: |
           if [ ! -f test-vectors/dav1d-test-data/8-bit/data/meson.build ] || \
-             [ "$(git -C test-vectors/dav1d-test-data rev-parse HEAD 2>/dev/null || true)" != "${{ steps.corpus-rev.outputs.sha }}" ]; then
+             [ "$(git -C test-vectors/dav1d-test-data rev-parse HEAD 2>/dev/null || true)" != "$CORPUS_SHA" ]; then
             rm -rf test-vectors/dav1d-test-data
             ok=0
             for attempt in 1 2 3; do
-              if git clone --depth 1 https://code.videolan.org/videolan/dav1d-test-data.git test-vectors/dav1d-test-data; then ok=1; break; fi
-              echo "git clone failed (attempt $attempt/3); retrying in $((attempt * 10))s" >&2
+              if git init test-vectors/dav1d-test-data && \
+                 git -C test-vectors/dav1d-test-data remote add origin https://code.videolan.org/videolan/dav1d-test-data.git && \
+                 git -C test-vectors/dav1d-test-data fetch --depth 1 origin "$CORPUS_SHA" && \
+                 git -C test-vectors/dav1d-test-data checkout --detach FETCH_HEAD; then
+                ok=1
+                break
+              fi
+              echo "dav1d-test-data fetch failed (attempt $attempt/3); retrying in $((attempt * 10))s" >&2
               rm -rf test-vectors/dav1d-test-data
               sleep $((attempt * 10))
             done
             if [ "$ok" != "1" ]; then
-              echo "dav1d-test-data clone failed after 3 attempts" >&2
+              echo "dav1d-test-data fetch failed after 3 attempts" >&2
               exit 1
             fi
           fi
           test -f test-vectors/dav1d-test-data/8-bit/data/meson.build
-          test "$(git -C test-vectors/dav1d-test-data rev-parse HEAD 2>/dev/null || true)" = "${{ steps.corpus-rev.outputs.sha }}"
+          test "$(git -C test-vectors/dav1d-test-data rev-parse HEAD 2>/dev/null || true)" = "$CORPUS_SHA"
       - name: Extent budget over committed vectors + the dav1d corpus
         env:
           # Caller-side skip control, per the no-graceful-skips rule: the test
@@ -678,24 +703,32 @@ jobs:
           path: test-vectors/dav1d-test-data
           key: dav1d-test-data-v2-${{ runner.os }}-${{ steps.corpus-rev.outputs.sha }}
       - name: Download test vectors
+        env:
+          CORPUS_SHA: ${{ steps.corpus-rev.outputs.sha }}
         run: |
           if [ ! -f test-vectors/dav1d-test-data/8-bit/data/meson.build ] || \
-             [ "$(git -C test-vectors/dav1d-test-data rev-parse HEAD 2>/dev/null || true)" != "${{ steps.corpus-rev.outputs.sha }}" ]; then
+             [ "$(git -C test-vectors/dav1d-test-data rev-parse HEAD 2>/dev/null || true)" != "$CORPUS_SHA" ]; then
             rm -rf test-vectors/dav1d-test-data
             ok=0
             for attempt in 1 2 3; do
-              if git clone --depth 1 https://code.videolan.org/videolan/dav1d-test-data.git test-vectors/dav1d-test-data; then ok=1; break; fi
-              echo "git clone failed (attempt $attempt/3); retrying in $((attempt * 10))s" >&2
+              if git init test-vectors/dav1d-test-data && \
+                 git -C test-vectors/dav1d-test-data remote add origin https://code.videolan.org/videolan/dav1d-test-data.git && \
+                 git -C test-vectors/dav1d-test-data fetch --depth 1 origin "$CORPUS_SHA" && \
+                 git -C test-vectors/dav1d-test-data checkout --detach FETCH_HEAD; then
+                ok=1
+                break
+              fi
+              echo "dav1d-test-data fetch failed (attempt $attempt/3); retrying in $((attempt * 10))s" >&2
               rm -rf test-vectors/dav1d-test-data
               sleep $((attempt * 10))
             done
             if [ "$ok" != "1" ]; then
-              echo "dav1d-test-data clone failed after 3 attempts" >&2
+              echo "dav1d-test-data fetch failed after 3 attempts" >&2
               exit 1
             fi
           fi
           test -f test-vectors/dav1d-test-data/8-bit/data/meson.build
-          test "$(git -C test-vectors/dav1d-test-data rev-parse HEAD 2>/dev/null || true)" = "${{ steps.corpus-rev.outputs.sha }}"
+          test "$(git -C test-vectors/dav1d-test-data rev-parse HEAD 2>/dev/null || true)" = "$CORPUS_SHA"
       - name: Install cargo-nextest
         uses: taiki-e/install-action@nextest
       - name: Build threading tests
