@@ -6253,6 +6253,49 @@ mod pulse_init_tests {
     }
 
     #[test]
+    fn set_pulse_drops_previous_pulse_after_releasing_mutex() {
+        struct DropTouchesControl(Option<Arc<Rav1dContext>>);
+
+        impl enough::Stop for DropTouchesControl {
+            fn check(&self) -> Result<(), enough::StopReason> {
+                Ok(())
+            }
+        }
+
+        impl Drop for DropTouchesControl {
+            fn drop(&mut self) {
+                if let Some(c) = self.0.take() {
+                    // Spawns a thread that acquires `c.control` via both
+                    // `stop_token_with_gen` and `set_pulse(None)`. Deadlocks
+                    // if the outer `set_pulse` still holds `c.control` while
+                    // dropping the previous pulse.
+                    std::thread::spawn(move || {
+                        assert!(c.stop_token_with_gen().is_none());
+                        c.set_pulse(None);
+                    })
+                    .join()
+                    .expect("drop helper thread panicked");
+                }
+            }
+        }
+
+        let mut settings = Rav1dSettings::default();
+        settings.n_threads = 1;
+        let (c, handles) = rav1d_open(&settings).expect("open decoder context");
+
+        let shared = how_far::SharedPulse::new(how_far::StopOnly::new(DropTouchesControl(Some(
+            Arc::clone(&c),
+        ))));
+        c.set_pulse(Some(shared));
+        c.set_pulse(None);
+
+        rav1d_close(c);
+        for h in handles {
+            let _ = h.join();
+        }
+    }
+
+    #[test]
     fn tile_size_max_u32_returns_einval_without_overflow() {
         let mut settings = Rav1dSettings::default();
         settings.n_threads = 2;

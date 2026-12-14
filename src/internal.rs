@@ -505,18 +505,24 @@ impl Rav1dContext {
     /// queued before the reinstall can keep reporting into the same leaf while
     /// later frames extend that denominator monotonically.
     pub(crate) fn set_pulse(&self, pulse: Option<how_far::SharedPulse>) {
-        let mut control = self.control.lock();
-        let same_pulse = match (&control.token, &pulse) {
-            (Some(old), Some(new)) => core::ptr::eq(old.as_pulse(), new.as_pulse()),
-            (None, None) => true,
-            _ => false,
+        let prev = {
+            let mut control = self.control.lock();
+            let same_pulse = match (&control.token, &pulse) {
+                (Some(old), Some(new)) => core::ptr::eq(old.as_pulse(), new.as_pulse()),
+                (None, None) => true,
+                _ => false,
+            };
+            let prev = core::mem::replace(&mut control.token, pulse);
+            if !same_pulse {
+                control.pulse_gen = control.pulse_gen.wrapping_add(1);
+                control.planned_units = 0;
+                control.latched_stop = None;
+            }
+            prev
         };
-        control.token = pulse;
-        if !same_pulse {
-            control.pulse_gen = control.pulse_gen.wrapping_add(1);
-            control.planned_units = 0;
-            control.latched_stop = None;
-        }
+        // Drop the previous pulse outside `self.control` so a caller `Drop`
+        // that joins/calls back into the decoder cannot invert locks.
+        drop(prev);
     }
 
     pub(crate) fn has_report_pulse(&self) -> bool {

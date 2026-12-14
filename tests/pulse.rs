@@ -1357,159 +1357,165 @@ fn frame_threaded_stale_timed_out_rejected_then_accepted_cancelled_preserved_acr
     }
 }
 
+#[derive(Default)]
+struct PinnedState {
+    fc0_worker_tid: Option<thread::ThreadId>,
+    fc0_parked: bool,
+    fc1_parked: bool,
+    armed: bool,
+    fired: bool,
+}
+
+#[derive(Clone)]
+struct PinnedFc0OneShotTimeoutPulse {
+    inner: how_far::SharedPulse,
+    shared: Arc<(Mutex<PinnedState>, Condvar)>,
+}
+
+impl Stop for PinnedFc0OneShotTimeoutPulse {
+    fn check(&self) -> Result<(), StopReason> {
+        let tid = thread::current().id();
+        let (lock, cv) = &*self.shared;
+        let mut s = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        if s.armed && !s.fired {
+            if s.fc0_worker_tid == Some(tid) {
+                s.fired = true;
+                cv.notify_all();
+                return Err(StopReason::TimedOut);
+            }
+            while s.armed && !s.fired {
+                s = cv.wait(s).unwrap_or_else(PoisonError::into_inner);
+            }
+        }
+        Ok(())
+    }
+
+    fn may_stop(&self) -> bool {
+        true
+    }
+}
+
+impl how_far::Report for PinnedFc0OneShotTimeoutPulse {
+    fn advance(&self, units: u64) {
+        self.inner.advance(units);
+        let tid = thread::current().id();
+        let (lock, cv) = &*self.shared;
+        let mut s = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        if s.fc0_worker_tid.is_none() {
+            s.fc0_worker_tid = Some(tid);
+            s.fc0_parked = true;
+            cv.notify_all();
+        } else if Some(tid) != s.fc0_worker_tid && !s.fc1_parked {
+            s.fc1_parked = true;
+            cv.notify_all();
+        }
+        while !s.armed {
+            s = cv.wait(s).unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    fn may_report(&self) -> bool {
+        true
+    }
+}
+
+impl how_far::Pulse for PinnedFc0OneShotTimeoutPulse {
+    fn record_issue(&self, error: how_far::PlanError) {
+        self.inner.as_pulse().record_issue(error);
+    }
+
+    fn split(
+        &self,
+        execution: how_far::Execution,
+        parts: &[how_far::PhaseSpec<'_>],
+    ) -> Result<Vec<how_far::Child<'_>>, how_far::PlanError> {
+        self.inner.as_pulse().split(execution, parts)
+    }
+
+    fn start(&self) -> Result<(), how_far::PlanError> {
+        self.inner.as_pulse().start()
+    }
+
+    fn set_total(&self, total: Total) -> Result<(), how_far::PlanError> {
+        self.inner.as_pulse().set_total(total)
+    }
+
+    fn share(&self) -> Result<how_far::SharedPulse, how_far::PlanError> {
+        Ok(how_far::SharedPulse::new(self.clone()))
+    }
+}
+
+/// Submit 3 frames on a 2-slot frame-threaded decoder with `fc[0]`'s worker
+/// pinned before `pkt1` is submitted so `fc[1]` cannot steal the one-shot
+/// `TimedOut`. After `pkt2` finishes waiting on `fc[0]`, clears the pulse.
+fn retire_pinned_fc0_timeout(decoder: &mut Decoder) -> PulseTree {
+    let tree = PulseTree::new(
+        Phase::new("pinned_fc0_timeout", Total::Unknown),
+        Unstoppable,
+    );
+    let shared_state = Arc::new((Mutex::new(PinnedState::default()), Condvar::new()));
+    let pulse = PinnedFc0OneShotTimeoutPulse {
+        inner: how_far_along::Pulse::share(&tree).unwrap(),
+        shared: Arc::clone(&shared_state),
+    };
+    decoder.share_pulse(&pulse).unwrap();
+
+    let mut pkt0 = Packet::new(KODIM03.to_vec()).unwrap();
+    assert_eq!(
+        decoder.send_packet(&mut pkt0).unwrap(),
+        rav1d_safe::SendStatus::Accepted
+    );
+    {
+        let (lock, cv) = &*shared_state;
+        let mut s = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        while !s.fc0_parked {
+            s = cv.wait(s).unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    let mut pkt1 = Packet::new(KODIM03.to_vec()).unwrap();
+    assert_eq!(
+        decoder.send_packet(&mut pkt1).unwrap(),
+        rav1d_safe::SendStatus::Accepted
+    );
+    {
+        let (lock, cv) = &*shared_state;
+        let mut s = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        while !s.fc1_parked {
+            s = cv.wait(s).unwrap_or_else(PoisonError::into_inner);
+        }
+        s.armed = true;
+        cv.notify_all();
+    }
+
+    let mut pkt2 = Packet::new(KODIM03.to_vec()).unwrap();
+    assert_eq!(
+        decoder.send_packet(&mut pkt2).unwrap(),
+        rav1d_safe::SendStatus::Accepted
+    );
+    assert!(
+        shared_state
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .fired
+    );
+
+    decoder.set_pulse(None);
+    tree
+}
+
 #[test]
 fn frame_threaded_accepted_one_shot_timed_out_preserved_across_clear() {
     // Path 1: retired via `rav1d_submit_frame` (`cached_cancel_reason`), then
     // `set_pulse(None)` clears `latched_stop` before `receive()`.
-    // Pin `fc[0]`'s worker in `advance(1)` before submitting `pkt1` so `fc[1]`
-    // can never steal the one-shot `TimedOut`.
     {
-        #[derive(Default)]
-        struct PinnedState {
-            fc0_worker_tid: Option<thread::ThreadId>,
-            fc0_parked: bool,
-            fc1_parked: bool,
-            armed: bool,
-            fired: bool,
-        }
-
-        #[derive(Clone)]
-        struct PinnedFc0OneShotTimeoutPulse {
-            inner: how_far::SharedPulse,
-            shared: Arc<(Mutex<PinnedState>, Condvar)>,
-        }
-
-        impl Stop for PinnedFc0OneShotTimeoutPulse {
-            fn check(&self) -> Result<(), StopReason> {
-                let tid = thread::current().id();
-                let (lock, cv) = &*self.shared;
-                let mut s = lock.lock().unwrap_or_else(PoisonError::into_inner);
-                if s.armed && !s.fired {
-                    if s.fc0_worker_tid == Some(tid) {
-                        s.fired = true;
-                        cv.notify_all();
-                        return Err(StopReason::TimedOut);
-                    }
-                    while s.armed && !s.fired {
-                        s = cv.wait(s).unwrap_or_else(PoisonError::into_inner);
-                    }
-                }
-                Ok(())
-            }
-
-            fn may_stop(&self) -> bool {
-                true
-            }
-        }
-
-        impl how_far::Report for PinnedFc0OneShotTimeoutPulse {
-            fn advance(&self, units: u64) {
-                self.inner.advance(units);
-                let tid = thread::current().id();
-                let (lock, cv) = &*self.shared;
-                let mut s = lock.lock().unwrap_or_else(PoisonError::into_inner);
-                if s.fc0_worker_tid.is_none() {
-                    s.fc0_worker_tid = Some(tid);
-                    s.fc0_parked = true;
-                    cv.notify_all();
-                } else if Some(tid) != s.fc0_worker_tid && !s.fc1_parked {
-                    s.fc1_parked = true;
-                    cv.notify_all();
-                }
-                while !s.armed {
-                    s = cv.wait(s).unwrap_or_else(PoisonError::into_inner);
-                }
-            }
-
-            fn may_report(&self) -> bool {
-                true
-            }
-        }
-
-        impl how_far::Pulse for PinnedFc0OneShotTimeoutPulse {
-            fn record_issue(&self, error: how_far::PlanError) {
-                self.inner.as_pulse().record_issue(error);
-            }
-
-            fn split(
-                &self,
-                execution: how_far::Execution,
-                parts: &[how_far::PhaseSpec<'_>],
-            ) -> Result<Vec<how_far::Child<'_>>, how_far::PlanError> {
-                self.inner.as_pulse().split(execution, parts)
-            }
-
-            fn start(&self) -> Result<(), how_far::PlanError> {
-                self.inner.as_pulse().start()
-            }
-
-            fn set_total(&self, total: Total) -> Result<(), how_far::PlanError> {
-                self.inner.as_pulse().set_total(total)
-            }
-
-            fn share(&self) -> Result<how_far::SharedPulse, how_far::PlanError> {
-                Ok(how_far::SharedPulse::new(self.clone()))
-            }
-        }
-
-        let tree = PulseTree::new(
-            Phase::new("pinned_fc0_timeout", Total::Unknown),
-            Unstoppable,
-        );
-        let shared_state = Arc::new((Mutex::new(PinnedState::default()), Condvar::new()));
-        let pulse = PinnedFc0OneShotTimeoutPulse {
-            inner: how_far_along::Pulse::share(&tree).unwrap(),
-            shared: Arc::clone(&shared_state),
-        };
-
         let mut settings = Settings::default();
         settings.threads = 2;
         settings.max_frame_delay = 2;
         let mut decoder = Decoder::with_settings(settings).unwrap();
-        decoder.share_pulse(&pulse).unwrap();
+        let tree = retire_pinned_fc0_timeout(&mut decoder);
 
-        let mut pkt0 = Packet::new(KODIM03.to_vec()).unwrap();
-        assert_eq!(
-            decoder.send_packet(&mut pkt0).unwrap(),
-            rav1d_safe::SendStatus::Accepted
-        );
-        {
-            let (lock, cv) = &*shared_state;
-            let mut s = lock.lock().unwrap_or_else(PoisonError::into_inner);
-            while !s.fc0_parked {
-                s = cv.wait(s).unwrap_or_else(PoisonError::into_inner);
-            }
-        }
-
-        let mut pkt1 = Packet::new(KODIM03.to_vec()).unwrap();
-        assert_eq!(
-            decoder.send_packet(&mut pkt1).unwrap(),
-            rav1d_safe::SendStatus::Accepted
-        );
-        {
-            let (lock, cv) = &*shared_state;
-            let mut s = lock.lock().unwrap_or_else(PoisonError::into_inner);
-            while !s.fc1_parked {
-                s = cv.wait(s).unwrap_or_else(PoisonError::into_inner);
-            }
-            s.armed = true;
-            cv.notify_all();
-        }
-
-        let mut pkt2 = Packet::new(KODIM03.to_vec()).unwrap();
-        assert_eq!(
-            decoder.send_packet(&mut pkt2).unwrap(),
-            rav1d_safe::SendStatus::Accepted
-        );
-        assert!(
-            shared_state
-                .0
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .fired
-        );
-
-        decoder.set_pulse(None);
         decoder.end_input();
         match decoder.receive() {
             Err(e) => assert_eq!(*e.error(), Error::Cancelled(StopReason::TimedOut)),
@@ -1593,8 +1599,10 @@ fn malformed_packet_returns_invalid_data_even_when_token_fires_or_prior_frame_ti
         }
     }
 
-    // 2. Frame-threaded: prior queued frame timed out and token still fires, yet
-    // malformed `send_packet` must report InvalidData rather than Cancelled.
+    // 2a. Frame-threaded with one-shot TimedOut retained in `latched_stop` (no
+    // pulse replacement): after `receive()` drains the cancelled `fc[0]`,
+    // `latched_stop` remains `Some(TimedOut)` and `send_packet` with corrupt
+    // OBUs must still return `InvalidData`.
     {
         let one_shot = Arc::new(OneShotReasonWorkerStop::new(1, StopReason::TimedOut));
         let mut settings = Settings::default();
@@ -1608,14 +1616,64 @@ fn malformed_packet_returns_invalid_data_even_when_token_fires_or_prior_frame_ti
             decoder.send_packet(&mut pkt0).unwrap(),
             rav1d_safe::SendStatus::Accepted
         );
-        // Wait for worker to fire TimedOut on fc[0].
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !one_shot.fired.load(Ordering::Acquire) {
-            assert!(Instant::now() < deadline, "worker did not fire in time");
-            thread::yield_now();
+        let mut pkt1 = Packet::new(KODIM03.to_vec()).unwrap();
+        assert_eq!(
+            decoder.send_packet(&mut pkt1).unwrap(),
+            rav1d_safe::SendStatus::Accepted
+        );
+        let mut pkt2 = Packet::new(KODIM03.to_vec()).unwrap();
+        assert_eq!(
+            decoder.send_packet(&mut pkt2).unwrap(),
+            rav1d_safe::SendStatus::Accepted
+        );
+        assert!(one_shot.fired.load(Ordering::Acquire));
+
+        match decoder.receive() {
+            Err(e) => assert_eq!(*e.error(), Error::Cancelled(StopReason::TimedOut)),
+            Ok(_) => panic!("expected Cancelled(TimedOut) from prior frame"),
         }
-        // Install an always-firing token and submit malformed OBU without reset().
-        decoder.set_stop(Some(Arc::new(AlwaysTimeoutStop)));
+
+        // No set_stop / set_pulse / reset before submitting malformed OBU.
+        let mut corrupt = Packet::new(vec![0xff; 64]).unwrap();
+        match decoder.send_packet(&mut corrupt) {
+            Err(e) => assert_eq!(*e.error(), Error::InvalidData),
+            Ok(_) => panic!("malformed packet must return InvalidData"),
+        }
+    }
+
+    // 2b. Frame-threaded with an always-firing sticky TimedOut token kept
+    // installed (no pulse replacement): malformed `send_packet` still reports
+    // `InvalidData` rather than `Cancelled`.
+    {
+        let sticky = Arc::new(ReasonAtPoll::new(1, StopReason::TimedOut));
+        let mut settings = Settings::default();
+        settings.threads = 2;
+        settings.max_frame_delay = 2;
+        let mut decoder = Decoder::with_settings(settings).unwrap();
+        decoder.set_stop(Some(sticky.clone()));
+
+        let mut pkt0 = Packet::new(KODIM03.to_vec()).unwrap();
+        assert_eq!(
+            decoder.send_packet(&mut pkt0).unwrap(),
+            rav1d_safe::SendStatus::Accepted
+        );
+        let mut pkt1 = Packet::new(KODIM03.to_vec()).unwrap();
+        assert_eq!(
+            decoder.send_packet(&mut pkt1).unwrap(),
+            rav1d_safe::SendStatus::Accepted
+        );
+        let mut pkt2 = Packet::new(KODIM03.to_vec()).unwrap();
+        assert_eq!(
+            decoder.send_packet(&mut pkt2).unwrap(),
+            rav1d_safe::SendStatus::Accepted
+        );
+        assert!(sticky.fired.load(Ordering::Acquire));
+
+        match decoder.receive() {
+            Err(e) => assert_eq!(*e.error(), Error::Cancelled(StopReason::TimedOut)),
+            Ok(_) => panic!("expected Cancelled(TimedOut) from prior frame"),
+        }
+
         let mut corrupt = Packet::new(vec![0xff; 64]).unwrap();
         match decoder.send_packet(&mut corrupt) {
             Err(e) => assert_eq!(*e.error(), Error::InvalidData),
@@ -1648,29 +1706,12 @@ fn cancel_reason_surfaces_on_flush_and_clears_on_reset_ok_and_invalid_data() {
 
     // 2. Non-cancel `InvalidData` error after `receive()` cancellation without `reset()` does not leak cancel reason.
     decoder.reset();
-    let one_shot = Arc::new(OneShotReasonWorkerStop::new(1, StopReason::TimedOut));
-    decoder.set_stop(Some(one_shot));
-    let mut pkt0 = Packet::new(KODIM03.to_vec()).unwrap();
-    assert_eq!(
-        decoder.send_packet(&mut pkt0).unwrap(),
-        rav1d_safe::SendStatus::Accepted
-    );
-    let mut pkt1 = Packet::new(KODIM03.to_vec()).unwrap();
-    assert_eq!(
-        decoder.send_packet(&mut pkt1).unwrap(),
-        rav1d_safe::SendStatus::Accepted
-    );
-    let mut pkt2 = Packet::new(KODIM03.to_vec()).unwrap();
-    assert_eq!(
-        decoder.send_packet(&mut pkt2).unwrap(),
-        rav1d_safe::SendStatus::Accepted
-    );
+    let tree = retire_pinned_fc0_timeout(&mut decoder);
     match decoder.receive() {
         Err(e) => assert_eq!(*e.error(), Error::Cancelled(StopReason::TimedOut)),
         Ok(_) => panic!("expected Cancelled(TimedOut) on receive()"),
     }
 
-    decoder.set_pulse(None);
     let mut corrupt = Packet::new(vec![0xff; 64]).unwrap();
     match decoder.send_packet(&mut corrupt) {
         Err(e) => assert_eq!(*e.error(), Error::InvalidData),
@@ -1693,4 +1734,6 @@ fn cancel_reason_surfaces_on_flush_and_clears_on_reset_ok_and_invalid_data() {
     single.reset();
     let frames = decode_frames(&mut single, KODIM03).expect("clean decode after reset()");
     assert_eq!(frames.len(), 1);
+    drop(decoder);
+    tree.finish(Outcome::Cancelled).unwrap();
 }
