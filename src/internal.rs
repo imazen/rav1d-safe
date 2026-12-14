@@ -424,6 +424,8 @@ pub struct Rav1dState {
     pub(crate) event_flags: Rav1dEventFlags,
     pub(crate) cached_error_props: Rav1dDataProps,
     pub(crate) cached_error: Option<Rav1dError>,
+    pub(crate) cached_cancel_reason: Option<enough::StopReason>,
+    pub(crate) last_cancel_reason: Option<enough::StopReason>,
 }
 
 #[derive(Default)]
@@ -544,6 +546,12 @@ impl Rav1dContext {
         let mut control = self.control.lock();
         control.pulse_gen = control.pulse_gen.wrapping_add(1);
         control.latched_stop = None;
+    }
+
+    pub(crate) fn take_state_cancel_reason(&self) -> Option<enough::StopReason> {
+        self.state
+            .try_lock()
+            .and_then(|mut s| s.last_cancel_reason.take())
     }
 
     /// Clone out the current cancellation token alongside its generation, if any.

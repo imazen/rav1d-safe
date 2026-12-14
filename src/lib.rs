@@ -23,6 +23,7 @@ use crate::src::cpu::rav1d_init_cpu;
 use crate::src::cpu::rav1d_num_logical_processors;
 use crate::src::decode::rav1d_decode_frame_exit;
 use crate::src::error::Rav1dError::EAGAIN;
+use crate::src::error::Rav1dError::ECANCELED;
 use crate::src::error::Rav1dError::EGeneric;
 use crate::src::error::Rav1dError::EINVAL;
 use crate::src::error::Rav1dResult;
@@ -414,9 +415,15 @@ fn drain_picture(c: &Rav1dContext, state: &mut Rav1dState, out: &mut Rav1dPictur
         }
         state.frame_thread.next = (state.frame_thread.next + 1) % c.fc.len() as u32;
         drop(task_thread_lock);
+        let cancel_reason = mem::take(&mut *fc.task_thread.cancel_reason.lock());
         mem::take(&mut *fc.task_thread.retval.try_lock().unwrap())
             .err_or(())
-            .inspect_err(|_| {
+            .inspect_err(|&err| {
+                state.last_cancel_reason = if err == ECANCELED {
+                    cancel_reason
+                } else {
+                    None
+                };
                 state.cached_error_props = out_delayed.p.m.clone();
                 let _ = mem::take(out_delayed);
             })?;
@@ -472,6 +479,7 @@ fn gen_picture(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResult {
 
 pub(crate) fn rav1d_send_data(c: &Rav1dContext, in_0: &mut Rav1dData) -> Rav1dResult {
     let state = &mut *c.state.try_lock().unwrap();
+    state.last_cancel_reason = None;
     if let Some(data) = &in_0.data {
         let sz = data.len();
         validate_input!((sz > 0 && sz <= usize::MAX / 2, EINVAL))?;
@@ -490,9 +498,18 @@ pub(crate) fn rav1d_send_data(c: &Rav1dContext, in_0: &mut Rav1dData) -> Rav1dRe
 
 pub(crate) fn rav1d_get_picture(c: &Rav1dContext, out: &mut Rav1dPicture) -> Rav1dResult {
     let state = &mut *c.state.try_lock().unwrap();
+    state.last_cancel_reason = None;
     let drain = mem::replace(&mut state.drain, true);
     gen_picture(c, state)?;
-    mem::take(&mut state.cached_error).err_or(())?;
+    let cached_cancel = mem::take(&mut state.cached_cancel_reason);
+    if let Some(err) = mem::take(&mut state.cached_error) {
+        state.last_cancel_reason = if err == ECANCELED {
+            cached_cancel
+        } else {
+            None
+        };
+        return Err(err);
+    }
     if output_picture_ready(c, state, c.fc.len() == 1) {
         return output_image(c, state, out);
     }
@@ -554,6 +571,7 @@ pub(crate) fn rav1d_flush(c: &Rav1dContext) {
     state.event_flags = old_state.event_flags;
 
     if c.fc.len() == 1 && c.tc.len() == 1 {
+        *c.fc[0].task_thread.cancel_reason.lock() = None;
         c.clear_latched_stop();
         return;
     }
@@ -585,6 +603,9 @@ pub(crate) fn rav1d_flush(c: &Rav1dContext) {
             }
         }
         state.frame_thread.next = 0;
+    }
+    for fc in c.fc.iter() {
+        *fc.task_thread.cancel_reason.lock() = None;
     }
     // Clear after workers have parked under `c.flush = true` so an in-flight
     // one-shot check cannot re-latch cancellation while reset is tearing down.

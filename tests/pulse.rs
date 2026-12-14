@@ -1175,3 +1175,307 @@ fn set_total_panic_does_not_inflate_planned_units_on_retry() {
         tree.finish(Outcome::Succeeded).unwrap();
     }
 }
+
+struct ReasonAtPoll {
+    fire_at: u64,
+    reason: StopReason,
+    polls: AtomicU64,
+    fired: AtomicBool,
+}
+
+impl ReasonAtPoll {
+    fn new(fire_at: u64, reason: StopReason) -> Self {
+        Self {
+            fire_at,
+            reason,
+            polls: AtomicU64::new(0),
+            fired: AtomicBool::new(false),
+        }
+    }
+}
+
+impl Stop for ReasonAtPoll {
+    fn check(&self) -> Result<(), StopReason> {
+        if self.fired.load(Ordering::Acquire) {
+            return Err(self.reason);
+        }
+        let poll = self.polls.fetch_add(1, Ordering::AcqRel) + 1;
+        if poll >= self.fire_at {
+            self.fired.store(true, Ordering::Release);
+            return Err(self.reason);
+        }
+        Ok(())
+    }
+}
+
+struct OneShotReasonWorkerStop {
+    creator: thread::ThreadId,
+    fire_at: u64,
+    reason: StopReason,
+    polls: AtomicU64,
+    fired: AtomicBool,
+}
+
+impl OneShotReasonWorkerStop {
+    fn new(fire_at: u64, reason: StopReason) -> Self {
+        Self {
+            creator: thread::current().id(),
+            fire_at,
+            reason,
+            polls: AtomicU64::new(0),
+            fired: AtomicBool::new(false),
+        }
+    }
+}
+
+impl Stop for OneShotReasonWorkerStop {
+    fn check(&self) -> Result<(), StopReason> {
+        if thread::current().id() == self.creator {
+            return Ok(());
+        }
+        let poll = self.polls.fetch_add(1, Ordering::AcqRel) + 1;
+        if poll >= self.fire_at && !self.fired.swap(true, Ordering::AcqRel) {
+            return Err(self.reason);
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn last_cancel_reason_reports_timed_out_vs_cancelled_single_threaded() {
+    let mut decoder = Decoder::new().unwrap();
+    assert_eq!(decoder.last_cancel_reason(), None);
+
+    decoder.set_stop(Some(Arc::new(ReasonAtPoll::new(1, StopReason::TimedOut))));
+    match decoder.decode(KODIM03) {
+        Err(e) => assert_eq!(*e.error(), Error::Cancelled),
+        Ok(_) => panic!("TimedOut stop must cancel single-threaded decode"),
+    }
+    assert_eq!(decoder.last_cancel_reason(), Some(StopReason::TimedOut));
+
+    decoder.reset();
+    assert_eq!(decoder.last_cancel_reason(), None);
+
+    decoder.set_stop(Some(Arc::new(ReasonAtPoll::new(1, StopReason::Cancelled))));
+    match decoder.decode(KODIM03) {
+        Err(e) => assert_eq!(*e.error(), Error::Cancelled),
+        Ok(_) => panic!("Cancelled stop must cancel single-threaded decode"),
+    }
+    assert_eq!(decoder.last_cancel_reason(), Some(StopReason::Cancelled));
+}
+
+#[test]
+fn frame_threaded_stale_timed_out_rejected_then_accepted_cancelled_preserved_across_clear() {
+    struct BarrierReasonStop {
+        state: Mutex<(bool, bool)>,
+        cv: Condvar,
+        reason: StopReason,
+    }
+
+    impl BarrierReasonStop {
+        fn new(reason: StopReason) -> Self {
+            Self {
+                state: Mutex::new((false, false)),
+                cv: Condvar::new(),
+                reason,
+            }
+        }
+
+        fn wait_until_entered(&self) {
+            let mut g = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            while !g.0 {
+                g = self.cv.wait(g).unwrap_or_else(PoisonError::into_inner);
+            }
+        }
+
+        fn release(&self) {
+            let mut g = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            g.1 = true;
+            self.cv.notify_all();
+        }
+    }
+
+    impl Stop for BarrierReasonStop {
+        fn check(&self) -> Result<(), StopReason> {
+            let mut g = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            g.0 = true;
+            self.cv.notify_all();
+            while !g.1 {
+                g = self.cv.wait(g).unwrap_or_else(PoisonError::into_inner);
+            }
+            Err(self.reason)
+        }
+    }
+
+    let stale_stop = Arc::new(BarrierReasonStop::new(StopReason::TimedOut));
+    let mut settings = Settings::default();
+    settings.threads = 2;
+    settings.max_frame_delay = 2;
+    let mut decoder = Decoder::with_settings(settings).unwrap();
+    decoder.set_stop(Some(Arc::clone(&stale_stop) as Arc<dyn Stop>));
+
+    let mut pkt0 = Packet::new(KODIM03.to_vec()).unwrap();
+    assert_eq!(
+        decoder.send_packet(&mut pkt0).unwrap(),
+        rav1d_safe::SendStatus::Accepted
+    );
+
+    // Wait until a worker has captured gen0 and entered `check()`.
+    stale_stop.wait_until_entered();
+
+    // Rotate to gen1 with a Cancelled stop before releasing stale gen0.
+    let cancel_stop = Arc::new(ReasonAtPoll::new(1, StopReason::Cancelled));
+    decoder.set_stop(Some(cancel_stop.clone()));
+    stale_stop.release();
+
+    // Submit two more frames so `send_packet(&mut pkt2)` waits on `fc[0]` to finish
+    // and retire its accepted gen1 cancellation before we clear the pulse.
+    let mut pkt1 = Packet::new(KODIM03.to_vec()).unwrap();
+    assert_eq!(
+        decoder.send_packet(&mut pkt1).unwrap(),
+        rav1d_safe::SendStatus::Accepted
+    );
+    let mut pkt2 = Packet::new(KODIM03.to_vec()).unwrap();
+    assert_eq!(
+        decoder.send_packet(&mut pkt2).unwrap(),
+        rav1d_safe::SendStatus::Accepted
+    );
+    assert!(cancel_stop.fired.load(Ordering::Acquire));
+
+    decoder.set_pulse(None);
+    decoder.end_input();
+    match decoder.receive() {
+        Err(e) => assert_eq!(*e.error(), Error::Cancelled),
+        Ok(_) => panic!("accepted gen1 cancellation must surface on receive()"),
+    }
+    assert_eq!(decoder.last_cancel_reason(), Some(StopReason::Cancelled));
+}
+
+#[test]
+fn frame_threaded_accepted_one_shot_timed_out_preserved_across_clear() {
+    // Path 1: retired via `rav1d_submit_frame` (`cached_cancel_reason`), then
+    // `set_pulse(None)` clears `latched_stop` before `receive()`.
+    {
+        let one_shot = Arc::new(OneShotReasonWorkerStop::new(1, StopReason::TimedOut));
+        let mut settings = Settings::default();
+        settings.threads = 2;
+        settings.max_frame_delay = 2;
+        let mut decoder = Decoder::with_settings(settings).unwrap();
+        decoder.set_stop(Some(one_shot.clone()));
+
+        let mut pkt0 = Packet::new(KODIM03.to_vec()).unwrap();
+        assert_eq!(
+            decoder.send_packet(&mut pkt0).unwrap(),
+            rav1d_safe::SendStatus::Accepted
+        );
+        let mut pkt1 = Packet::new(KODIM03.to_vec()).unwrap();
+        assert_eq!(
+            decoder.send_packet(&mut pkt1).unwrap(),
+            rav1d_safe::SendStatus::Accepted
+        );
+        let mut pkt2 = Packet::new(KODIM03.to_vec()).unwrap();
+        assert_eq!(
+            decoder.send_packet(&mut pkt2).unwrap(),
+            rav1d_safe::SendStatus::Accepted
+        );
+        assert!(one_shot.fired.load(Ordering::Acquire));
+
+        decoder.set_pulse(None);
+        decoder.end_input();
+        match decoder.receive() {
+            Err(e) => assert_eq!(*e.error(), Error::Cancelled),
+            Ok(_) => panic!("accepted one-shot TimedOut must surface on receive()"),
+        }
+        assert_eq!(decoder.last_cancel_reason(), Some(StopReason::TimedOut));
+    }
+
+    // Path 2: drained directly by `drain_picture` on `receive()`.
+    {
+        let one_shot = Arc::new(OneShotReasonWorkerStop::new(1, StopReason::TimedOut));
+        let mut settings = Settings::default();
+        settings.threads = 2;
+        settings.max_frame_delay = 2;
+        let mut decoder = Decoder::with_settings(settings).unwrap();
+        decoder.set_stop(Some(one_shot.clone()));
+
+        let mut pkt0 = Packet::new(KODIM03.to_vec()).unwrap();
+        assert_eq!(
+            decoder.send_packet(&mut pkt0).unwrap(),
+            rav1d_safe::SendStatus::Accepted
+        );
+        decoder.end_input();
+        match decoder.receive() {
+            Err(e) => assert_eq!(*e.error(), Error::Cancelled),
+            Ok(_) => panic!("accepted one-shot TimedOut must surface during drain_picture"),
+        }
+        assert!(one_shot.fired.load(Ordering::Acquire));
+        assert_eq!(decoder.last_cancel_reason(), Some(StopReason::TimedOut));
+    }
+}
+
+#[test]
+fn last_cancel_reason_preserved_on_flush_error_and_cleared_on_reset_ok_and_invalid_data() {
+    // 1. `flush()` preserves `last_cancel_reason()` on cancel error, and `reset()` clears it.
+    let mut settings = Settings::default();
+    settings.threads = 2;
+    settings.max_frame_delay = 2;
+    let mut decoder = Decoder::with_settings(settings).unwrap();
+    decoder.set_stop(Some(Arc::new(ReasonAtPoll::new(1, StopReason::TimedOut))));
+    assert!(decoder.decode(KODIM03).unwrap().is_none());
+    match decoder.flush() {
+        Err(e) => assert_eq!(*e.error(), Error::Cancelled),
+        Ok(_) => panic!("flush() must propagate Cancelled"),
+    }
+    assert_eq!(decoder.last_cancel_reason(), Some(StopReason::TimedOut));
+
+    decoder.reset();
+    assert_eq!(decoder.last_cancel_reason(), None);
+
+    // 2. Non-cancel `InvalidData` error clears `last_cancel_reason()` via `classify_decode_error`.
+    let one_shot = Arc::new(OneShotReasonWorkerStop::new(1, StopReason::TimedOut));
+    decoder.set_stop(Some(one_shot));
+    let mut pkt0 = Packet::new(KODIM03.to_vec()).unwrap();
+    assert_eq!(
+        decoder.send_packet(&mut pkt0).unwrap(),
+        rav1d_safe::SendStatus::Accepted
+    );
+    let mut pkt1 = Packet::new(KODIM03.to_vec()).unwrap();
+    assert_eq!(
+        decoder.send_packet(&mut pkt1).unwrap(),
+        rav1d_safe::SendStatus::Accepted
+    );
+    let mut pkt2 = Packet::new(KODIM03.to_vec()).unwrap();
+    assert_eq!(
+        decoder.send_packet(&mut pkt2).unwrap(),
+        rav1d_safe::SendStatus::Accepted
+    );
+    match decoder.receive() {
+        Err(e) => assert_eq!(*e.error(), Error::Cancelled),
+        Ok(_) => panic!("expected Cancelled on receive()"),
+    }
+    assert_eq!(decoder.last_cancel_reason(), Some(StopReason::TimedOut));
+
+    decoder.set_pulse(None);
+    let mut corrupt = Packet::new(vec![0xff; 64]).unwrap();
+    match decoder.send_packet(&mut corrupt) {
+        Err(e) => assert_eq!(*e.error(), Error::InvalidData),
+        Ok(_) => panic!("corrupt OBU must return InvalidData"),
+    }
+    assert_eq!(decoder.last_cancel_reason(), None);
+
+    // 3. `Ok(...)` call clears `last_cancel_reason()`.
+    decoder.reset();
+    let mut single = Decoder::new().unwrap();
+    single.set_stop(Some(Arc::new(ReasonAtPoll::new(1, StopReason::TimedOut))));
+    match single.decode(KODIM03) {
+        Err(e) => assert_eq!(*e.error(), Error::Cancelled),
+        Ok(_) => panic!("expected Cancelled"),
+    }
+    assert_eq!(single.last_cancel_reason(), Some(StopReason::TimedOut));
+    match single.receive() {
+        Ok(ReceiveStatus::NeedInput) => {}
+        Ok(_) => panic!("expected NeedInput"),
+        Err(e) => panic!("unexpected error on receive(): {e:?}"),
+    }
+    assert_eq!(single.last_cancel_reason(), None);
+}

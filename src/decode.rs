@@ -5285,8 +5285,14 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
             }
         }
         let error = &mut *fc.task_thread.retval.try_lock().unwrap();
+        let cancel_reason = mem::take(&mut *fc.task_thread.cancel_reason.lock());
         if error.is_some() {
             state.cached_error = mem::take(&mut *error);
+            state.cached_cancel_reason = if state.cached_error == Some(ECANCELED) {
+                cancel_reason
+            } else {
+                None
+            };
             state.cached_error_props = out_delayed.p.m.clone();
             let _ = mem::take(out_delayed);
         } else if out_delayed.p.data.is_some() {
@@ -5752,8 +5758,14 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
 
     if c.fc.len() == 1 {
         let res = rav1d_decode_frame(c, &fc);
+        let cancel_reason = mem::take(&mut *fc.task_thread.cancel_reason.lock());
         if res.is_ok() {
             cleanup.armed = false;
+            cleanup.state.last_cancel_reason = None;
+        } else if res == Err(ECANCELED) {
+            cleanup.state.last_cancel_reason = cancel_reason.or_else(|| c.latched_stop());
+        } else {
+            cleanup.state.last_cancel_reason = None;
         }
         return res;
     } else if c.has_report_pulse() {

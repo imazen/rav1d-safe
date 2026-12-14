@@ -56,6 +56,7 @@ use crate::include::dav1d::headers::Rav1dWarpedMotionType;
 use crate::src::c_arc::CArc;
 use crate::src::decode::rav1d_submit_frame;
 use crate::src::env::get_poc_diff;
+use crate::src::error::Rav1dError::ECANCELED;
 use crate::src::error::Rav1dError::EGeneric;
 use crate::src::error::Rav1dError::EINVAL;
 #[cfg(feature = "c-ffi")]
@@ -2594,8 +2595,14 @@ fn parse_obus(
                     }
                 }
                 let error = &mut *fc.task_thread.retval.try_lock().unwrap();
+                let cancel_reason = mem::take(&mut *fc.task_thread.cancel_reason.lock());
                 if error.is_some() {
                     state.cached_error = mem::take(error);
+                    state.cached_cancel_reason = if state.cached_error == Some(ECANCELED) {
+                        cancel_reason
+                    } else {
+                        None
+                    };
                     state.cached_error_props = out_delayed.p.m.clone();
                     let _ = mem::take(out_delayed);
                 } else if out_delayed.p.data.is_some() {

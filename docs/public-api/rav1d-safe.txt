@@ -6,7 +6,7 @@
 # impls omitted; re-export duplicates annotated `[also: path]`.
 # DO NOT EDIT BY HAND — commit regenerated changes with the code.
 #
-# files: rav1d-safe.txt 236 lines (supported surface) | rav1d-safe.features.txt 0 added (features: asm,asm_arm64_dotprod,asm_arm64_i8mm,asm_arm64_sve2,bitdepth_16,bitdepth_8,c-ffi,dav1d-compat,libc,partial_asm,untracked) | rav1d-safe.internal.txt 179 lines (224 hidden + 0 excluded-feature)
+# files: rav1d-safe.txt 237 lines (supported surface) | rav1d-safe.features.txt 0 added (features: asm,asm_arm64_dotprod,asm_arm64_i8mm,asm_arm64_sve2,bitdepth_16,bitdepth_8,c-ffi,dav1d-compat,libc,partial_asm,untracked) | rav1d-safe.internal.txt 179 lines (224 hidden + 0 excluded-feature)
 
 ## summary
 #
@@ -14,7 +14,7 @@
 #   pub types (struct/enum/trait/alias)        26
 #   pub consts/statics                          9
 #   free functions                              1
-#   inherent methods                           61
+#   inherent methods                           62
 #   struct fields                              28
 #   enum variants                              80
 #   re-exports                                  3
@@ -23,9 +23,9 @@
 #   auto-trait exceptions                       8
 #
 # per-module pub lines:
-#   (root)                          209
+#   (root)                          210
 
-## items (209 lines)
+## items (210 lines)
 
 pub mod rav1d_safe
 pub use PlanError
@@ -139,6 +139,7 @@ pub fn Decoder::decode(&mut self, &[u8]) -> Result<core::option::Option<Frame>>
 pub fn Decoder::end_input(&mut self)
 pub fn Decoder::flush(&mut self) -> Result<alloc::vec::Vec<Frame>>
 pub fn Decoder::get_frame(&mut self) -> Result<core::option::Option<Frame>>
+pub fn Decoder::last_cancel_reason(&self) -> core::option::Option<enough::reason::StopReason>
 pub fn Decoder::new() -> Result<Self>
 pub fn Decoder::receive(&mut self) -> Result<ReceiveStatus>
 pub fn Decoder::reset(&mut self)
