@@ -6,6 +6,11 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-14
+
+### Fixed
+- Document `Settings::max_picture_bytes` in `README.md` alongside `frame_size_limit`, and correct the 32-bit `frame_size_limit = 0` description to reflect that `0` is clamped to `8192 * 8192` pixels on `< 64`-bit targets (`src/lib.rs`).
+
 ## [0.8.0] - 2026-12-14
 
 ### Breaking changes
