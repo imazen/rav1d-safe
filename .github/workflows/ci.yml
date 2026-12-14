@@ -313,7 +313,7 @@ jobs:
 
       - name: Cache test vectors
         if: (matrix.label == 'safe-simd' || matrix.label == 'safe-simd-arm64') && runner.os == 'Linux'
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: test-vectors/dav1d-test-data
           key: dav1d-test-data-v2-${{ runner.os }}-${{ steps.corpus-rev.outputs.sha }}
@@ -544,7 +544,7 @@ jobs:
           test -n "$sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Cache test vectors
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: test-vectors/dav1d-test-data
           key: dav1d-test-data-v2-${{ runner.os }}-${{ steps.corpus-rev.outputs.sha }}
@@ -634,7 +634,7 @@ jobs:
           test -n "$sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Cache test vectors
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: test-vectors/dav1d-test-data
           key: dav1d-test-data-v2-${{ runner.os }}-${{ steps.corpus-rev.outputs.sha }}
@@ -698,7 +698,7 @@ jobs:
           test -n "$sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Cache test vectors
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: test-vectors/dav1d-test-data
           key: dav1d-test-data-v2-${{ runner.os }}-${{ steps.corpus-rev.outputs.sha }}
