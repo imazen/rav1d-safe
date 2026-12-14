@@ -30,6 +30,13 @@ fail-fast = false
 retries = 0
 slow-timeout = { period = "300s", terminate-after = 10 }
 
+[profile.miri]
+# Miri runs `concurrent_disjoint_is_never_refused` (~50-60 min under Tree Borrows)
+# without weakening the test; give it a 120-min ceiling while keeping native `ci` at 50 min.
+fail-fast = false
+retries = 0
+slow-timeout = { period = "300s", terminate-after = 24 }
+
 # Heavy multi-threaded decode tests spin up their own worker pools; running
 # several at once across separate processes oversubscribes small CI runners.
 # Serialize just those via a test group instead of serializing the whole run —
