@@ -27,8 +27,8 @@ env:
 # jobs, which wait on GitHub's scarcest pool. Only the newest
 # commit's run matters per ref, while pushes to main always run to completion.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && format('{0}-main-{1}', github.workflow, github.run_id) || format('{0}-{1}-{2}', github.workflow, github.event.pull_request.head.repo.full_name || github.repository, github.head_ref || github.ref_name) }}
+  cancel-in-progress: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 jobs:
   protocol:
@@ -139,6 +139,11 @@ jobs:
       # health. With nextest + `--no-fail-fast`, every test runs in its own
       # process and reports across the 4 hash-partitioned shards.
       - run: cargo +nightly miri nextest run --profile ci --no-fail-fast -p rav1d-disjoint-mut --features aligned,pic-buf --partition hash:${{ matrix.shard }}/4
+        env:
+          MIRIFLAGS: ${{ matrix.model.flags }}
+      - name: Run doctests under Miri
+        if: matrix.shard == 1
+        run: cargo +nightly miri test -p rav1d-disjoint-mut --features aligned,pic-buf --doc
         env:
           MIRIFLAGS: ${{ matrix.model.flags }}
 
