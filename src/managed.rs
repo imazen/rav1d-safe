@@ -220,10 +220,14 @@ pub struct Settings {
     /// Apply film grain synthesis during decoding
     pub apply_grain: bool,
 
-    /// Maximum frame size in total pixels, i.e. width * height (0 = unlimited)
+    /// Maximum frame size in total pixels, i.e. `width * height` (`0` = unlimited on 64-bit hosts).
     ///
-    /// Default: 120,000,000 (120 MP — admits 108 MP phone photos). Set to 0 to disable the limit.
-    /// Frames exceeding this limit are rejected during OBU parsing with `Err(InvalidData)`.
+    /// Default: `120_000_000` (120 MP — admits 108 MP phone photos). Set to `0` to
+    /// disable the limit on 64-bit targets. On `< 64`-bit targets, any value
+    /// above `8192 * 8192` — including `0` — is clamped to `8192 * 8192`
+    /// (`67_108_864` pixels) to prevent allocation-size overflow.
+    /// Frames exceeding this limit are rejected during OBU parsing with
+    /// [`Error::Other`] (carrying the internal `ERANGE` range error).
     pub frame_size_limit: u32,
 
     /// Limit the sum of requested native picture-plane allocation bytes.

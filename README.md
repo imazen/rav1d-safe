@@ -29,7 +29,7 @@ container handling and color conversion. See the
 Add to your `Cargo.toml`:
 ```toml
 [dependencies]
-rav1d-safe = "0.8.0"
+rav1d-safe = "0.8.1"
 ```
 
 Decode an AV1 bitstream:
@@ -165,31 +165,38 @@ settings.threads = 4;
 settings.max_frame_delay = 1;
 let decoder = Decoder::with_settings(settings)?;
 
-// Constrained decoding — limit frame size and CPU features
+// Constrained decoding — limit frame size, picture memory, and CPU features
 let mut settings = Settings::default();
 settings.frame_size_limit = 3840 * 2160; // total pixels, not bytes
+settings.max_picture_bytes = Some(128 * 1024 * 1024); // optional native picture-plane cap
 settings.cpu_level = CpuLevel::Native;
 let decoder = Decoder::with_settings(settings)?;
 ```
 
-#### `frame_size_limit` — the pre-decode DoS guard (read this before decoding untrusted AV1)
+#### Resource limits: `frame_size_limit` and `max_picture_bytes`
 
-This is the only resource bound applied *before* a frame is decoded, so it is the knob that matters for untrusted input. Verified against `src/managed.rs` and `src/obu.rs`:
+`frame_size_limit` (`u32`, pre-decode DoS guard) is checked during OBU header parsing before any pixel buffer is allocated or decoded. Verified against `src/managed.rs`, `src/lib.rs`, and `src/obu.rs`:
 
-- **Unit:** the maximum **`width * height` in pixels** (total luma sample count). Not bytes, not the longest dimension. The check is literally `width * height > frame_size_limit` during OBU header parsing — a frame is rejected before any pixel buffer is allocated or decoded.
+- **Unit:** the maximum **`width * height` in pixels** (total luma sample count). Not bytes, not the longest dimension. The check is literally `width * height > frame_size_limit`.
 - **Default:** **`120_000_000` (120 megapixels)** — chosen to admit ~108 MP phone photos. It is **not** unlimited by default, but 120 MP is large; **set it lower for untrusted servers** (e.g. `7680 * 4320` for an 8K cap, or `3840 * 2160` for 4K).
-- **Disable:** set `frame_size_limit: 0` to turn the limit off entirely (no cap).
+- **Disable (64-bit hosts):** set `frame_size_limit = 0` to turn the limit off on 64-bit targets.
 - **On rejection:** the offending OBU fails parsing and `decode()` returns an `Err` (surfaced as `Error::Other` carrying the internal `ERANGE` range error — *not* `Error::InvalidData`). The decoder logs `Frame size WxH exceeds limit N`.
-- **32-bit hosts:** on targets where `usize` is < 64 bits, the effective cap is additionally clamped to `8192 * 8192` regardless of the value you set (a non-zero larger value is silently reduced; `0`/unlimited still means unlimited).
+- **32-bit hosts:** on targets where `usize` is < 64 bits, any value above `8192 * 8192` — **including `0`** (`frame_size_limit.wrapping_sub(1) >= 8192 * 8192`) — is clamped to `8192 * 8192` (`67_108_864` pixels) to prevent allocation-size overflow (values in `1..=8192*8192` apply as set; `0` is silently clamped without logging).
 
-> **Caveat for servers:** `frame_size_limit` bounds the *declared frame dimensions* only. It does **not** bound total decode time, memory of a large-but-legal frame, or the number of OBUs/frames in a stream. There is no per-decode time budget — see *Cancellation* below.
+`Settings::max_picture_bytes` (`Option<usize>`, default `None`) bounds native picture-plane allocation bytes:
+
+- **Scope:** counts requested native picture-plane bytes (including row padding and alignment) across reconstruction pictures, reference frames, film-grain copies, and caller-retained `Frame`s. Admission happens before plane allocation, and a picture stays charged until its last native owner drops (even after `reset()` or `Decoder` drop).
+- **Modes:** `None` (default) uses the ordinary pooled allocator; `Some(n)` bypasses the reusable plane pool so freed storage cannot outlive its charge; `Some(0)` refuses every picture.
+- **Exclusions & rejection:** excludes decoder workspace, input buffers, metadata, thread stacks, allocator overhead, and excess allocator capacity (not a total process-RSS bound). Refusal returns `Error::Other("native picture storage limit exceeded")`. Unsupported under `c-ffi` (`Decoder::with_settings` returns `Error::InvalidSettings`). See [PICTURE_STORAGE_LIMIT.md](docs/PICTURE_STORAGE_LIMIT.md).
+
+> **Caveat for servers:** `frame_size_limit` bounds declared frame dimensions and `max_picture_bytes` bounds native picture-plane storage, but neither bounds total decode time or the number of OBUs/frames in a stream — use *Cancellation* below for cooperative decode-time bounds.
 
 With `threads >= 2` or `threads == 0`, the decoder uses tile threading to parallelize decode within each frame. `decode()` may return `None` for complete frames because processing is asynchronous — call it repeatedly or use `flush()` to drain.
 
 **Tile threading works in the default `forbid(unsafe_code)` build.** No special feature flags needed:
 
 ```toml
-rav1d-safe = { version = "0.8.0", features = ["bitdepth_8", "bitdepth_16"] }
+rav1d-safe = { version = "0.8.1", features = ["bitdepth_8", "bitdepth_16"] }
 ```
 
 Still-image scaling depends on the encoded tile layout. A single-tile image
