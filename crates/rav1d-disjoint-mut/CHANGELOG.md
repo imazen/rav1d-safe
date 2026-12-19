@@ -4,6 +4,16 @@ All notable changes to `rav1d-disjoint-mut` are documented in this file. Format 
 
 ## [Unreleased]
 
+### Changed
+- Removed optional `criterion` from `[dependencies]`. Benchmarks now use `zenbench`
+  as a dev-dependency only, keeping `criterion` and its transitive tree out of
+  production dependency graphs.
+- Added `[package.metadata.cargo-all-features]` `denylist` for internal diagnostic
+  and mutually-exclusive features (`__bench`, `__probe_*`, `untracked`).
+
+### QUEUED BREAKING CHANGES
+- Remove deprecated no-op `__bench` feature in `0.5.0`.
+
 ## [0.4.1] - 2026-12-14
 
 ### Changed
