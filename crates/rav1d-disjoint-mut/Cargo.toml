@@ -28,8 +28,9 @@ exclude = [
 
 [features]
 default = ["std"]
-# Benchmark tooling needs Rust 1.86; keep it out of MSRV API tests.
-__bench = ["dep:criterion"]
+# Reserved no-op for 0.4.x semver compatibility; benchmarks now use zenbench in
+# [dev-dependencies] (queued for removal in 0.5.0).
+__bench = []
 std = []
 # Reserved: gates no code. Kept so manifests that name `instrument` keep resolving.
 instrument = ["std"]
@@ -63,7 +64,19 @@ spin = { version = "0.12.3", default-features = false, features = ["once"] }
 aligned = { version = "0.4.3", default-features = false, optional = true }
 zerocopy = { version = "0.8.56", default-features = false }
 
-criterion = { version = "0.8.2", default-features = false, optional = true }
+[dev-dependencies]
+zenbench = { version = "0.1.12", default-features = false }
+
+[package.metadata.cargo-all-features]
+denylist = [
+    "__bench",
+    "__probe_count",
+    "__probe_wide",
+    "__probe_usage",
+    "__probe_sites",
+    "__probe_bounds",
+    "untracked",
+]
 
 # Instrument the production tracker only in the dedicated model-checking build.
 # A cfg rather than a Cargo feature prevents feature unification from replacing
@@ -87,4 +100,3 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(disjoint_mut_loom)'] }
 [[bench]]
 name = "lock_overhead"
 harness = false
-required-features = ["__bench"]
