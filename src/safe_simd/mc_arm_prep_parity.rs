@@ -28,7 +28,7 @@
 //! reverse) is off by exactly one `PREP_BIAS`. This module asserts the SCALAR
 //! convention, because that is the one the fallback path always speaks.
 
-#![cfg(all(test, target_arch = "aarch64", not(feature = "asm")))]
+#![cfg(all(test, target_arch = "aarch64", not(use_asm)))]
 
 use crate::include::common::bitdepth::{BitDepth, BitDepth16};
 use crate::include::dav1d::picture::Rav1dPictureDataComponent;

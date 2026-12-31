@@ -94,11 +94,7 @@ pub(in crate::src::safe_simd) fn filter_guard<BD: BitDepth>(
     read_guard::<BD>(src, w as usize, h as usize, [pad(mx), pad(my)])
 }
 
-#[cfg(all(
-    test,
-    not(feature = "c-ffi"),
-    any(not(feature = "untracked"), target_arch = "x86_64")
-))]
+#[cfg(all(test, not(use_c_ffi), any(not(use_untracked), target_arch = "x86_64")))]
 mod tests {
     use super::*;
     use crate::include::common::bitdepth::BitDepth8;
@@ -106,13 +102,13 @@ mod tests {
     use crate::include::common::bitdepth::BitDepth16;
     use crate::include::dav1d::picture::Rav1dPictureDataComponent;
     use crate::src::with_offset::WithOffset;
-    #[cfg(not(feature = "untracked"))]
+    #[cfg(not(use_untracked))]
     use std::panic::{AssertUnwindSafe, catch_unwind};
     #[cfg(target_arch = "x86_64")]
     use zerocopy::IntoBytes;
 
     // Asserts a tracker refusal; `untracked` has no tracker.
-    #[cfg(not(feature = "untracked"))]
+    #[cfg(not(use_untracked))]
     #[test]
     fn reference_window_reserves_its_full_hull_including_gaps() {
         for stride in [64isize, -64] {
@@ -132,7 +128,7 @@ mod tests {
                     assert!(start <= index && index < end);
                 }
             }
-            #[cfg(not(feature = "untracked"))]
+            #[cfg(not(use_untracked))]
             for probe in [start, start + 32, end - 1] {
                 assert!(
                     catch_unwind(AssertUnwindSafe(|| pic.index_mut::<BitDepth8>(probe))).is_err()

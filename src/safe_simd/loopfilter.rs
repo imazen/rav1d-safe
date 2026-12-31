@@ -15,14 +15,8 @@
 //! entries on demand via `Relaxed` atomic loads. No intermediate gather buffer is needed.
 //! PicOffset pixel data is converted to slices. All inner functions are fully safe.
 
-#![cfg_attr(
-    not(any(feature = "asm", feature = "c-ffi", feature = "partial_asm")),
-    forbid(unsafe_code)
-)]
-#![cfg_attr(
-    any(feature = "asm", feature = "c-ffi", feature = "partial_asm"),
-    deny(unsafe_code)
-)]
+#![cfg_attr(not(any(use_asm, use_c_ffi, use_partial_asm)), forbid(unsafe_code))]
+#![cfg_attr(any(use_asm, use_c_ffi, use_partial_asm), deny(unsafe_code))]
 #![allow(unused_imports)]
 
 #[cfg(target_arch = "x86_64")]
@@ -3063,7 +3057,7 @@ fn lpf_v_sb_uv_8bpc_inner(
 // ============================================================================
 
 /// FFI wrapper for Y horizontal filter
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn lpf_h_sb_y_8bpc_avx2(
     dst_ptr: *mut DynPixel,
@@ -3103,7 +3097,7 @@ pub unsafe extern "C" fn lpf_h_sb_y_8bpc_avx2(
 }
 
 /// FFI wrapper for Y vertical filter
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn lpf_v_sb_y_8bpc_avx2(
     dst_ptr: *mut DynPixel,
@@ -3142,7 +3136,7 @@ pub unsafe extern "C" fn lpf_v_sb_y_8bpc_avx2(
 }
 
 /// FFI wrapper for UV horizontal filter
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn lpf_h_sb_uv_8bpc_avx2(
     dst_ptr: *mut DynPixel,
@@ -3181,7 +3175,7 @@ pub unsafe extern "C" fn lpf_h_sb_uv_8bpc_avx2(
 }
 
 /// FFI wrapper for UV vertical filter
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn lpf_v_sb_uv_8bpc_avx2(
     dst_ptr: *mut DynPixel,
@@ -5116,7 +5110,7 @@ fn lpf_v_sb_uv_16bpc_inner(
 // ============================================================================
 
 /// FFI wrapper for Y horizontal filter 16bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn lpf_h_sb_y_16bpc_avx2(
     dst_ptr: *mut DynPixel,
@@ -5155,7 +5149,7 @@ pub unsafe extern "C" fn lpf_h_sb_y_16bpc_avx2(
 }
 
 /// FFI wrapper for Y vertical filter 16bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn lpf_v_sb_y_16bpc_avx2(
     dst_ptr: *mut DynPixel,
@@ -5194,7 +5188,7 @@ pub unsafe extern "C" fn lpf_v_sb_y_16bpc_avx2(
 }
 
 /// FFI wrapper for UV horizontal filter 16bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn lpf_h_sb_uv_16bpc_avx2(
     dst_ptr: *mut DynPixel,
@@ -5233,7 +5227,7 @@ pub unsafe extern "C" fn lpf_h_sb_uv_16bpc_avx2(
 }
 
 /// FFI wrapper for UV vertical filter 16bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn lpf_v_sb_uv_16bpc_avx2(
     dst_ptr: *mut DynPixel,
@@ -5278,14 +5272,14 @@ pub unsafe extern "C" fn lpf_v_sb_uv_16bpc_avx2(
 /// Compute a conservative buffer length for u8 pixel buffers.
 /// The filter accesses up to 7 pixels on each side of the edge,
 /// and processes up to 32 4-pixel blocks along the stride direction.
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 fn compute_buf_len_u8(stride: isize, _w: i32) -> usize {
     // Up to 32 iterations * 4 * stride + 7 pixels of reach
     (stride.unsigned_abs() * 128 + 8) as usize
 }
 
 /// Compute a conservative buffer length for u16 pixel buffers.
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 fn compute_buf_len_u16(stride: isize, _w: i32) -> usize {
     // stride is in bytes for u16, so divide by 2 for element count
     let stride_u16 = stride.unsigned_abs() / 2;
@@ -5293,7 +5287,7 @@ fn compute_buf_len_u16(stride: isize, _w: i32) -> usize {
 }
 
 /// Compute a conservative lvl slice length (in [u8; 4] elements).
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 fn compute_lvl_len(b4_stride: isize, _w: i32) -> usize {
     // Up to 32 iterations * b4_stride + lookback of b4_stride (conservative)
     (b4_stride.unsigned_abs() as usize) * 132 + 4

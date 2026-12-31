@@ -12,14 +12,14 @@ use crate::include::dav1d::headers::Rav1dITUTT35;
 use crate::include::dav1d::headers::Rav1dMasteringDisplay;
 use crate::include::dav1d::headers::Rav1dPixelLayout;
 use crate::include::dav1d::headers::Rav1dSequenceHeader;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use crate::include::dav1d::picture::Dav1dPicture;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use crate::include::dav1d::picture::RAV1D_PICTURE_ALIGNMENT;
 use crate::include::dav1d::picture::Rav1dPicture;
 use crate::include::dav1d::picture::Rav1dPictureParameters;
 use crate::include::dav1d::picture::{PictureThreading, Rav1dPicAllocator};
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use crate::src::error::Dav1dResult;
 use crate::src::error::Rav1dError::{EGeneric, ENOMEM};
 use crate::src::error::Rav1dResult;
@@ -27,23 +27,23 @@ use crate::src::internal::Rav1dFrameContext;
 use crate::src::internal::Rav1dFrameData;
 use crate::src::log::Rav1dLog as _;
 use crate::src::log::Rav1dLogger;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use crate::src::mem::{MemPool, PictureBudget, PictureReservation};
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use crate::src::send_sync_non_null::SendSyncNonNull;
 use bitflags::bitflags;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[allow(non_camel_case_types)]
 type ptrdiff_t = isize;
 use parking_lot::Mutex;
 use std::ffi::c_int;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::ffi::c_void;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::ptr;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::ptr::NonNull;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::ptr::fn_addr_eq;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
@@ -83,7 +83,7 @@ pub(crate) struct Rav1dThreadPicture {
     pub progress: Option<Arc<[AtomicU32; 2]>>,
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 struct MemPoolBuf<T> {
     /// This is an [`Arc`] because a [`Rav1dPicture`] can outlive
     /// its [`Rav1dContext`], and that's how the API was designed.
@@ -118,7 +118,7 @@ impl Rav1dPictureParameters {
 /// # Safety
 ///
 /// * `p_c` must be from a `&mut Dav1dPicture`.
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 unsafe extern "C" fn dav1d_default_picture_alloc(
     p_c: *mut Dav1dPicture,
     _cookie: Option<SendSyncNonNull<c_void>>,
@@ -132,7 +132,7 @@ unsafe extern "C" fn dav1d_default_picture_alloc(
     .into()
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl Rav1dPicAllocator {
     /// Allocate using a Rust-owned pool, without encoding its lifetime in a cookie.
     ///
@@ -225,7 +225,7 @@ impl Rav1dPicAllocator {
 /// # Safety
 ///
 /// * `p` is from a `&mut Dav1dPicture` initialized by the default allocation helper.
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 unsafe extern "C" fn dav1d_default_picture_release(
     p: *mut Dav1dPicture,
     _cookie: Option<SendSyncNonNull<c_void>>,
@@ -250,7 +250,7 @@ unsafe extern "C" fn dav1d_default_picture_release(
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl Default for Rav1dPicAllocator {
     fn default() -> Self {
         Self {
@@ -268,7 +268,7 @@ impl Default for Rav1dPicAllocator {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl Rav1dPicAllocator {
     pub fn is_default(&self) -> bool {
         if self.default_pool.is_some() {

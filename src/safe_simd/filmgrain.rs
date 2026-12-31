@@ -1,12 +1,6 @@
 //! Safe SIMD implementations of film grain synthesis functions
-#![cfg_attr(
-    not(any(feature = "asm", feature = "c-ffi", feature = "partial_asm")),
-    forbid(unsafe_code)
-)]
-#![cfg_attr(
-    any(feature = "asm", feature = "c-ffi", feature = "partial_asm"),
-    deny(unsafe_code)
-)]
+#![cfg_attr(not(any(use_asm, use_c_ffi, use_partial_asm)), forbid(unsafe_code))]
+#![cfg_attr(any(use_asm, use_c_ffi, use_partial_asm), deny(unsafe_code))]
 //!
 //! Film grain synthesis adds artificial grain to decoded video to match
 //! the artistic intent of the original content.
@@ -70,7 +64,7 @@ const AR_PAD: usize = 3;
 // generate_grain_y - 8bpc (scalar, LFSR is inherently serial)
 // ============================================================================
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 pub unsafe extern "C" fn generate_grain_y_8bpc_avx2(
     buf: *mut GrainLut<DynEntry>,
     data: &Dav1dFilmGrainData,
@@ -120,7 +114,7 @@ fn generate_grain_y_inner_8bpc(buf: &mut GrainLut<i8>, data: &Rav1dFilmGrainData
 // generate_grain_y - 16bpc (scalar)
 // ============================================================================
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 pub unsafe extern "C" fn generate_grain_y_16bpc_avx2(
     buf: *mut GrainLut<DynEntry>,
     data: &Dav1dFilmGrainData,
@@ -235,7 +229,7 @@ fn generate_grain_uv_inner_8bpc(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 pub unsafe extern "C" fn generate_grain_uv_420_8bpc_avx2(
     buf: *mut GrainLut<DynEntry>,
     buf_y: *const GrainLut<DynEntry>,
@@ -249,7 +243,7 @@ pub unsafe extern "C" fn generate_grain_uv_420_8bpc_avx2(
     generate_grain_uv_inner_8bpc(buf, buf_y, &data, uv != 0, true, true);
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 pub unsafe extern "C" fn generate_grain_uv_422_8bpc_avx2(
     buf: *mut GrainLut<DynEntry>,
     buf_y: *const GrainLut<DynEntry>,
@@ -263,7 +257,7 @@ pub unsafe extern "C" fn generate_grain_uv_422_8bpc_avx2(
     generate_grain_uv_inner_8bpc(buf, buf_y, &data, uv != 0, true, false);
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 pub unsafe extern "C" fn generate_grain_uv_444_8bpc_avx2(
     buf: *mut GrainLut<DynEntry>,
     buf_y: *const GrainLut<DynEntry>,
@@ -346,7 +340,7 @@ fn generate_grain_uv_inner_16bpc(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 pub unsafe extern "C" fn generate_grain_uv_420_16bpc_avx2(
     buf: *mut GrainLut<DynEntry>,
     buf_y: *const GrainLut<DynEntry>,
@@ -361,7 +355,7 @@ pub unsafe extern "C" fn generate_grain_uv_420_16bpc_avx2(
     generate_grain_uv_inner_16bpc(buf, buf_y, &data, uv != 0, true, true, bitdepth);
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 pub unsafe extern "C" fn generate_grain_uv_422_16bpc_avx2(
     buf: *mut GrainLut<DynEntry>,
     buf_y: *const GrainLut<DynEntry>,
@@ -376,7 +370,7 @@ pub unsafe extern "C" fn generate_grain_uv_422_16bpc_avx2(
     generate_grain_uv_inner_16bpc(buf, buf_y, &data, uv != 0, true, false, bitdepth);
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 pub unsafe extern "C" fn generate_grain_uv_444_16bpc_avx2(
     buf: *mut GrainLut<DynEntry>,
     buf_y: *const GrainLut<DynEntry>,
@@ -542,7 +536,7 @@ fn fgy_row_simd_8bpc_safe(
 }
 
 /// Inner SIMD loop for fgy: process 32 pixels at once using AVX2 (raw pointer version for FFI).
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 fn fgy_row_simd_8bpc(
     _token: Desktop64,
@@ -684,7 +678,7 @@ fn fgy_row_simd_8bpc(
 }
 
 /// Apply luma grain - 8bpc AVX2 (FFI entry point for asm mode)
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn fgy_32x32xn_8bpc_v3(
     dst_row_ptr: *mut DynPixel,
@@ -873,7 +867,7 @@ pub unsafe extern "C" fn fgy_32x32xn_8bpc_v3(
 // ============================================================================
 
 /// Apply luma grain - 16bpc AVX2 (FFI entry point for asm mode)
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn fgy_32x32xn_16bpc_avx2(
     dst_row_ptr: *mut DynPixel,
@@ -1077,7 +1071,7 @@ pub unsafe extern "C" fn fgy_32x32xn_16bpc_avx2(
 // ============================================================================
 
 /// Apply chroma grain - 8bpc AVX2 (raw pointer version for FFI)
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 fn fguv_inner_8bpc(
     _token: Desktop64,
@@ -1341,7 +1335,7 @@ fn fguv_inner_8bpc(
 }
 
 /// Helper: compute the scaling table index for chroma pixels (raw pointer version for FFI)
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[inline(always)]
 unsafe fn compute_uv_scaling_val(
     src_ptr: *const u8,
@@ -1369,7 +1363,7 @@ unsafe fn compute_uv_scaling_val(
 
 // fguv FFI wrappers for each subsampling mode (8bpc)
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn fguv_32x32xn_i420_8bpc_v3(
     dst_row_ptr: *mut DynPixel,
@@ -1414,7 +1408,7 @@ pub unsafe extern "C" fn fguv_32x32xn_i420_8bpc_v3(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn fguv_32x32xn_i422_8bpc_v3(
     dst_row_ptr: *mut DynPixel,
@@ -1459,7 +1453,7 @@ pub unsafe extern "C" fn fguv_32x32xn_i422_8bpc_v3(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn fguv_32x32xn_i444_8bpc_v3(
     dst_row_ptr: *mut DynPixel,
@@ -1508,7 +1502,7 @@ pub unsafe extern "C" fn fguv_32x32xn_i444_8bpc_v3(
 // fguv_32x32xn - 16bpc (scalar for now, complex luma dependency)
 // ============================================================================
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 fn fguv_inner_16bpc(
     _token: Desktop64,
@@ -1687,7 +1681,7 @@ fn fguv_inner_16bpc(
 
 macro_rules! fguv_16bpc_wrapper {
     ($name:ident, $is_sx:expr, $is_sy:expr) => {
-        #[cfg(all(feature = "asm", target_arch = "x86_64"))]
+        #[cfg(all(use_asm, target_arch = "x86_64"))]
         #[archmage::rite(v3)]
         pub unsafe extern "C" fn $name(
             dst_row_ptr: *mut DynPixel,

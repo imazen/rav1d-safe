@@ -1,10 +1,10 @@
-#![cfg_attr(not(feature = "asm"), forbid(unsafe_code))]
+#![cfg_attr(not(use_asm), forbid(unsafe_code))]
 use crate::src::cpu::CpuFlags;
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 use crate::src::enum_map::DefaultValue;
 use crate::src::wrap_fn_ptr::wrap_fn_ptr;
 use std::ffi::c_int;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use std::slice;
 
 wrap_fn_ptr!(pub unsafe extern "C" fn pal_idx_finish(
@@ -20,7 +20,7 @@ wrap_fn_ptr!(pub unsafe extern "C" fn pal_idx_finish(
 ///
 /// Checks CPU flags at runtime and dispatches to the optimal SIMD implementation.
 /// Used when `feature = "asm"` is disabled for zero-overhead direct calls.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn pal_idx_finish_direct(
     dst: Option<&mut [u8]>,
     tmp: &mut [u8],
@@ -62,7 +62,7 @@ impl pal_idx_finish::Fn {
         h: usize,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let dst = dst.map(|dst| &mut dst[..(bw / 2) * bh]);
                 let tmp = &mut tmp[..bw * bh];
                 // SAFETY: Note that `dst` and `src` may be the same.
@@ -93,7 +93,7 @@ enum PalIdx<'a> {
 /// # Safety
 ///
 /// Must be called by [`pal_idx_finish::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn pal_idx_finish_c(
     dst: *mut u8,
@@ -175,7 +175,7 @@ fn pal_idx_finish_rust(idx: PalIdx, bw: usize, bh: usize, w: usize, h: usize) {
 impl Rav1dPalDSPContext {
     pub const fn default() -> Self {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 Self {
                     pal_idx_finish: pal_idx_finish::Fn::new(pal_idx_finish_c),
                 }
@@ -187,7 +187,7 @@ impl Rav1dPalDSPContext {
         }
     }
 
-    #[cfg(all(feature = "asm", any(target_arch = "x86", target_arch = "x86_64")))]
+    #[cfg(all(use_asm, any(target_arch = "x86", target_arch = "x86_64")))]
     #[inline(always)]
     const fn init_x86(mut self, flags: CpuFlags) -> Self {
         if !flags.contains(CpuFlags::SSSE3) {
@@ -214,7 +214,7 @@ impl Rav1dPalDSPContext {
         self
     }
 
-    #[cfg(all(feature = "asm", any(target_arch = "arm", target_arch = "aarch64")))]
+    #[cfg(all(use_asm, any(target_arch = "arm", target_arch = "aarch64")))]
     #[inline(always)]
     const fn init_arm(self, _flags: CpuFlags) -> Self {
         self
@@ -222,7 +222,7 @@ impl Rav1dPalDSPContext {
 
     #[inline(always)]
     const fn init(self, flags: CpuFlags) -> Self {
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         {
             #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
             {

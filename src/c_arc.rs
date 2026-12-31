@@ -2,16 +2,16 @@
 
 use crate::src::c_box::CBox;
 use crate::src::error::Rav1dResult;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::marker::PhantomData;
 use std::ops::Deref;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::pin::Pin;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::ptr::NonNull;
 use std::sync::Arc;
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 pub fn arc_into_raw<T: ?Sized>(arc: Arc<T>) -> NonNull<T> {
     let raw = Arc::into_raw(arc).cast_mut();
     // SAFETY: [`Arc::into_raw`] never returns null.
@@ -36,7 +36,7 @@ pub fn arc_into_raw<T: ?Sized>(arc: Arc<T>) -> NonNull<T> {
 /// Without c-ffi, [`CBox`] is always `Rust(Box<T>)`, so we unwrap it
 /// and store `Arc<Box<T>>` directly — no Pin, no raw pointers.
 /// Sub-slice views for `CArc<[T]>` are tracked via `(start, end)` indices.
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 #[derive(Debug)]
 pub struct CArc<T: ?Sized> {
     /// Without c-ffi, CBox is always Rust(Box<T>), so we skip the CBox/Pin
@@ -49,7 +49,7 @@ pub struct CArc<T: ?Sized> {
     view: Option<(usize, usize)>,
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[derive(Debug)]
 pub struct CArc<T: ?Sized> {
     owner: Arc<Pin<CBox<T>>>,
@@ -70,28 +70,28 @@ pub struct CArc<T: ?Sized> {
 /// ptrs to `T` must remain valid and thus "stable".
 ///
 /// Thus, it can be stored relative to its owner.
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[derive(Debug)]
 struct StableRef<T: ?Sized>(NonNull<T>);
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl<T: ?Sized> Clone for StableRef<T> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl<T: ?Sized> Copy for StableRef<T> {}
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 /// SAFETY: this copyable pointer provides shared access like `&T`, so sending
 /// it requires `T: Sync`. The owning `CArc` separately enforces ownership and
 /// destruction requirements through `Arc<Pin<CBox<T>>>`.
 #[allow(unsafe_code)]
 unsafe impl<T: Sync + ?Sized> Send for StableRef<T> {}
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 /// SAFETY: sharing this pointer provides shared access to `T`, requiring
 /// `T: Sync`; address stability alone does not make the elements thread-safe.
 #[allow(unsafe_code)]
@@ -99,7 +99,7 @@ unsafe impl<T: Sync + ?Sized> Sync for StableRef<T> {}
 
 // ===== AsRef / Deref =====
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl<T: ?Sized> AsRef<T> for CArc<T> {
     #[allow(unsafe_code)]
     fn as_ref(&self) -> &T {
@@ -136,7 +136,7 @@ impl<T: ?Sized> AsRef<T> for CArc<T> {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl<T: ?Sized> Deref for CArc<T> {
     type Target = T;
 
@@ -149,7 +149,7 @@ impl<T: ?Sized> Deref for CArc<T> {
 // Separate impls for sized types vs slices because slice views
 // need sub-slicing while sized types just deref directly.
 
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 impl Deref for CArc<u8> {
     type Target = u8;
 
@@ -158,7 +158,7 @@ impl Deref for CArc<u8> {
     }
 }
 
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 impl<T> Deref for CArc<[T]> {
     type Target = [T];
 
@@ -173,7 +173,7 @@ impl<T> Deref for CArc<[T]> {
 
 // ===== Clone =====
 
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 impl<T: ?Sized> Clone for CArc<T> {
     fn clone(&self) -> Self {
         Self {
@@ -183,7 +183,7 @@ impl<T: ?Sized> Clone for CArc<T> {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl<T: ?Sized> Clone for CArc<T> {
     fn clone(&self) -> Self {
         let Self {
@@ -203,7 +203,7 @@ impl<T: ?Sized> Clone for CArc<T> {
 
 // ===== Construction =====
 
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 impl<T: ?Sized> CArc<T> {
     pub fn wrap(owner: CBox<T>) -> Rav1dResult<Self> {
         let CBox::Rust(boxed) = owner;
@@ -214,7 +214,7 @@ impl<T: ?Sized> CArc<T> {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl<T: ?Sized> From<Arc<Pin<CBox<T>>>> for CArc<T> {
     fn from(owner: Arc<Pin<CBox<T>>>) -> Self {
         let stable_ref = StableRef((*owner).as_ref().get_ref().into());
@@ -227,7 +227,7 @@ impl<T: ?Sized> From<Arc<Pin<CBox<T>>>> for CArc<T> {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl<T: ?Sized> CArc<T> {
     pub fn wrap(owner: CBox<T>) -> Rav1dResult<Self> {
         let owner = Arc::new(owner.into_pin()); // TODO fallible allocation
@@ -245,7 +245,7 @@ impl<T: ?Sized> CArc<T> {
 /// without `T` having to be `#[repr(C)]`,
 /// which it doesn't since it's opaque,
 /// while still keeping `T` in the type.
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[repr(transparent)]
 pub struct RawArc<T>(NonNull<PhantomData<T>>);
 
@@ -259,17 +259,17 @@ pub struct RawArc<T>(NonNull<PhantomData<T>>);
 /// Instead, [`RawArc::as_ref`] and [`RawArc::into_arc`] are `unsafe`,
 /// and require [`RawArc::clone`]s (actual explicit calls
 /// or implicit ones outside of Rust) to respect the rules of [`Arc`].
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl<T> Clone for RawArc<T> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl<T> Copy for RawArc<T> {}
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl<T> RawArc<T> {
     pub fn from_arc(arc: Arc<T>) -> Self {
         Self(arc_into_raw(arc).cast())
@@ -300,11 +300,11 @@ impl<T> RawArc<T> {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[repr(transparent)]
 pub struct RawCArc<T: ?Sized>(RawArc<Pin<CBox<T>>>);
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl<T: ?Sized> CArc<T> {
     /// Convert into a raw, opaque form suitable for C FFI.
     pub fn into_raw(self) -> RawCArc<T> {
@@ -323,7 +323,7 @@ impl<T: ?Sized> CArc<T> {
 
 // ===== Slice operations =====
 
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 impl<T> CArc<[T]> {
     /// Narrow the view of this `CArc<[T]>` to a sub-slice.
     ///
@@ -359,7 +359,7 @@ impl<T> CArc<[T]> {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl<T> CArc<[T]> {
     /// Slice [`Self::stable_ref`] in-place.
     pub fn slice_in_place<I>(&mut self, range: I)
@@ -382,7 +382,7 @@ impl<T> CArc<[T]>
 where
     T: Default + 'static,
 {
-    #[cfg(feature = "c-ffi")]
+    #[cfg(use_c_ffi)]
     pub fn zeroed_slice(size: usize) -> Rav1dResult<Self> {
         let owned_slice = (0..size).map(|_| Default::default()).collect::<Box<[_]>>(); // TODO fallible allocation
         Self::wrap(CBox::from_box(owned_slice))

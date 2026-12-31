@@ -83,7 +83,7 @@ fn copied_picture_can_allocate_after_decoder_and_source_drop() {
 
 /// A small allocation-only path for Miri: no entropy decoding or SIMD is
 /// needed to exercise the allocator cookie's ownership and provenance.
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[test]
 fn retained_allocator_allocates_after_decoder_drop() {
     let settings = Settings {

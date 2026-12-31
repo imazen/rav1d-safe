@@ -1,12 +1,6 @@
 //! Safe SIMD implementations for Loop Restoration
-#![cfg_attr(
-    not(any(feature = "asm", feature = "c-ffi", feature = "partial_asm")),
-    forbid(unsafe_code)
-)]
-#![cfg_attr(
-    any(feature = "asm", feature = "c-ffi", feature = "partial_asm"),
-    deny(unsafe_code)
-)]
+#![cfg_attr(not(any(use_asm, use_c_ffi, use_partial_asm)), forbid(unsafe_code))]
+#![cfg_attr(any(use_asm, use_c_ffi, use_partial_asm), deny(unsafe_code))]
 //!
 //! Loop restoration applies two types of filtering:
 //! 1. Wiener filter - 7-tap or 5-tap separable filter
@@ -1232,7 +1226,7 @@ fn reconstruct_lpf_offset(lpf: &DisjointMut<AlignedVec64<u8>>, ptr: *const u8) -
 }
 
 /// FFI wrapper for Wiener filter 7-tap 8bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn wiener_filter7_8bpc_v3(
     _p_ptr: *mut DynPixel,
@@ -1267,7 +1261,7 @@ pub unsafe extern "C" fn wiener_filter7_8bpc_v3(
 }
 
 /// FFI wrapper for Wiener filter 5-tap 8bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn wiener_filter5_8bpc_v3(
     _p_ptr: *mut DynPixel,
@@ -1308,7 +1302,7 @@ fn reconstruct_lpf_offset_16bpc(lpf: &DisjointMut<AlignedVec64<u8>>, ptr: *const
 }
 
 /// FFI wrapper for Wiener filter 7-tap 16bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn wiener_filter7_16bpc_v3(
     _p_ptr: *mut DynPixel,
@@ -1350,7 +1344,7 @@ pub unsafe extern "C" fn wiener_filter7_16bpc_v3(
 }
 
 /// FFI wrapper for Wiener filter 5-tap 16bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn wiener_filter5_16bpc_v3(
     _p_ptr: *mut DynPixel,
@@ -3953,7 +3947,7 @@ fn sgr_mix_8bpc_avx2_inner(
 // ============================================================================
 
 /// FFI wrapper for SGR 5x5 filter 8bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn sgr_filter_5x5_8bpc_avx2(
     _p_ptr: *mut DynPixel,
@@ -3981,7 +3975,7 @@ pub unsafe extern "C" fn sgr_filter_5x5_8bpc_avx2(
 }
 
 /// FFI wrapper for SGR 3x3 filter 8bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn sgr_filter_3x3_8bpc_avx2(
     _p_ptr: *mut DynPixel,
@@ -4009,7 +4003,7 @@ pub unsafe extern "C" fn sgr_filter_3x3_8bpc_avx2(
 }
 
 /// FFI wrapper for SGR mix filter 8bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn sgr_filter_mix_8bpc_avx2(
     _p_ptr: *mut DynPixel,
@@ -6102,7 +6096,7 @@ fn sgr_mix_16bpc_avx2_inner(
 // ============================================================================
 
 /// FFI wrapper for SGR 5x5 filter 16bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn sgr_filter_5x5_16bpc_avx2(
     _p_ptr: *mut DynPixel,
@@ -6130,7 +6124,7 @@ pub unsafe extern "C" fn sgr_filter_5x5_16bpc_avx2(
 }
 
 /// FFI wrapper for SGR 3x3 filter 16bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn sgr_filter_3x3_16bpc_avx2(
     _p_ptr: *mut DynPixel,
@@ -6158,7 +6152,7 @@ pub unsafe extern "C" fn sgr_filter_3x3_16bpc_avx2(
 }
 
 /// FFI wrapper for SGR mix filter 16bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn sgr_filter_mix_16bpc_avx2(
     _p_ptr: *mut DynPixel,

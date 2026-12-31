@@ -6,12 +6,13 @@ import tomllib
 
 root = Path(__file__).resolve().parents[1]
 public = {
-    'rav1d-safe': {'default', 'bitdepth_8', 'bitdepth_16', 'untracked', 'c-ffi',
+    'rav1d-safe': {'default', 'forbid-unsafe', 'bitdepth_8', 'bitdepth_16', 'untracked', 'c-ffi',
                    'dav1d-compat', 'partial_asm', 'asm', 'asm_arm64_dotprod',
                    'asm_arm64_i8mm', 'asm_arm64_sve2'},
-    'rav1d-asm': {'default', 'bitdepth_8', 'bitdepth_16', 'partial_asm', 'asm',
+    'rav1d-asm': {'default', 'forbid-unsafe', 'bitdepth_8', 'bitdepth_16', 'partial_asm', 'asm',
                   'asm_arm64_dotprod', 'asm_arm64_i8mm', 'asm_arm64_sve2'},
-    'rav1d-disjoint-mut': {'default', 'std', 'aligned', 'pic-buf', 'instrument', 'untracked'},
+    'rav1d-disjoint-mut': {'default', 'std', 'aligned', 'pic-buf', 'instrument', 'untracked',
+                           'forbid-untracked'},
 }
 # Workspace-internal cross-crate contract features (not diagnostic/measurement knobs).
 allowed_internal_edges = {

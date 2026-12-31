@@ -210,7 +210,7 @@ macro_rules! impl_16x16_ffi_wrapper {
     ($wrapper:ident, $inner:ident) => {
         #[cfg(target_arch = "x86_64")]
         #[archmage::rite(v3)]
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         pub unsafe extern "C" fn $wrapper(
             dst_ptr: *mut DynPixel,
             dst_stride: isize,
@@ -440,7 +440,7 @@ fn inv_txfm_add_dct_dct_16x16_8bpc_avx2_inner(
 /// FFI wrapper for 16x16 DCT_DCT 8bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x16_8bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -592,7 +592,7 @@ fn inv_txfm_add_dct_dct_16x16_16bpc_avx2_inner(
 /// FFI wrapper for 16x16 DCT_DCT 16bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x16_16bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -705,7 +705,7 @@ fn inv_txfm_add_dct_dct_4x8_8bpc_avx2_inner(
 /// FFI wrapper for 4x8 DCT_DCT 8bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_4x8_8bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -835,7 +835,7 @@ fn inv_txfm_add_dct_dct_8x4_8bpc_avx2_inner(
 /// FFI wrapper for 8x4 DCT_DCT 8bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x4_8bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -1030,55 +1030,95 @@ macro_rules! impl_8x4_transform {
 }
 
 // Generate 4x8 ADST variants
-impl_4x8_transform!(inv_txfm_add_adst_dct_4x8_8bpc_avx2_inner, simd_row_adst4_8bpc_8rows,dct8_1d_cols8);
-impl_4x8_transform!(inv_txfm_add_dct_adst_4x8_8bpc_avx2_inner, simd_row_dct4_8bpc_8rows,adst8_1d_cols8);
+impl_4x8_transform!(
+    inv_txfm_add_adst_dct_4x8_8bpc_avx2_inner,
+    simd_row_adst4_8bpc_8rows,
+    dct8_1d_cols8
+);
+impl_4x8_transform!(
+    inv_txfm_add_dct_adst_4x8_8bpc_avx2_inner,
+    simd_row_dct4_8bpc_8rows,
+    adst8_1d_cols8
+);
 impl_4x8_transform!(
     inv_txfm_add_adst_adst_4x8_8bpc_avx2_inner,
-    simd_row_adst4_8bpc_8rows,adst8_1d_cols8);
+    simd_row_adst4_8bpc_8rows,
+    adst8_1d_cols8
+);
 impl_4x8_transform!(
     inv_txfm_add_flipadst_dct_4x8_8bpc_avx2_inner,
-    simd_row_flipadst4_8bpc_8rows,dct8_1d_cols8);
+    simd_row_flipadst4_8bpc_8rows,
+    dct8_1d_cols8
+);
 impl_4x8_transform!(
     inv_txfm_add_dct_flipadst_4x8_8bpc_avx2_inner,
-    simd_row_dct4_8bpc_8rows,flipadst8_1d_cols8);
+    simd_row_dct4_8bpc_8rows,
+    flipadst8_1d_cols8
+);
 impl_4x8_transform!(
     inv_txfm_add_flipadst_flipadst_4x8_8bpc_avx2_inner,
-    simd_row_flipadst4_8bpc_8rows,flipadst8_1d_cols8);
+    simd_row_flipadst4_8bpc_8rows,
+    flipadst8_1d_cols8
+);
 impl_4x8_transform!(
     inv_txfm_add_adst_flipadst_4x8_8bpc_avx2_inner,
-    simd_row_adst4_8bpc_8rows,flipadst8_1d_cols8);
+    simd_row_adst4_8bpc_8rows,
+    flipadst8_1d_cols8
+);
 impl_4x8_transform!(
     inv_txfm_add_flipadst_adst_4x8_8bpc_avx2_inner,
-    simd_row_flipadst4_8bpc_8rows,adst8_1d_cols8);
+    simd_row_flipadst4_8bpc_8rows,
+    adst8_1d_cols8
+);
 
 // Generate 8x4 ADST variants
-impl_8x4_transform!(inv_txfm_add_adst_dct_8x4_8bpc_avx2_inner, simd_row_adst8_8bpc_4rows,dct4_1d_cols8);
-impl_8x4_transform!(inv_txfm_add_dct_adst_8x4_8bpc_avx2_inner, simd_row_dct8_8bpc_4rows,adst4_1d_cols8);
+impl_8x4_transform!(
+    inv_txfm_add_adst_dct_8x4_8bpc_avx2_inner,
+    simd_row_adst8_8bpc_4rows,
+    dct4_1d_cols8
+);
+impl_8x4_transform!(
+    inv_txfm_add_dct_adst_8x4_8bpc_avx2_inner,
+    simd_row_dct8_8bpc_4rows,
+    adst4_1d_cols8
+);
 impl_8x4_transform!(
     inv_txfm_add_adst_adst_8x4_8bpc_avx2_inner,
-    simd_row_adst8_8bpc_4rows,adst4_1d_cols8);
+    simd_row_adst8_8bpc_4rows,
+    adst4_1d_cols8
+);
 impl_8x4_transform!(
     inv_txfm_add_flipadst_dct_8x4_8bpc_avx2_inner,
-    simd_row_flipadst8_8bpc_4rows,dct4_1d_cols8);
+    simd_row_flipadst8_8bpc_4rows,
+    dct4_1d_cols8
+);
 impl_8x4_transform!(
     inv_txfm_add_dct_flipadst_8x4_8bpc_avx2_inner,
-    simd_row_dct8_8bpc_4rows,flipadst4_1d_cols8);
+    simd_row_dct8_8bpc_4rows,
+    flipadst4_1d_cols8
+);
 impl_8x4_transform!(
     inv_txfm_add_flipadst_flipadst_8x4_8bpc_avx2_inner,
-    simd_row_flipadst8_8bpc_4rows,flipadst4_1d_cols8);
+    simd_row_flipadst8_8bpc_4rows,
+    flipadst4_1d_cols8
+);
 impl_8x4_transform!(
     inv_txfm_add_adst_flipadst_8x4_8bpc_avx2_inner,
-    simd_row_adst8_8bpc_4rows,flipadst4_1d_cols8);
+    simd_row_adst8_8bpc_4rows,
+    flipadst4_1d_cols8
+);
 impl_8x4_transform!(
     inv_txfm_add_flipadst_adst_8x4_8bpc_avx2_inner,
-    simd_row_flipadst8_8bpc_4rows,adst4_1d_cols8);
+    simd_row_flipadst8_8bpc_4rows,
+    adst4_1d_cols8
+);
 
 // FFI wrappers for 4x8 ADST variants
 macro_rules! impl_4x8_ffi_wrapper {
     ($name:ident, $inner:ident) => {
         #[cfg(target_arch = "x86_64")]
         #[archmage::rite(v3)]
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         pub unsafe extern "C" fn $name(
             dst_ptr: *mut DynPixel,
             dst_stride: isize,
@@ -1146,7 +1186,7 @@ macro_rules! impl_8x4_ffi_wrapper {
     ($name:ident, $inner:ident) => {
         #[cfg(target_arch = "x86_64")]
         #[archmage::rite(v3)]
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         pub unsafe extern "C" fn $name(
             dst_ptr: *mut DynPixel,
             dst_stride: isize,
@@ -1212,10 +1252,14 @@ impl_8x4_ffi_wrapper!(
 // IDTX for 4x8 and 8x4
 impl_4x8_transform!(
     inv_txfm_add_identity_identity_4x8_8bpc_avx2_inner,
-    simd_row_identity4_8bpc_8rows,identity8_1d_cols8);
+    simd_row_identity4_8bpc_8rows,
+    identity8_1d_cols8
+);
 impl_8x4_transform!(
     inv_txfm_add_identity_identity_8x4_8bpc_avx2_inner,
-    simd_row_identity8_8bpc_4rows,identity4_1d_cols8);
+    simd_row_identity8_8bpc_4rows,
+    identity4_1d_cols8
+);
 impl_4x8_ffi_wrapper!(
     inv_txfm_add_identity_identity_4x8_8bpc_v3,
     inv_txfm_add_identity_identity_4x8_8bpc_avx2_inner
@@ -1228,10 +1272,14 @@ impl_8x4_ffi_wrapper!(
 // H_DCT and V_DCT for 4x8 (identity+dct mixes)
 impl_4x8_transform!(
     inv_txfm_add_identity_dct_4x8_8bpc_avx2_inner,
-    simd_row_identity4_8bpc_8rows,dct8_1d_cols8);
+    simd_row_identity4_8bpc_8rows,
+    dct8_1d_cols8
+);
 impl_4x8_transform!(
     inv_txfm_add_dct_identity_4x8_8bpc_avx2_inner,
-    simd_row_dct4_8bpc_8rows,identity8_1d_cols8);
+    simd_row_dct4_8bpc_8rows,
+    identity8_1d_cols8
+);
 impl_4x8_ffi_wrapper!(
     inv_txfm_add_identity_dct_4x8_8bpc_v3,
     inv_txfm_add_identity_dct_4x8_8bpc_avx2_inner
@@ -1244,10 +1292,14 @@ impl_4x8_ffi_wrapper!(
 // H_DCT and V_DCT for 8x4
 impl_8x4_transform!(
     inv_txfm_add_identity_dct_8x4_8bpc_avx2_inner,
-    simd_row_identity8_8bpc_4rows,dct4_1d_cols8);
+    simd_row_identity8_8bpc_4rows,
+    dct4_1d_cols8
+);
 impl_8x4_transform!(
     inv_txfm_add_dct_identity_8x4_8bpc_avx2_inner,
-    simd_row_dct8_8bpc_4rows,identity4_1d_cols8);
+    simd_row_dct8_8bpc_4rows,
+    identity4_1d_cols8
+);
 impl_8x4_ffi_wrapper!(
     inv_txfm_add_identity_dct_8x4_8bpc_v3,
     inv_txfm_add_identity_dct_8x4_8bpc_avx2_inner
@@ -1260,16 +1312,24 @@ impl_8x4_ffi_wrapper!(
 // H_ADST, V_ADST, H_FLIPADST, V_FLIPADST for 4x8
 impl_4x8_transform!(
     inv_txfm_add_identity_adst_4x8_8bpc_avx2_inner,
-    simd_row_identity4_8bpc_8rows,adst8_1d_cols8);
+    simd_row_identity4_8bpc_8rows,
+    adst8_1d_cols8
+);
 impl_4x8_transform!(
     inv_txfm_add_adst_identity_4x8_8bpc_avx2_inner,
-    simd_row_adst4_8bpc_8rows,identity8_1d_cols8);
+    simd_row_adst4_8bpc_8rows,
+    identity8_1d_cols8
+);
 impl_4x8_transform!(
     inv_txfm_add_identity_flipadst_4x8_8bpc_avx2_inner,
-    simd_row_identity4_8bpc_8rows,flipadst8_1d_cols8);
+    simd_row_identity4_8bpc_8rows,
+    flipadst8_1d_cols8
+);
 impl_4x8_transform!(
     inv_txfm_add_flipadst_identity_4x8_8bpc_avx2_inner,
-    simd_row_flipadst4_8bpc_8rows,identity8_1d_cols8);
+    simd_row_flipadst4_8bpc_8rows,
+    identity8_1d_cols8
+);
 impl_4x8_ffi_wrapper!(
     inv_txfm_add_identity_adst_4x8_8bpc_v3,
     inv_txfm_add_identity_adst_4x8_8bpc_avx2_inner
@@ -1290,16 +1350,24 @@ impl_4x8_ffi_wrapper!(
 // H_ADST, V_ADST, H_FLIPADST, V_FLIPADST for 8x4
 impl_8x4_transform!(
     inv_txfm_add_identity_adst_8x4_8bpc_avx2_inner,
-    simd_row_identity8_8bpc_4rows,adst4_1d_cols8);
+    simd_row_identity8_8bpc_4rows,
+    adst4_1d_cols8
+);
 impl_8x4_transform!(
     inv_txfm_add_adst_identity_8x4_8bpc_avx2_inner,
-    simd_row_adst8_8bpc_4rows,identity4_1d_cols8);
+    simd_row_adst8_8bpc_4rows,
+    identity4_1d_cols8
+);
 impl_8x4_transform!(
     inv_txfm_add_identity_flipadst_8x4_8bpc_avx2_inner,
-    simd_row_identity8_8bpc_4rows,flipadst4_1d_cols8);
+    simd_row_identity8_8bpc_4rows,
+    flipadst4_1d_cols8
+);
 impl_8x4_transform!(
     inv_txfm_add_flipadst_identity_8x4_8bpc_avx2_inner,
-    simd_row_flipadst8_8bpc_4rows,identity4_1d_cols8);
+    simd_row_flipadst8_8bpc_4rows,
+    identity4_1d_cols8
+);
 impl_8x4_ffi_wrapper!(
     inv_txfm_add_identity_adst_8x4_8bpc_v3,
     inv_txfm_add_identity_adst_8x4_8bpc_avx2_inner
@@ -1562,61 +1630,93 @@ macro_rules! impl_16x8_transform {
 // Generate 8x16 ADST inner functions
 impl_8x16_transform!(
     inv_txfm_add_adst_dct_8x16_8bpc_avx2_inner,
-    adst(simd_row_adst8_8bpc_8rows, false),dct16_1d_cols8);
+    adst(simd_row_adst8_8bpc_8rows, false),
+    dct16_1d_cols8
+);
 impl_8x16_transform!(
     inv_txfm_add_dct_adst_8x16_8bpc_avx2_inner,
-    simd_row_dct8_8bpc_8rows,adst16_1d_cols8);
+    simd_row_dct8_8bpc_8rows,
+    adst16_1d_cols8
+);
 impl_8x16_transform!(
     inv_txfm_add_adst_adst_8x16_8bpc_avx2_inner,
-    adst(simd_row_adst8_8bpc_8rows, false),adst16_1d_cols8);
+    adst(simd_row_adst8_8bpc_8rows, false),
+    adst16_1d_cols8
+);
 impl_8x16_transform!(
     inv_txfm_add_flipadst_dct_8x16_8bpc_avx2_inner,
-    adst(simd_row_adst8_8bpc_8rows, true),dct16_1d_cols8);
+    adst(simd_row_adst8_8bpc_8rows, true),
+    dct16_1d_cols8
+);
 impl_8x16_transform!(
     inv_txfm_add_dct_flipadst_8x16_8bpc_avx2_inner,
-    simd_row_dct8_8bpc_8rows,flipadst16_1d_cols8);
+    simd_row_dct8_8bpc_8rows,
+    flipadst16_1d_cols8
+);
 impl_8x16_transform!(
     inv_txfm_add_flipadst_flipadst_8x16_8bpc_avx2_inner,
-    adst(simd_row_adst8_8bpc_8rows, true),flipadst16_1d_cols8);
+    adst(simd_row_adst8_8bpc_8rows, true),
+    flipadst16_1d_cols8
+);
 impl_8x16_transform!(
     inv_txfm_add_adst_flipadst_8x16_8bpc_avx2_inner,
-    adst(simd_row_adst8_8bpc_8rows, false),flipadst16_1d_cols8);
+    adst(simd_row_adst8_8bpc_8rows, false),
+    flipadst16_1d_cols8
+);
 impl_8x16_transform!(
     inv_txfm_add_flipadst_adst_8x16_8bpc_avx2_inner,
-    adst(simd_row_adst8_8bpc_8rows, true),adst16_1d_cols8);
+    adst(simd_row_adst8_8bpc_8rows, true),
+    adst16_1d_cols8
+);
 
 // Generate 16x8 ADST inner functions
 impl_16x8_transform!(
     inv_txfm_add_adst_dct_16x8_8bpc_avx2_inner,
-    adst(simd_row_adst16_8bpc_8rows, false),dct8_1d_cols8);
+    adst(simd_row_adst16_8bpc_8rows, false),
+    dct8_1d_cols8
+);
 impl_16x8_transform!(
     inv_txfm_add_dct_adst_16x8_8bpc_avx2_inner,
-    simd_row_dct16_8bpc_8rows,adst8_1d_cols8);
+    simd_row_dct16_8bpc_8rows,
+    adst8_1d_cols8
+);
 impl_16x8_transform!(
     inv_txfm_add_adst_adst_16x8_8bpc_avx2_inner,
-    adst(simd_row_adst16_8bpc_8rows, false),adst8_1d_cols8);
+    adst(simd_row_adst16_8bpc_8rows, false),
+    adst8_1d_cols8
+);
 impl_16x8_transform!(
     inv_txfm_add_flipadst_dct_16x8_8bpc_avx2_inner,
-    adst(simd_row_adst16_8bpc_8rows, true),dct8_1d_cols8);
+    adst(simd_row_adst16_8bpc_8rows, true),
+    dct8_1d_cols8
+);
 impl_16x8_transform!(
     inv_txfm_add_dct_flipadst_16x8_8bpc_avx2_inner,
-    simd_row_dct16_8bpc_8rows,flipadst8_1d_cols8);
+    simd_row_dct16_8bpc_8rows,
+    flipadst8_1d_cols8
+);
 impl_16x8_transform!(
     inv_txfm_add_flipadst_flipadst_16x8_8bpc_avx2_inner,
-    adst(simd_row_adst16_8bpc_8rows, true),flipadst8_1d_cols8);
+    adst(simd_row_adst16_8bpc_8rows, true),
+    flipadst8_1d_cols8
+);
 impl_16x8_transform!(
     inv_txfm_add_adst_flipadst_16x8_8bpc_avx2_inner,
-    adst(simd_row_adst16_8bpc_8rows, false),flipadst8_1d_cols8);
+    adst(simd_row_adst16_8bpc_8rows, false),
+    flipadst8_1d_cols8
+);
 impl_16x8_transform!(
     inv_txfm_add_flipadst_adst_16x8_8bpc_avx2_inner,
-    adst(simd_row_adst16_8bpc_8rows, true),adst8_1d_cols8);
+    adst(simd_row_adst16_8bpc_8rows, true),
+    adst8_1d_cols8
+);
 
 /// FFI wrapper macro for 8x16 transforms
 macro_rules! impl_8x16_ffi_wrapper {
     ($name:ident, $inner:ident) => {
         #[cfg(target_arch = "x86_64")]
         #[archmage::rite(v3)]
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         pub unsafe extern "C" fn $name(
             dst_ptr: *mut DynPixel,
             dst_stride: isize,
@@ -1651,7 +1751,7 @@ macro_rules! impl_16x8_ffi_wrapper {
     ($name:ident, $inner:ident) => {
         #[cfg(target_arch = "x86_64")]
         #[archmage::rite(v3)]
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         pub unsafe extern "C" fn $name(
             dst_ptr: *mut DynPixel,
             dst_stride: isize,
@@ -1752,10 +1852,14 @@ impl_16x8_ffi_wrapper!(
 // IDTX for 8x16 and 16x8
 impl_8x16_transform!(
     inv_txfm_add_identity_identity_8x16_8bpc_avx2_inner,
-    simd_row_identity8_8bpc_8rows,identity16_1d_cols8);
+    simd_row_identity8_8bpc_8rows,
+    identity16_1d_cols8
+);
 impl_16x8_transform!(
     inv_txfm_add_identity_identity_16x8_8bpc_avx2_inner,
-    simd_row_identity16_8bpc_8rows,identity8_1d_cols8);
+    simd_row_identity16_8bpc_8rows,
+    identity8_1d_cols8
+);
 impl_8x16_ffi_wrapper!(
     inv_txfm_add_identity_identity_8x16_8bpc_v3,
     inv_txfm_add_identity_identity_8x16_8bpc_avx2_inner
@@ -1768,10 +1872,14 @@ impl_16x8_ffi_wrapper!(
 // H_DCT and V_DCT for 8x16
 impl_8x16_transform!(
     inv_txfm_add_identity_dct_8x16_8bpc_avx2_inner,
-    simd_row_identity8_8bpc_8rows,dct16_1d_cols8);
+    simd_row_identity8_8bpc_8rows,
+    dct16_1d_cols8
+);
 impl_8x16_transform!(
     inv_txfm_add_dct_identity_8x16_8bpc_avx2_inner,
-    simd_row_dct8_8bpc_8rows,identity16_1d_cols8);
+    simd_row_dct8_8bpc_8rows,
+    identity16_1d_cols8
+);
 impl_8x16_ffi_wrapper!(
     inv_txfm_add_identity_dct_8x16_8bpc_v3,
     inv_txfm_add_identity_dct_8x16_8bpc_avx2_inner
@@ -1784,10 +1892,14 @@ impl_8x16_ffi_wrapper!(
 // H_DCT and V_DCT for 16x8
 impl_16x8_transform!(
     inv_txfm_add_identity_dct_16x8_8bpc_avx2_inner,
-    simd_row_identity16_8bpc_8rows,dct8_1d_cols8);
+    simd_row_identity16_8bpc_8rows,
+    dct8_1d_cols8
+);
 impl_16x8_transform!(
     inv_txfm_add_dct_identity_16x8_8bpc_avx2_inner,
-    simd_row_dct16_8bpc_8rows,identity8_1d_cols8);
+    simd_row_dct16_8bpc_8rows,
+    identity8_1d_cols8
+);
 impl_16x8_ffi_wrapper!(
     inv_txfm_add_identity_dct_16x8_8bpc_v3,
     inv_txfm_add_identity_dct_16x8_8bpc_avx2_inner
@@ -1800,16 +1912,24 @@ impl_16x8_ffi_wrapper!(
 // H_ADST, V_ADST, H_FLIPADST, V_FLIPADST for 8x16
 impl_8x16_transform!(
     inv_txfm_add_identity_adst_8x16_8bpc_avx2_inner,
-    simd_row_identity8_8bpc_8rows,adst16_1d_cols8);
+    simd_row_identity8_8bpc_8rows,
+    adst16_1d_cols8
+);
 impl_8x16_transform!(
     inv_txfm_add_adst_identity_8x16_8bpc_avx2_inner,
-    adst(simd_row_adst8_8bpc_8rows, false),identity16_1d_cols8);
+    adst(simd_row_adst8_8bpc_8rows, false),
+    identity16_1d_cols8
+);
 impl_8x16_transform!(
     inv_txfm_add_identity_flipadst_8x16_8bpc_avx2_inner,
-    simd_row_identity8_8bpc_8rows,flipadst16_1d_cols8);
+    simd_row_identity8_8bpc_8rows,
+    flipadst16_1d_cols8
+);
 impl_8x16_transform!(
     inv_txfm_add_flipadst_identity_8x16_8bpc_avx2_inner,
-    adst(simd_row_adst8_8bpc_8rows, true),identity16_1d_cols8);
+    adst(simd_row_adst8_8bpc_8rows, true),
+    identity16_1d_cols8
+);
 impl_8x16_ffi_wrapper!(
     inv_txfm_add_identity_adst_8x16_8bpc_v3,
     inv_txfm_add_identity_adst_8x16_8bpc_avx2_inner
@@ -1830,16 +1950,24 @@ impl_8x16_ffi_wrapper!(
 // H_ADST, V_ADST, H_FLIPADST, V_FLIPADST for 16x8
 impl_16x8_transform!(
     inv_txfm_add_identity_adst_16x8_8bpc_avx2_inner,
-    simd_row_identity16_8bpc_8rows,adst8_1d_cols8);
+    simd_row_identity16_8bpc_8rows,
+    adst8_1d_cols8
+);
 impl_16x8_transform!(
     inv_txfm_add_adst_identity_16x8_8bpc_avx2_inner,
-    adst(simd_row_adst16_8bpc_8rows, false),identity8_1d_cols8);
+    adst(simd_row_adst16_8bpc_8rows, false),
+    identity8_1d_cols8
+);
 impl_16x8_transform!(
     inv_txfm_add_identity_flipadst_16x8_8bpc_avx2_inner,
-    simd_row_identity16_8bpc_8rows,flipadst8_1d_cols8);
+    simd_row_identity16_8bpc_8rows,
+    flipadst8_1d_cols8
+);
 impl_16x8_transform!(
     inv_txfm_add_flipadst_identity_16x8_8bpc_avx2_inner,
-    adst(simd_row_adst16_8bpc_8rows, true),identity8_1d_cols8);
+    adst(simd_row_adst16_8bpc_8rows, true),
+    identity8_1d_cols8
+);
 impl_16x8_ffi_wrapper!(
     inv_txfm_add_identity_adst_16x8_8bpc_v3,
     inv_txfm_add_identity_adst_16x8_8bpc_avx2_inner
@@ -1955,7 +2083,7 @@ fn inv_txfm_add_dct_dct_8x16_8bpc_avx2_inner(
 /// FFI wrapper for 8x16 DCT_DCT 8bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x16_8bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2103,7 +2231,7 @@ fn inv_txfm_add_dct_dct_16x8_8bpc_avx2_inner(
 /// FFI wrapper for 16x8 DCT_DCT 8bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x8_8bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2134,4 +2262,3 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x8_8bpc_v3(
         bitdepth_max,
     );
 }
-

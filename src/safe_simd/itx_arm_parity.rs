@@ -40,7 +40,7 @@
 // safe (non-`c-ffi`) mode — in `c-ffi` mode `wrap_buf` is zero-copy and there
 // is nothing to copy back. `asm` implies `c-ffi`, so this still excludes every
 // configuration the old gate did, plus `--features c-ffi` on its own.
-#![cfg(all(test, target_arch = "aarch64", not(feature = "c-ffi")))]
+#![cfg(all(test, target_arch = "aarch64", not(use_c_ffi)))]
 
 use crate::include::common::bitdepth::{BitDepth, BitDepth8, BitDepth16};
 use crate::include::dav1d::picture::Rav1dPictureDataComponent;

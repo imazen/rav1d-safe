@@ -446,7 +446,7 @@ impl<'a> ReconDst<'a> {
     /// band — used by the `asm` FFI paths, which take a raw picture pointer and
     /// therefore fall through to the Rust reference when the band is armed.
     #[inline(always)]
-    #[cfg_attr(not(feature = "asm"), allow(dead_code))]
+    #[cfg_attr(not(use_asm), allow(dead_code))]
     pub(crate) fn as_pic(&self) -> Option<PicOffset<'a>> {
         match self {
             Self::Pic(p) => Some(*p),
@@ -644,7 +644,7 @@ impl<'a> ReconSrc<'a> {
     }
 
     #[inline(always)]
-    #[cfg_attr(not(feature = "asm"), allow(dead_code))]
+    #[cfg_attr(not(use_asm), allow(dead_code))]
     pub(crate) fn as_pic(&self) -> Option<PicOffset<'a>> {
         match self {
             Self::Pic(p) => Some(*p),
@@ -852,7 +852,7 @@ pub(crate) fn frame_setup(c: &Rav1dContext, f: &mut Rav1dFrameData) {
     // The `asm`/`c-ffi` configuration keeps raw picture pointers across the
     // kernel boundary, which an owned band cannot supply; those dispatch arms
     // recover the tracked `PicOffset` and would panic on a band.
-    if cfg!(feature = "c-ffi") {
+    if cfg!(use_c_ffi) {
         return;
     }
     // `__simd_test` re-reads and restores the destination through

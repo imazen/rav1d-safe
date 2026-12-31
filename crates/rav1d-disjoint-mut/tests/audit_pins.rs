@@ -56,7 +56,10 @@ fn set_usable_len_refusal_names_the_overflow_in_every_profile() {
 /// Gated off under `miri` (matching `tests/lock_liveness_after_panic.rs`): filling all 65,536
 /// `u16` wide-record slots executes O(N^2) wide-list scans (~4.3e9 checks) and holds 65,543
 /// simultaneous borrows on byte 0, which exceeds Miri's 6h CI timeout on both models.
-#[cfg(not(any(feature = "untracked", feature = "__probe_count", miri)))]
+#[cfg(all(
+    any(not(feature = "untracked"), feature = "forbid-untracked"),
+    not(any(feature = "__probe_count", miri))
+))]
 #[test]
 fn capacity_refusal_leaves_no_stale_wide_record() {
     use rav1d_disjoint_mut::DisjointMut;

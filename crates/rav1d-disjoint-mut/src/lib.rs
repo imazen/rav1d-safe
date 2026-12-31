@@ -13,9 +13,15 @@
 //!
 //! For performance-critical code that has been audited for correctness, the
 //! [`DisjointMut::dangerously_unchecked()`] `unsafe` constructor skips runtime
-//! tracking. The `unsafe` boundary ensures that opting out of tracking is an
-//! explicit, auditable decision — not something that can happen via feature
-//! unification or accident.
+//! tracking for a single instance, and the opt-in `untracked` feature disables
+//! tracking across all instances (leaving slice bounds checks on, while making
+//! overlapping borrows undefined behavior).
+//!
+//! Because Cargo features are additive, applications can enable
+//! `forbid-untracked` to override `untracked` across the entire dependency
+//! graph so every safe constructor keeps runtime overlap tracking active.
+//! (`forbid-untracked` does not remove internal `unsafe` inside `DisjointMut`
+//! itself or disable the explicit `unsafe fn dangerously_unchecked()`.)
 //!
 //! # Example
 //!
@@ -78,7 +84,10 @@
 // `untracked` compiles the tracker but never reaches it (every accessor is a
 // compile-time `None`), so its machinery and the guards' bookkeeping fields are
 // dead by design in that configuration.
-#![cfg_attr(feature = "untracked", allow(dead_code))]
+#![cfg_attr(
+    all(feature = "untracked", not(feature = "forbid-untracked")),
+    allow(dead_code)
+)]
 
 // `untracked` is an OPT-IN mode, not a measurement
 // probe: every safe constructor's storage becomes `Unchecked`, so overlap
@@ -351,7 +360,7 @@ impl<T: ?Sized + AsMutPtr> Drop for BorrowCleanup<'_, T> {
         // This only fires on panic (mem::forget on success path).
         // Poison rather than clean up — the data structure is compromised.
         // `untracked`: parent is a const-None, gate the whole block.
-        #[cfg(not(feature = "untracked"))]
+        #[cfg(any(not(feature = "untracked"), feature = "forbid-untracked"))]
         if let Some(parent) = self.parent {
             parent.tracker.get().unwrap().poison();
         }
@@ -1031,7 +1040,11 @@ impl<T: ?Sized + AsMutPtr> DisjointMut<T> {
         // Under `untracked` there is no tracker (so `parent` is always `None`) but
         // the probe's own cross-worker scan is independent of it: that is the
         // overlap CENSUS for the race-tolerant mode.
-        let probe = if parent.is_some() || cfg!(feature = "untracked") {
+        let probe = if parent.is_some()
+            || cfg!(all(
+                feature = "untracked",
+                not(feature = "forbid-untracked")
+            )) {
             bounds_probe::acquire(
                 core::panic::Location::caller(),
                 self.as_mut_ptr() as usize,
@@ -1094,7 +1107,11 @@ impl<T: ?Sized + AsMutPtr> DisjointMut<T> {
         // Under `untracked` there is no tracker (so `parent` is always `None`) but
         // the probe's own cross-worker scan is independent of it: that is the
         // overlap CENSUS for the race-tolerant mode.
-        let probe = if parent.is_some() || cfg!(feature = "untracked") {
+        let probe = if parent.is_some()
+            || cfg!(all(
+                feature = "untracked",
+                not(feature = "forbid-untracked")
+            )) {
             bounds_probe::acquire(
                 core::panic::Location::caller(),
                 self.as_mut_ptr() as usize,
@@ -1575,9 +1592,9 @@ use tracker_count as checked;
 /// A no-op when the tracker is compiled out.
 #[inline]
 pub fn set_parallelism(n: usize) {
-    #[cfg(feature = "untracked")]
+    #[cfg(all(feature = "untracked", not(feature = "forbid-untracked")))]
     let _ = n;
-    #[cfg(not(feature = "untracked"))]
+    #[cfg(any(not(feature = "untracked"), feature = "forbid-untracked"))]
     checked::set_parallelism(n);
 }
 
@@ -1592,9 +1609,9 @@ pub fn set_parallelism(n: usize) {
 /// Monotone, and a no-op when the tracker is compiled out.
 #[inline]
 pub fn set_tile_concurrency(n: usize) {
-    #[cfg(feature = "untracked")]
+    #[cfg(all(feature = "untracked", not(feature = "forbid-untracked")))]
     let _ = n;
-    #[cfg(not(feature = "untracked"))]
+    #[cfg(any(not(feature = "untracked"), feature = "forbid-untracked"))]
     checked::set_tile_concurrency(n);
 }
 
@@ -1609,7 +1626,7 @@ impl<'a, T: ?Sized + AsMutPtr, V: ?Sized> Drop for DisjointMutGuard<'a, T, V> {
         // concurrency always implies a tracker-observed one.
         #[cfg(feature = "__probe_bounds")]
         bounds_probe::release(self.probe);
-        #[cfg(not(feature = "untracked"))]
+        #[cfg(any(not(feature = "untracked"), feature = "forbid-untracked"))]
         if let Some(parent) = self.parent {
             let tracker = parent.tracker.get().unwrap();
             // If the thread is panicking while we hold a mutable guard,
@@ -1628,7 +1645,7 @@ impl<'a, T: ?Sized + AsMutPtr, V: ?Sized> Drop for DisjointImmutGuard<'a, T, V> 
     fn drop(&mut self) {
         #[cfg(feature = "__probe_bounds")]
         bounds_probe::release(self.probe);
-        #[cfg(not(feature = "untracked"))]
+        #[cfg(any(not(feature = "untracked"), feature = "forbid-untracked"))]
         if let Some(parent) = self.parent {
             parent.tracker.get().unwrap().remove(self.borrow_id);
         }
@@ -1726,7 +1743,7 @@ impl<'a, T: ?Sized + AsMutPtr, V> DisjointImmutRectGuard<'a, T, V> {
 
 impl<'a, T: ?Sized + AsMutPtr, V> Drop for DisjointImmutRectGuard<'a, T, V> {
     fn drop(&mut self) {
-        #[cfg(not(feature = "untracked"))]
+        #[cfg(any(not(feature = "untracked"), feature = "forbid-untracked"))]
         if let Some(parent) = self.parent {
             parent.tracker.get().unwrap().remove(self.borrow_id);
         }
@@ -1809,7 +1826,7 @@ impl<'a, T: ?Sized + AsMutPtr, V> DisjointMutRectGuard<'a, T, V> {
 
 impl<'a, T: ?Sized + AsMutPtr, V> Drop for DisjointMutRectGuard<'a, T, V> {
     fn drop(&mut self) {
-        #[cfg(not(feature = "untracked"))]
+        #[cfg(any(not(feature = "untracked"), feature = "forbid-untracked"))]
         if let Some(parent) = self.parent {
             let tracker = parent.tracker.get().unwrap();
             // A panic while an exclusive guard is live may leave the data
@@ -2674,7 +2691,7 @@ fn test_overlapping_immut() {
     assert_eq!(guard1[2], guard2[0]);
 }
 
-#[cfg(not(feature = "untracked"))]
+#[cfg(any(not(feature = "untracked"), feature = "forbid-untracked"))]
 #[test]
 #[should_panic]
 fn test_overlapping_mut() {
@@ -2750,7 +2767,7 @@ fn test_dangerously_unchecked_skips_tracking() {
     let _g2 = v.index_mut(25..75); // overlaps with g1 — only safe because this is a test
 }
 
-#[cfg(not(feature = "untracked"))]
+#[cfg(any(not(feature = "untracked"), feature = "forbid-untracked"))]
 #[test]
 fn test_new_always_tracked() {
     use alloc::vec;

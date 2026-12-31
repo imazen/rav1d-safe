@@ -17,9 +17,9 @@ use crate::include::dav1d::headers::Rav1dWarpedMotionParams;
 use crate::include::dav1d::headers::Rav1dWarpedMotionType;
 use crate::include::dav1d::picture::PicOffset;
 use crate::include::dav1d::picture::Rav1dPictureDataComponent;
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 use crate::include::dav1d::picture::recycle_scratch_component;
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 use crate::include::dav1d::picture::take_scratch_component;
 
 use crate::src::cdef_apply::rav1d_cdef_brow;
@@ -32,7 +32,7 @@ use crate::src::in_range::InRange;
 use crate::src::internal::Bxy;
 use crate::src::internal::Cf;
 use crate::src::internal::CodedBlockInfo;
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 use crate::src::internal::EMU_EDGE_LEN;
 use crate::src::internal::Rav1dContext;
 use crate::src::internal::Rav1dFrameData;
@@ -97,7 +97,7 @@ use crate::src::msac::{
 #[cfg(all(target_arch = "x86_64", not(asm_msac)))]
 use crate::src::msac::{msac_update_cdf_v1, msac_update_cdf_v3};
 use crate::src::picture::Rav1dThreadPicture;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::pixels::Pixels as _;
 use crate::src::scan::dav1d_scans;
 use crate::src::strided::Strided as _;
@@ -1911,7 +1911,7 @@ enum MaybeTempPixels<'a, TmpStride> {
 /// Keeps the whole `Rav1dPictureDataComponent` — Vec *and* BorrowTracker —
 /// in the thread-local pool so reuse costs a `reset_scratch`, not a
 /// `TrackerStorage::eager` zero-init per block.
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 fn pooled_scratch_component<BD: BitDepth>(
     len_px: usize,
     stride_px: usize,
@@ -1931,7 +1931,7 @@ fn pooled_scratch_component<BD: BitDepth>(
 /// [`crate::include::dav1d::picture::recycle_scratch_component`].
 fn emu_edge_component<BD: BitDepth>(
     f: &Rav1dFrameData,
-    #[cfg_attr(not(feature = "c-ffi"), allow(unused_variables))] emu_edge: &mut ScratchEmuEdge,
+    #[cfg_attr(not(use_c_ffi), allow(unused_variables))] emu_edge: &mut ScratchEmuEdge,
     bw: isize,
     bh: isize,
     iw: isize,
@@ -1941,7 +1941,7 @@ fn emu_edge_component<BD: BitDepth>(
     ref_data: &Rav1dPictureDataComponent,
     stride_px: usize,
 ) -> Rav1dPictureDataComponent {
-    #[cfg(not(feature = "c-ffi"))]
+    #[cfg(not(use_c_ffi))]
     {
         let mut comp = pooled_scratch_component::<BD>(EMU_EDGE_LEN, stride_px);
         let dst: &mut [BD::Pixel; EMU_EDGE_LEN] =
@@ -1952,7 +1952,7 @@ fn emu_edge_component<BD: BitDepth>(
             .call::<BD>(bw, bh, iw, ih, x, y, dst, stride_px, ref_data);
         comp
     }
-    #[cfg(feature = "c-ffi")]
+    #[cfg(use_c_ffi)]
     {
         let dst = emu_edge.buf_mut::<BD>();
         f.dsp
@@ -1965,7 +1965,7 @@ fn emu_edge_component<BD: BitDepth>(
 
 /// Return a scratch component to the thread-local pool. Under c-ffi the
 /// component borrows a POD scratch array; dropping it is enough.
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 fn recycle_scratch_component(_comp: Rav1dPictureDataComponent) {}
 
 fn mc<BD: BitDepth>(
@@ -2157,7 +2157,7 @@ fn obmc<BD: BitDepth>(
     // c-ffi: MC writes lap in place through the wrapped pointer.
     // Default build: MC dst is a pooled-scratch component; blend reads it via
     // `usable_pixels` — no wrap/copy-back round-trip per overlap block.
-    #[cfg(feature = "c-ffi")]
+    #[cfg(use_c_ffi)]
     let lap = scratch.lap_inter.lap_mut::<BD>();
     let ss_ver = (pl != 0 && f.cur.p.layout == Rav1dPixelLayout::I420) as c_int;
     let ss_hor = (pl != 0 && f.cur.p.layout != Rav1dPixelLayout::I444) as c_int;
@@ -2180,9 +2180,9 @@ fn obmc<BD: BitDepth>(
                 let ow4 = cmp::min(step4, b_dim[0]);
                 let oh4 = cmp::min(b_dim[1], 16) >> 1;
                 let stride_px = ow4 as usize * h_mul as usize;
-                #[cfg(feature = "c-ffi")]
+                #[cfg(use_c_ffi)]
                 let lap_component = Rav1dPictureDataComponent::wrap_buf::<BD>(lap, stride_px);
-                #[cfg(not(feature = "c-ffi"))]
+                #[cfg(not(use_c_ffi))]
                 let mut lap_component = pooled_scratch_component::<BD>(SCRATCH_LAP_LEN, stride_px);
                 mc::<BD>(
                     f,
@@ -2205,9 +2205,9 @@ fn obmc<BD: BitDepth>(
                     dav1d_filter_2d[ta.filter[1][(bx4 + x + 1) as usize].get() as usize]
                         [ta.filter[0][(bx4 + x + 1) as usize].get() as usize],
                 )?;
-                #[cfg(feature = "c-ffi")]
+                #[cfg(use_c_ffi)]
                 let lap_px: &[BD::Pixel; SCRATCH_LAP_LEN] = lap;
-                #[cfg(not(feature = "c-ffi"))]
+                #[cfg(not(use_c_ffi))]
                 let lap_px: &[BD::Pixel; SCRATCH_LAP_LEN] =
                     lap_component.usable_pixels::<BD>().try_into().unwrap();
                 f.dsp.mc.blend_h.call::<BD>(
@@ -2244,9 +2244,9 @@ fn obmc<BD: BitDepth>(
                 let lf0 = t.l.filter[0][(by4 + y + 1) as usize].get() as usize;
                 let left_filter_2d = dav1d_filter_2d[lf1][lf0];
                 let stride_px = ow4 as usize * h_mul as usize;
-                #[cfg(feature = "c-ffi")]
+                #[cfg(use_c_ffi)]
                 let lap_component = Rav1dPictureDataComponent::wrap_buf::<BD>(lap, stride_px);
-                #[cfg(not(feature = "c-ffi"))]
+                #[cfg(not(use_c_ffi))]
                 let mut lap_component = pooled_scratch_component::<BD>(SCRATCH_LAP_LEN, stride_px);
                 mc::<BD>(
                     f,
@@ -2268,9 +2268,9 @@ fn obmc<BD: BitDepth>(
                     l_r.r#ref.r#ref[0] as usize - 1,
                     left_filter_2d,
                 )?;
-                #[cfg(feature = "c-ffi")]
+                #[cfg(use_c_ffi)]
                 let lap_px: &[BD::Pixel; SCRATCH_LAP_LEN] = lap;
-                #[cfg(not(feature = "c-ffi"))]
+                #[cfg(not(use_c_ffi))]
                 let lap_px: &[BD::Pixel; SCRATCH_LAP_LEN] =
                     lap_component.usable_pixels::<BD>().try_into().unwrap();
                 f.dsp.mc.blend_v.call::<BD>(
@@ -3444,11 +3444,11 @@ pub(crate) fn rav1d_recon_b_inter<BD: BitDepth>(
                 bd,
             );
             let stride_px = 4 * bw4 as usize;
-            #[cfg(feature = "c-ffi")]
+            #[cfg(use_c_ffi)]
             let tmp = interintra_edge_pal.interintra.buf_mut::<BD>();
-            #[cfg(feature = "c-ffi")]
+            #[cfg(use_c_ffi)]
             let tmp_component = Rav1dPictureDataComponent::wrap_buf::<BD>(tmp, stride_px);
-            #[cfg(not(feature = "c-ffi"))]
+            #[cfg(not(use_c_ffi))]
             let mut tmp_component =
                 pooled_scratch_component::<BD>(SCRATCH_INTER_INTRA_BUF_LEN, stride_px);
             f.dsp.ipred.intra_pred[m as usize].call(
@@ -3474,9 +3474,9 @@ pub(crate) fn rav1d_recon_b_inter<BD: BitDepth>(
                     dav1d_wedge_masks[bs as usize][0][0][inter.nd.one_d.wedge_idx as usize]
                 }
             };
-            #[cfg(feature = "c-ffi")]
+            #[cfg(use_c_ffi)]
             let tmp_px: &[BD::Pixel; SCRATCH_INTER_INTRA_BUF_LEN] = tmp;
-            #[cfg(not(feature = "c-ffi"))]
+            #[cfg(not(use_c_ffi))]
             let tmp_px: &[BD::Pixel; SCRATCH_INTER_INTRA_BUF_LEN] =
                 tmp_component.usable_pixels::<BD>().try_into().unwrap();
             f.dsp
@@ -3741,12 +3741,12 @@ pub(crate) fn rav1d_recon_b_inter<BD: BitDepth>(
                             bd,
                         );
                         let stride_px = 4 * cbw4 as usize;
-                        #[cfg(feature = "c-ffi")]
+                        #[cfg(use_c_ffi)]
                         let tmp = interintra_edge_pal.interintra.buf_mut::<BD>();
-                        #[cfg(feature = "c-ffi")]
+                        #[cfg(use_c_ffi)]
                         let tmp_component =
                             Rav1dPictureDataComponent::wrap_buf::<BD>(tmp, stride_px);
-                        #[cfg(not(feature = "c-ffi"))]
+                        #[cfg(not(use_c_ffi))]
                         let mut tmp_component =
                             pooled_scratch_component::<BD>(SCRATCH_INTER_INTRA_BUF_LEN, stride_px);
                         f.dsp.ipred.intra_pred[m as usize].call(
@@ -3764,10 +3764,10 @@ pub(crate) fn rav1d_recon_b_inter<BD: BitDepth>(
                             0,
                             bd,
                         );
-                        #[cfg(feature = "c-ffi")]
+                        #[cfg(use_c_ffi)]
                         let tmp_px: &[BD::Pixel;
                              SCRATCH_INTER_INTRA_BUF_LEN] = tmp;
-                        #[cfg(not(feature = "c-ffi"))]
+                        #[cfg(not(use_c_ffi))]
                         let tmp_px: &[BD::Pixel;
                              SCRATCH_INTER_INTRA_BUF_LEN] =
                             tmp_component.usable_pixels::<BD>().try_into().unwrap();

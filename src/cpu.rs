@@ -1,7 +1,4 @@
-#![cfg_attr(
-    not(any(feature = "asm", feature = "partial_asm")),
-    forbid(unsafe_code)
-)]
+#![cfg_attr(not(any(use_asm, use_partial_asm)), forbid(unsafe_code))]
 use crate::src::const_fn::const_for;
 use bitflags::bitflags;
 use std::ffi::c_uint;
@@ -148,7 +145,7 @@ impl CpuFlags {
             }
 
             // Slow gather detection requires raw_cpuid
-            #[cfg(any(feature = "asm", feature = "partial_asm"))]
+            #[cfg(any(use_asm, use_partial_asm))]
             {
                 /// Detect Excavator, Zen, Zen+, Zen 2, Zen 3, Zen 3+, Zen 4.
                 fn is_slow_gather() -> Option<()> {
@@ -463,7 +460,7 @@ pub fn rav1d_set_cpu_flags_mask(mask: c_uint) {
     rav1d_cpu_flags_mask.store(mask, Ordering::SeqCst);
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[unsafe(no_mangle)]
 #[cold]
 pub extern "C" fn dav1d_set_cpu_flags_mask(mask: c_uint) {

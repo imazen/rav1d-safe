@@ -1,4 +1,4 @@
-#![cfg_attr(not(feature = "asm"), forbid(unsafe_code))]
+#![cfg_attr(not(use_asm), forbid(unsafe_code))]
 use crate::include::common::bitdepth::AsPrimitive;
 use crate::include::common::bitdepth::BPC;
 use crate::include::common::bitdepth::BitDepth;
@@ -14,7 +14,7 @@ use crate::src::owned_recon::ReconSrc;
 /// configuration (see [`crate::src::owned_recon`]); the `asm` feature implies
 /// `c-ffi`, which declines. So the `asm` dispatch arms may recover the tracked
 /// picture offset unconditionally.
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 const OWNED_BAND_DECLINES_UNDER_C_FFI: &str = "owned recon band is never armed under `c-ffi`/`asm`";
 use crate::src::cpu::CpuFlags;
 use crate::src::enum_map::enum_map;
@@ -22,36 +22,36 @@ use crate::src::enum_map::enum_map_ty;
 use crate::src::ffi_safe::FFISafe;
 use crate::src::internal::SCRATCH_AC_TXTP_LEN;
 use crate::src::internal::SCRATCH_EDGE_LEN;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::levels::DC_128_PRED;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::levels::DC_PRED;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::levels::FILTER_PRED;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::levels::HOR_PRED;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::levels::LEFT_DC_PRED;
 use crate::src::levels::N_IMPL_INTRA_PRED_MODES;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::levels::PAETH_PRED;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::levels::SMOOTH_H_PRED;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::levels::SMOOTH_PRED;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::levels::SMOOTH_V_PRED;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::levels::TOP_DC_PRED;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::levels::VERT_PRED;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::levels::Z1_PRED;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::levels::Z2_PRED;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::levels::Z3_PRED;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::strided::Strided as _;
 use crate::src::tables::FLT_INCR;
 use crate::src::tables::dav1d_dr_intra_derivative;
@@ -64,7 +64,7 @@ type ptrdiff_t = isize;
 use std::cmp;
 use std::ffi::c_int;
 use std::ffi::c_uint;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use std::slice;
 use strum::FromRepr;
 use zerocopy::FromBytes;
@@ -72,13 +72,10 @@ use zerocopy::IntoBytes;
 
 use crate::src::enum_map::DefaultValue;
 
-#[cfg(all(
-    feature = "asm",
-    not(any(target_arch = "riscv64", target_arch = "riscv32"))
-))]
+#[cfg(all(use_asm, not(any(target_arch = "riscv64", target_arch = "riscv32"))))]
 use crate::include::common::bitdepth::bd_fn;
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 use crate::include::common::bitdepth::bpc_fn;
 
 wrap_fn_ptr!(pub unsafe extern "C" fn angular_ipred(
@@ -115,7 +112,7 @@ fn ipred_scalar_forced() -> bool {
 /// Direct dispatch for intra prediction - bypasses function pointer table.
 /// Selects optimal SIMD implementation at runtime based on CPU features.
 /// `mode`: prediction mode index (0-13)
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn intra_pred_direct<BD: BitDepth>(
     mode: usize,
     dst: &mut ReconDst<'_>,
@@ -146,7 +143,7 @@ fn intra_pred_direct<BD: BitDepth>(
         return;
     }
 
-    #[cfg(all(feature = "asm", target_arch = "aarch64"))]
+    #[cfg(all(use_asm, target_arch = "aarch64"))]
     if crate::src::safe_simd::ipred_arm::intra_pred_dispatch::<BD>(
         mode,
         dst,
@@ -251,7 +248,7 @@ impl angular_ipred::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let _ = mode;
                 let dst = dst.as_pic().expect(OWNED_BAND_DECLINES_UNDER_C_FFI);
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
@@ -308,7 +305,7 @@ wrap_fn_ptr!(pub unsafe extern "C" fn cfl_ac(
 /// Direct dispatch for CFL AC - bypasses function pointer table.
 /// Tries safe_simd AVX2 first (8bpc only); falls back to scalar.
 /// `layout`: pixel layout subsampling variant
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn cfl_ac_direct<BD: BitDepth>(
     layout: Rav1dPixelLayoutSubSampled,
     ac: &mut [i16; SCRATCH_AC_TXTP_LEN],
@@ -374,7 +371,7 @@ impl cfl_ac::Fn {
         ch: c_int,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let _ = layout;
                 let y = y.as_pic().expect(OWNED_BAND_DECLINES_UNDER_C_FFI);
                 let y_ptr = y.as_ptr::<BD>().cast();
@@ -406,7 +403,7 @@ wrap_fn_ptr!(pub unsafe extern "C" fn cfl_pred(
 /// Direct dispatch for CFL prediction - bypasses function pointer table.
 /// No safe_simd implementations exist, so this dispatches to scalar fallback.
 /// `mode`: CFL pred mode index (DC_PRED=0, DC_128_PRED=5, TOP_DC_PRED=4, LEFT_DC_PRED=3)
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn cfl_pred_direct<BD: BitDepth>(
     mode: usize,
     dst: &mut ReconDst<'_>,
@@ -454,7 +451,7 @@ impl cfl_pred::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let _ = mode;
                 let dst = dst.as_pic().expect(OWNED_BAND_DECLINES_UNDER_C_FFI);
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
@@ -507,7 +504,7 @@ wrap_fn_ptr!(pub unsafe extern "C" fn pal_pred(
 
 /// Direct dispatch for palette prediction - bypasses function pointer table.
 /// No safe_simd implementations exist, so this dispatches to scalar fallback.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn pal_pred_direct<BD: BitDepth>(
     dst: &mut ReconDst<'_>,
     pal: &[BD::Pixel; 8],
@@ -529,7 +526,7 @@ impl pal_pred::Fn {
         h: c_int,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 // SAFETY: `DisjointMut` is unchecked for asm `fn`s,
                 // but passed through as an extra arg for the fallback `fn`.
                 let dst = dst.as_pic().expect(OWNED_BAND_DECLINES_UNDER_C_FFI);
@@ -580,7 +577,7 @@ fn splat_dc<BD: BitDepth>(dst: &mut ReconDst<'_>, width: c_int, height: c_int, d
 /// Test-only alias for the scalar CfL oracle, so the aarch64 parity sweep in
 /// `safe_simd::ipred_arm` compares against the *real* reference rather than a
 /// transcription of it.
-#[cfg(all(test, target_arch = "aarch64", not(feature = "asm")))]
+#[cfg(all(test, target_arch = "aarch64", not(use_asm)))]
 pub(crate) fn cfl_pred_scalar_for_test<BD: BitDepth>(
     dst: &mut ReconDst<'_>,
     width: c_int,
@@ -706,7 +703,7 @@ impl DcGen {
 /// `topleft_ptr` must be a pointer into an array of length [`SCRATCH_EDGE_LEN`]
 /// and is `topleft_off` elements from the beginning of the array. This should
 /// be guaranteed by the logic in `angular_ipred::call`.
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 unsafe fn reconstruct_topleft<'a, BD: BitDepth>(
     topleft_ptr: *const DynPixel,
     topleft_off: usize,
@@ -723,7 +720,7 @@ unsafe fn reconstruct_topleft<'a, BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`angular_ipred::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn ipred_dc_c_erased<BD: BitDepth, const DC_GEN: u8>(
     _dst_ptr: *mut DynPixel,
@@ -753,7 +750,7 @@ unsafe extern "C" fn ipred_dc_c_erased<BD: BitDepth, const DC_GEN: u8>(
 /// # Safety
 ///
 /// Must be called by [`cfl_pred::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn ipred_cfl_c_erased<BD: BitDepth, const DC_GEN: u8>(
     _dst_ptr: *mut DynPixel,
@@ -782,7 +779,7 @@ unsafe extern "C" fn ipred_cfl_c_erased<BD: BitDepth, const DC_GEN: u8>(
 /// # Safety
 ///
 /// Must be called by [`angular_ipred::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn ipred_dc_128_c_erased<BD: BitDepth>(
     _dst_ptr: *mut DynPixel,
@@ -808,7 +805,7 @@ unsafe extern "C" fn ipred_dc_128_c_erased<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`cfl_pred::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn ipred_cfl_128_c_erased<BD: BitDepth>(
     _dst_ptr: *mut DynPixel,
@@ -848,7 +845,7 @@ fn ipred_v_rust<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`angular_ipred::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn ipred_v_c_erased<BD: BitDepth>(
     _dst_ptr: *mut DynPixel,
@@ -889,7 +886,7 @@ fn ipred_h_rust<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`angular_ipred::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn ipred_h_c_erased<BD: BitDepth>(
     _dst_ptr: *mut DynPixel,
@@ -947,7 +944,7 @@ fn ipred_paeth_rust<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`angular_ipred::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn ipred_paeth_c_erased<BD: BitDepth>(
     _dst_ptr: *mut DynPixel,
@@ -998,7 +995,7 @@ fn ipred_smooth_rust<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`angular_ipred::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn ipred_smooth_c_erased<BD: BitDepth>(
     _dst_ptr: *mut DynPixel,
@@ -1045,7 +1042,7 @@ fn ipred_smooth_v_rust<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`angular_ipred::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn ipred_smooth_v_c_erased<BD: BitDepth>(
     _dst_ptr: *mut DynPixel,
@@ -1092,7 +1089,7 @@ fn ipred_smooth_h_rust<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`angular_ipred::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn ipred_smooth_h_c_erased<BD: BitDepth>(
     _dst_ptr: *mut DynPixel,
@@ -1528,7 +1525,7 @@ fn ipred_z3_rust<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`angular_ipred::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn ipred_z_c_erased<BD: BitDepth, const Z: usize>(
     _dst_ptr: *mut DynPixel,
@@ -1630,7 +1627,7 @@ fn ipred_filter_rust<BD: BitDepth>(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 unsafe extern "C" fn ipred_filter_c_erased<BD: BitDepth>(
     _dst_ptr: *mut DynPixel,
     _stride: ptrdiff_t,
@@ -1666,7 +1663,7 @@ unsafe extern "C" fn ipred_filter_c_erased<BD: BitDepth>(
 /// Test-only alias for the scalar `cfl_ac` oracle, so the aarch64 parity sweep
 /// in `safe_simd::ipred_arm` compares against the *real* reference rather than
 /// a transcription of it.
-#[cfg(all(test, target_arch = "aarch64", not(feature = "asm")))]
+#[cfg(all(test, target_arch = "aarch64", not(use_asm)))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn cfl_ac_scalar_for_test<BD: BitDepth>(
     ac: &mut [i16; SCRATCH_AC_TXTP_LEN],
@@ -1770,7 +1767,7 @@ fn cfl_ac_rust<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`cfl_ac::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn cfl_ac_c_erased<BD: BitDepth, const IS_SS_HOR: bool, const IS_SS_VER: bool>(
     ac: &mut [i16; SCRATCH_AC_TXTP_LEN],
@@ -1821,7 +1818,7 @@ fn pal_pred_rust<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`pal_pred::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn pal_pred_c_erased<BD: BitDepth>(
     _dst_ptr: *mut DynPixel,
@@ -1842,7 +1839,7 @@ unsafe extern "C" fn pal_pred_c_erased<BD: BitDepth>(
     pal_pred_rust::<BD>(dst, pal, idx, w, h)
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 mod neon {
     use super::*;
 
@@ -2404,7 +2401,7 @@ mod neon {
 impl Rav1dIntraPredDSPContext {
     pub const fn default<BD: BitDepth>() -> Self {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 Self {
                     intra_pred: {
                         let mut a = [DefaultValue::DEFAULT; N_IMPL_INTRA_PRED_MODES];
@@ -2460,7 +2457,7 @@ impl Rav1dIntraPredDSPContext {
         }
     }
 
-    #[cfg(all(feature = "asm", any(target_arch = "x86", target_arch = "x86_64")))]
+    #[cfg(all(use_asm, any(target_arch = "x86", target_arch = "x86_64")))]
     #[inline(always)]
     const fn init_x86<BD: BitDepth>(mut self, flags: CpuFlags) -> Self {
         if !flags.contains(CpuFlags::SSSE3) {
@@ -2592,7 +2589,7 @@ impl Rav1dIntraPredDSPContext {
         self
     }
 
-    #[cfg(all(feature = "asm", any(target_arch = "arm", target_arch = "aarch64")))]
+    #[cfg(all(use_asm, any(target_arch = "arm", target_arch = "aarch64")))]
     #[inline(always)]
     const fn init_arm<BD: BitDepth>(mut self, flags: CpuFlags) -> Self {
         if !flags.contains(CpuFlags::NEON) {
@@ -2647,7 +2644,7 @@ impl Rav1dIntraPredDSPContext {
     }
 
     #[inline(always)]
-    #[cfg(feature = "asm")]
+    #[cfg(use_asm)]
     const fn init<BD: BitDepth>(self, flags: CpuFlags) -> Self {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
@@ -2666,7 +2663,7 @@ impl Rav1dIntraPredDSPContext {
     }
 
     #[inline(always)]
-    #[cfg(not(feature = "asm"))]
+    #[cfg(not(use_asm))]
     const fn init<BD: BitDepth>(self, flags: CpuFlags) -> Self {
         #[allow(unreachable_code)] // Reachable on some #[cfg]s.
         {
@@ -2675,12 +2672,12 @@ impl Rav1dIntraPredDSPContext {
         }
     }
 
-    #[cfg(feature = "asm")]
+    #[cfg(use_asm)]
     pub const fn new<BD: BitDepth>(flags: CpuFlags) -> Self {
         Self::default::<BD>().init::<BD>(flags)
     }
 
-    #[cfg(not(feature = "asm"))]
+    #[cfg(not(use_asm))]
     pub const fn new<BD: BitDepth>(flags: CpuFlags) -> Self {
         Self::default::<BD>().init::<BD>(flags)
     }

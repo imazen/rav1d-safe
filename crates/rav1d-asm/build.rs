@@ -1,6 +1,10 @@
+#![forbid(unsafe_code)]
 #![deny(clippy::all)]
 
-#[cfg(any(feature = "asm", feature = "partial_asm"))]
+#[cfg(all(
+    any(feature = "asm", feature = "partial_asm"),
+    not(feature = "forbid-unsafe")
+))]
 mod asm {
     use std::collections::HashSet;
     use std::env;
@@ -365,7 +369,10 @@ mod asm {
 }
 
 fn main() {
-    #[cfg(any(feature = "asm", feature = "partial_asm"))]
+    #[cfg(all(
+        any(feature = "asm", feature = "partial_asm"),
+        not(feature = "forbid-unsafe")
+    ))]
     {
         asm::main();
     }

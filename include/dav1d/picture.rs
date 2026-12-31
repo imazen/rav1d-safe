@@ -374,7 +374,7 @@ pub(crate) fn recycle_compact_scratch(buf: Vec<u8>) {
     });
 }
 
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 thread_local! {
     /// Reusable scratch components (emu-edge / lap / interintra `tmp`).
     ///
@@ -396,7 +396,7 @@ thread_local! {
 /// re-purposed in place via [`Rav1dPictureDataComponent::reset_scratch`];
 /// `PicBuf`'s usable region shrinks to the request while the allocation
 /// (and its tracker) stay.
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 pub(crate) fn take_scratch_component<BD: BitDepth>(
     usable_px: usize,
     stride_px: usize,
@@ -424,7 +424,7 @@ pub(crate) fn take_scratch_component<BD: BitDepth>(
 /// Return a scratch component to the pool — fills an empty slot, else
 /// replaces the smallest pooled allocation. Dropping is always a correct
 /// fallback; pooling is purely allocation reuse.
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 pub(crate) fn recycle_scratch_component(mut comp: Rav1dPictureDataComponent) {
     let comp_len = comp.scratch_storage_len();
     SCRATCH_COMPONENT_POOL.with(|c| {
@@ -502,7 +502,7 @@ pub fn with_pixel_guard_mut<BD: BitDepth, R>(
     any(debug_assertions, feature = "__probe_sites", feature = "__probe_usage"),
     track_caller
 )]
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 pub(crate) fn with_cdef_guard_mut<BD: BitDepth, R>(
     pic: &crate::src::with_offset::WithOffset<&Rav1dPictureDataComponent>,
     w: usize,
@@ -554,9 +554,9 @@ pub fn with_pixel_guard_immut<BD: BitDepth, R>(
         f(bytes, offset, stride)
     }
 }
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use crate::include::common::validate::validate_input;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use crate::include::dav1d::common::Dav1dDataProps;
 use crate::include::dav1d::common::Rav1dDataProps;
 use crate::include::dav1d::headers::DRav1d;
@@ -570,49 +570,49 @@ use crate::include::dav1d::headers::Rav1dITUTT35;
 use crate::include::dav1d::headers::Rav1dMasteringDisplay;
 use crate::include::dav1d::headers::Rav1dPixelLayout;
 use crate::include::dav1d::headers::Rav1dSequenceHeader;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use crate::src::assume::assume;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use crate::src::c_arc::RawArc;
 use crate::src::disjoint_mut::DisjointImmutGuard;
 use crate::src::disjoint_mut::DisjointMut;
 use crate::src::disjoint_mut::DisjointMutGuard;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use crate::src::disjoint_mut::ExternalAsMutPtr;
 use crate::src::disjoint_mut::SliceBounds;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use crate::src::error::Dav1dResult;
 use crate::src::error::Rav1dError;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use crate::src::error::Rav1dError::EINVAL;
 use crate::src::error::Rav1dResult;
 use crate::src::mem::MemPool;
 use crate::src::mem::PictureBudget;
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 use crate::src::mem::PictureReservation;
 #[cfg(asm_fn_ptrs)]
 use crate::src::pixels::Pixels;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use crate::src::send_sync_non_null::SendSyncNonNull;
 use crate::src::strided::Strided;
 use crate::src::with_offset::WithOffset;
 #[allow(non_camel_case_types)]
 type ptrdiff_t = isize;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[allow(non_camel_case_types)]
 type uintptr_t = usize;
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 use rav1d_disjoint_mut::PicBuf;
 use std::array;
 use std::ffi::c_int;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::ffi::c_void;
 use std::iter;
 use std::mem;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::ptr::NonNull;
 use std::sync::Arc;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use to_method::To as _;
 use zerocopy::FromBytes;
 use zerocopy::Immutable;
@@ -637,12 +637,12 @@ pub const DAV1D_PICTURE_ALIGNMENT: usize = RAV1D_PICTURE_ALIGNMENT;
 /// 2. **Borrowed scratch buffers** (`wrap_buf`): Points into a `&mut [BD::Pixel]`
 ///    that outlives the component. These are single-threaded temporaries in
 ///    `recon.rs` — they are never shared across threads.
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[derive(Clone, Copy)]
 #[repr(transparent)]
 struct PicDataPtr(SendSyncNonNull<u8>);
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[allow(unsafe_code)]
 impl PicDataPtr {
     /// Create a dangling pointer with [`RAV1D_PICTURE_ALIGNMENT`] alignment.
@@ -719,7 +719,7 @@ impl From<Rav1dPictureParameters> for Dav1dPictureParameters {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[derive(Default)]
 #[repr(C)]
 pub struct Dav1dPicture {
@@ -764,7 +764,7 @@ const RAV1D_PICTURE_MULTIPLE: usize = 64 * 64;
 ///
 /// For c-ffi: a struct with raw pointer, length, and stride (supports C allocator callbacks).
 /// Without c-ffi: aliases [`StridedBuf`] from the disjoint-mut crate (all unsafe confined there).
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 pub struct Rav1dPictureDataComponentInner {
     /// A ptr to the start of this slice of `BitDepth::Pixel`s*,
     /// even if [`Self::stride`] is negative.
@@ -784,10 +784,10 @@ pub struct Rav1dPictureDataComponentInner {
 /// Without c-ffi, the inner buffer is a [`PicBuf`] from the disjoint-mut crate.
 /// All unsafe for `AsMutPtr` is confined to that crate. Stride is stored separately
 /// in [`Rav1dPictureDataComponent`].
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 pub type Rav1dPictureDataComponentInner = PicBuf;
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl Rav1dPictureDataComponentInner {
     /// `len` and `stride` are in terms of [`u8`] bytes.
     ///
@@ -862,7 +862,7 @@ impl Rav1dPictureDataComponentInner {
 }
 
 // SAFETY: We only store the raw pointer (via PicDataPtr), so we never materialize a `&mut`.
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[allow(unsafe_code)]
 unsafe impl ExternalAsMutPtr for Rav1dPictureDataComponentInner {
     type Target = u8;
@@ -928,13 +928,13 @@ impl PictureThreading {
 ///
 /// For c-ffi: stride is stored inside the inner type.
 /// Without c-ffi: stride is stored alongside the [`DisjointMut<PicBuf>`].
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 pub struct Rav1dPictureDataComponent {
     data: DisjointMut<Rav1dPictureDataComponentInner>,
     threading: Option<PictureThreading>,
 }
 
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 pub struct Rav1dPictureDataComponent {
     data: DisjointMut<Rav1dPictureDataComponentInner>,
     stride: isize,
@@ -946,13 +946,15 @@ impl Rav1dPictureDataComponent {
     /// allocations install a policy while still exclusively owned.
     #[inline(always)]
     pub(crate) fn uses_row_guards(&self) -> bool {
-        // `untracked`: overlap is not tracked, so the compact copy-in/write-back
-        // path (which exists only to avoid reserving overlapping ranges, and to
-        // keep stale copied bytes out of a neighbour's write set) is pure cost.
-        // Take the zero-copy in-place guards at every thread count.
-        #[cfg(feature = "untracked")]
-        return false;
-        #[cfg(not(feature = "untracked"))]
+        // `untracked` (when not overridden by `rav1d-disjoint-mut/forbid-untracked`):
+        // overlap is not tracked, so the compact copy-in/write-back path (which exists
+        // only to avoid reserving overlapping ranges, and to keep stale copied bytes out
+        // of a neighbour's write set) is pure cost. Checking `is_checked()` constant-folds
+        // to `false` under effective `untracked` and stays `true` if another crate enables
+        // `rav1d-disjoint-mut/forbid-untracked` without `rav1d-safe/forbid-unsafe`.
+        if !self.data.is_checked() {
+            return false;
+        }
         self.threading
             // Per-row guards (and the compact copy that goes with them) exist to
             // stop two tile workers' strided HULLS colliding over the gap bytes of
@@ -970,12 +972,12 @@ impl Rav1dPictureDataComponent {
     /// shards of the rows they cover. Measured on real 4K inter footage at 4 threads
     /// this is 0.49-0.64x the time of the hull; on SMALL planes (one shard anyway)
     /// the hull is cheaper (480p/720p regress 9-19% with exact rows), hence the size
-    /// gate. Always false under `untracked`.
+    /// gate. Always false under effective `untracked`.
     #[inline(always)]
     pub(crate) fn uses_exact_rows(&self) -> bool {
-        #[cfg(feature = "untracked")]
-        return false;
-        #[cfg(not(feature = "untracked"))]
+        if !self.data.is_checked() {
+            return false;
+        }
         self.threading.is_some_and(|p| p.exact_rows)
     }
 
@@ -1013,7 +1015,7 @@ impl Rav1dPictureDataComponent {
 
     /// Construct from parts. For c-ffi, stride is inside inner.
     /// For non-c-ffi, stride is stored separately.
-    #[cfg(feature = "c-ffi")]
+    #[cfg(use_c_ffi)]
     fn from_parts(inner: Rav1dPictureDataComponentInner, _stride: isize) -> Self {
         let mut this = Self {
             data: crate::src::disjoint_mut::dm_new(inner),
@@ -1028,7 +1030,7 @@ impl Rav1dPictureDataComponent {
         this
     }
 
-    #[cfg(not(feature = "c-ffi"))]
+    #[cfg(not(use_c_ffi))]
     pub(crate) fn from_parts(inner: Rav1dPictureDataComponentInner, stride: isize) -> Self {
         let mut this = Self {
             data: crate::src::disjoint_mut::dm_new(inner),
@@ -1048,7 +1050,7 @@ impl Rav1dPictureDataComponent {
     /// Returns `Some(vec)` for owned allocations (from `alloc_picture_data`),
     /// `None` for borrowed scratch buffers (from `wrap_buf`).
     /// Used by [`Rav1dPictureData::drop`] to return buffers to the memory pool.
-    #[cfg(not(feature = "c-ffi"))]
+    #[cfg(not(use_c_ffi))]
     pub(crate) fn take_buf(&mut self) -> Option<Vec<u8>> {
         self.data.get_mut().take_buf()
     }
@@ -1071,7 +1073,7 @@ impl Rav1dPictureDataComponent {
     ///
     /// `usable_px * size_of::<BD::Pixel>()` must be a multiple of
     /// `RAV1D_PICTURE_GUARANTEED_MULTIPLE`, matching `wrap_buf`'s invariant.
-    #[cfg(not(feature = "c-ffi"))]
+    #[cfg(not(use_c_ffi))]
     pub(crate) fn wrap_owned_scratch<BD: BitDepth>(
         mut vec: Vec<u8>,
         usable_px: usize,
@@ -1092,21 +1094,21 @@ impl Rav1dPictureDataComponent {
 
     /// Mutable access to the usable region as pixels. Fill the scratch through
     /// this before lending `&self` to a consumer.
-    #[cfg(not(feature = "c-ffi"))]
+    #[cfg(not(use_c_ffi))]
     pub(crate) fn usable_pixels_mut<BD: BitDepth>(&mut self) -> &mut [BD::Pixel] {
         zerocopy::FromBytes::mut_from_bytes(self.data.get_mut().as_usable_bytes_mut()).unwrap()
     }
 
     /// Read the usable region as pixels — e.g. to feed a blend kernel directly
     /// instead of `copy_pixels_to`-ing back into a POD scratch array.
-    #[cfg(not(feature = "c-ffi"))]
+    #[cfg(not(use_c_ffi))]
     pub(crate) fn usable_pixels<BD: BitDepth>(&mut self) -> &[BD::Pixel] {
         zerocopy::FromBytes::ref_from_bytes(self.data.get_mut().as_usable_bytes()).unwrap()
     }
 
     /// Backing allocation size in bytes — the capacity bound for
     /// [`Self::reset_scratch`].
-    #[cfg(not(feature = "c-ffi"))]
+    #[cfg(not(use_c_ffi))]
     pub(crate) fn scratch_storage_len(&mut self) -> usize {
         self.data.get_mut().storage_len()
     }
@@ -1118,7 +1120,7 @@ impl Rav1dPictureDataComponent {
     /// block-shift derivation only chooses granularity, and `&mut self`
     /// guarantees no guard is outstanding while boundaries move (see
     /// `DisjointMut::declare_row_stride`).
-    #[cfg(not(feature = "c-ffi"))]
+    #[cfg(not(use_c_ffi))]
     pub(crate) fn reset_scratch<BD: BitDepth>(&mut self, usable_px: usize, stride_px: usize) {
         self.data
             .get_mut()
@@ -1155,7 +1157,7 @@ impl Rav1dPictureDataComponent {
     pub fn wrap_buf<BD: BitDepth>(buf: &mut [BD::Pixel], stride: usize) -> Self {
         let stride_bytes = (stride * mem::size_of::<BD::Pixel>()) as isize;
         cfg_if::cfg_if! {
-            if #[cfg(feature = "c-ffi")] {
+            if #[cfg(use_c_ffi)] {
                 let inner = Rav1dPictureDataComponentInner::wrap_buf::<BD>(buf, stride);
             } else {
                 let buf_bytes = IntoBytes::as_bytes(buf);
@@ -1176,7 +1178,7 @@ impl Rav1dPictureDataComponent {
     ///
     /// Used after MC/ipred writes into a copy-backed scratch component
     /// to retrieve the results for subsequent operations (e.g., blend).
-    #[cfg(not(feature = "c-ffi"))]
+    #[cfg(not(use_c_ffi))]
     pub fn copy_pixels_to<BD: BitDepth>(&self, dst: &mut [BD::Pixel]) {
         let n = self.pixel_len::<BD>();
         let guard = self.slice::<BD, _>(..);
@@ -1195,7 +1197,7 @@ impl Pixels for Rav1dPictureDataComponent {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[allow(unsafe_code)]
 impl Strided for Rav1dPictureDataComponent {
     fn stride(&self) -> isize {
@@ -1204,7 +1206,7 @@ impl Strided for Rav1dPictureDataComponent {
     }
 }
 
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 impl Strided for Rav1dPictureDataComponent {
     fn stride(&self) -> isize {
         self.stride
@@ -1245,7 +1247,7 @@ impl Rav1dPictureDataComponent {
     /// Strided ptr to [`u8`] bytes.
     ///
     /// Only used by asm (mc emu_edge) and c-ffi (Dav1dPicture conversion).
-    #[cfg(any(feature = "asm", feature = "c-ffi"))]
+    #[cfg(any(use_asm, use_c_ffi))]
     #[allow(unsafe_code)]
     fn as_strided_byte_mut_ptr(&self) -> *mut u8 {
         let ptr = self.dm().as_mut_ptr();
@@ -1262,7 +1264,7 @@ impl Rav1dPictureDataComponent {
     }
 
     /// Strided ptr to `BitDepth::Pixel`s.
-    #[cfg(any(feature = "asm", feature = "c-ffi"))]
+    #[cfg(any(use_asm, use_c_ffi))]
     #[allow(unsafe_code)]
     pub fn as_strided_mut_ptr<BD: BitDepth>(&self) -> *mut BD::Pixel {
         // SAFETY: Transmutation is safe because we verify this with `zerocopy` in `Self::slice`.
@@ -1270,13 +1272,13 @@ impl Rav1dPictureDataComponent {
     }
 
     /// Strided ptr to `BitDepth::Pixel`s.
-    #[cfg(feature = "asm")]
+    #[cfg(use_asm)]
     #[allow(unsafe_code)]
     pub fn as_strided_ptr<BD: BitDepth>(&self) -> *const BD::Pixel {
         self.as_strided_mut_ptr::<BD>().cast_const()
     }
 
-    #[cfg(feature = "c-ffi")]
+    #[cfg(use_c_ffi)]
     fn as_dav1d(&self) -> Option<NonNull<c_void>> {
         if self.byte_len() == 0 {
             None
@@ -1518,7 +1520,7 @@ impl<'a> Rav1dPictureDataComponentOffset<'a> {
         any(debug_assertions, feature = "__probe_sites", feature = "__probe_usage"),
         track_caller
     )]
-    #[cfg(all(target_arch = "x86_64", not(feature = "asm")))]
+    #[cfg(all(target_arch = "x86_64", not(use_asm)))]
     fn cdef_block_mut<BD: BitDepth>(&self, w: usize, h: usize) -> BlockMut<'a, BD> {
         use zerocopy::IntoBytes;
         if w != 0
@@ -2170,14 +2172,14 @@ impl<'a> Rav1dPictureDataComponentOffset<'a> {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 pub struct Rav1dPictureData {
     pub data: [Rav1dPictureDataComponent; 3],
     pub(crate) allocator_data: Option<SendSyncNonNull<c_void>>,
     pub(crate) allocator: Rav1dPicAllocator,
 }
 
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 pub struct Rav1dPictureData {
     pub data: [Rav1dPictureDataComponent; 3],
     pub(crate) allocator: Rav1dPicAllocator,
@@ -2185,7 +2187,7 @@ pub struct Rav1dPictureData {
     reservation: Option<PictureReservation>,
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl Drop for Rav1dPictureData {
     fn drop(&mut self) {
         let Self {
@@ -2197,7 +2199,7 @@ impl Drop for Rav1dPictureData {
     }
 }
 
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 impl Drop for Rav1dPictureData {
     fn drop(&mut self) {
         for component in &mut self.data {
@@ -2233,7 +2235,7 @@ pub(crate) struct Rav1dPicture {
     pub itut_t35: Arc<DRav1d<Box<[Rav1dITUTT35]>, Box<[Dav1dITUTT35]>>>,
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl From<Dav1dPicture> for Rav1dPicture {
     fn from(value: Dav1dPicture) -> Self {
         let Dav1dPicture {
@@ -2297,7 +2299,7 @@ impl From<Dav1dPicture> for Rav1dPicture {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl From<Rav1dPicture> for Dav1dPicture {
     fn from(value: Rav1dPicture) -> Self {
         let Rav1dPicture {
@@ -2360,7 +2362,7 @@ impl Rav1dPicture {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[derive(Clone)]
 #[repr(C)]
 pub struct Dav1dPicAllocator {
@@ -2479,7 +2481,7 @@ pub struct Dav1dPicAllocator {
     >,
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[derive(Clone)]
 #[repr(C)]
 pub(crate) struct Rav1dPicAllocator {
@@ -2527,14 +2529,14 @@ pub(crate) struct Rav1dPicAllocator {
 }
 
 /// Safe picture allocator using per-plane `Vec<u8>` buffers from a shared pool.
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 #[derive(Clone, Default)]
 pub(crate) struct Rav1dPicAllocator {
     pub(crate) pool: Arc<MemPool<u8>>,
     pub(crate) budget: Option<Arc<PictureBudget>>,
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl TryFrom<Dav1dPicAllocator> for Rav1dPicAllocator {
     type Error = Rav1dError;
 
@@ -2554,7 +2556,7 @@ impl TryFrom<Dav1dPicAllocator> for Rav1dPicAllocator {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl From<Rav1dPicAllocator> for Dav1dPicAllocator {
     fn from(value: Rav1dPicAllocator) -> Self {
         let Rav1dPicAllocator {
@@ -2572,7 +2574,7 @@ impl From<Rav1dPicAllocator> for Dav1dPicAllocator {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl Rav1dPicAllocator {
     pub(crate) fn with_limit(limit: Option<usize>) -> Self {
         Self {
@@ -2657,7 +2659,7 @@ impl Rav1dPicAllocator {
     }
 }
 
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 impl Rav1dPicAllocator {
     pub(crate) fn with_limit(limit: Option<usize>) -> Self {
         Self {
@@ -2798,7 +2800,7 @@ enum BlockMutStorage<'a, BD: BitDepth> {
     /// through fresh per-row guards.
     Compact { buf: Vec<u8> },
     /// CDEF scratch with its exact destination rows reserved until write-back.
-    #[cfg(all(target_arch = "x86_64", not(feature = "asm")))]
+    #[cfg(all(target_arch = "x86_64", not(use_asm)))]
     Retained {
         buf: Vec<u8>,
         guard:
@@ -2847,7 +2849,7 @@ impl<'a, BD: BitDepth> BlockMut<'a, BD> {
         match &mut self.storage {
             BlockMutStorage::Direct { guard } => guard.as_mut_bytes(),
             BlockMutStorage::Compact { buf } => buf.as_mut_slice(),
-            #[cfg(all(target_arch = "x86_64", not(feature = "asm")))]
+            #[cfg(all(target_arch = "x86_64", not(use_asm)))]
             BlockMutStorage::Retained { buf, .. } => buf.as_mut_slice(),
         }
     }
@@ -2857,7 +2859,7 @@ impl<BD: BitDepth> Drop for BlockMut<'_, BD> {
     fn drop(&mut self) {
         match &mut self.storage {
             BlockMutStorage::Direct { .. } => {}
-            #[cfg(all(target_arch = "x86_64", not(feature = "asm")))]
+            #[cfg(all(target_arch = "x86_64", not(use_asm)))]
             BlockMutStorage::Retained { buf, guard } => {
                 use zerocopy::IntoBytes;
                 let stride = self.w * core::mem::size_of::<BD::Pixel>();
@@ -2883,7 +2885,7 @@ impl<BD: BitDepth> Drop for BlockMut<'_, BD> {
     }
 }
 
-#[cfg(all(test, target_arch = "x86_64", not(feature = "untracked")))]
+#[cfg(all(test, target_arch = "x86_64", not(use_untracked)))]
 mod retained_cdef_tests {
     use super::*;
     use crate::include::common::bitdepth::{AsPrimitive, BitDepth8, BitDepth16};
@@ -3076,7 +3078,7 @@ mod tile_threading_latch_tests {
 // These assert what the borrow TRACKER reserved, so they cannot run in an
 // `untracked` build (which `asm` implies) — tracking is compiled out there and
 // the tests' own anti-vacuity assertion correctly fires.
-#[cfg(all(test, not(feature = "untracked")))]
+#[cfg(all(test, not(use_untracked)))]
 mod row_guard_policy_tests {
     use super::{
         Rav1dPictureDataComponent, Rav1dPictureDataComponentInner, set_tile_threading,

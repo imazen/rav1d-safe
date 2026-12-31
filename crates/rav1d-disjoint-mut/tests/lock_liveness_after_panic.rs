@@ -11,7 +11,11 @@
 //! Records of forgotten guards stay reserved by design (conservative), so the first borrow in
 //! sequence 1 is still refused as an overlap; what must hold is that the refusal is an
 //! ordinary one and that the instance remains usable afterwards.
-#![cfg(all(not(feature = "untracked"), not(feature = "__probe_count"), not(miri)))]
+#![cfg(all(
+    any(not(feature = "untracked"), feature = "forbid-untracked"),
+    not(feature = "__probe_count"),
+    not(miri)
+))]
 #![forbid(unsafe_code)]
 
 use rav1d_disjoint_mut::DisjointMut;

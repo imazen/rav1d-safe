@@ -27,7 +27,7 @@
 //! they are compatible with `#![forbid(unsafe_code)]` in calling modules.
 
 // forbid(unsafe_code) except in the `asm` build, whose FFI helpers need unsafe.
-#![cfg_attr(not(feature = "asm"), forbid(unsafe_code))]
+#![cfg_attr(not(use_asm), forbid(unsafe_code))]
 
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Ref};
 
@@ -386,7 +386,7 @@ pub fn reinterpret_ref<Src: IntoBytes + Immutable, Dst: FromBytes + KnownLayout 
 /// - `ptr` must be valid for the strided w×h region
 /// - For positive stride: `ptr[0 .. (h-1)*stride + w]` must be valid
 /// - For negative stride: `ptr[(h-1)*stride .. w]` must be valid
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[inline(always)]
 pub unsafe fn strided_slice_from_ptr<'a, T>(
     ptr: *mut T,

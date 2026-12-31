@@ -923,7 +923,7 @@ fn cdef_find_dir_simd_16bpc(
 
 // Test module gated behind `asm` because calling #[target_feature] functions
 // from a non-target_feature context requires unsafe, which is forbidden in default build.
-#[cfg(all(test, feature = "asm"))]
+#[cfg(all(test, use_asm))]
 #[allow(unsafe_code)]
 mod tests {
     use super::*;
@@ -1474,7 +1474,7 @@ fn cdef_filter_8x8_8bpc_avx2_inner(
 }
 
 /// FFI wrapper for CDEF 8x8 8bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn cdef_filter_8x8_8bpc_avx2(
     _dst_ptr: *mut DynPixel,
@@ -1582,7 +1582,7 @@ fn cdef_filter_4x8_8bpc_avx2_inner(
 }
 
 /// FFI wrapper for CDEF 4x8 8bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn cdef_filter_4x8_8bpc_avx2(
     _dst_ptr: *mut DynPixel,
@@ -1690,7 +1690,7 @@ fn cdef_filter_4x4_8bpc_avx2_inner(
 }
 
 /// FFI wrapper for CDEF 4x4 8bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn cdef_filter_4x4_8bpc_avx2(
     _dst_ptr: *mut DynPixel,
@@ -1727,7 +1727,7 @@ pub unsafe extern "C" fn cdef_filter_4x4_8bpc_avx2(
 }
 
 /// CDEF direction finding for 8bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn cdef_find_dir_8bpc_avx2(
     _dst_ptr: *const DynPixel,
@@ -2399,7 +2399,7 @@ fn cdef_filter_4x4_16bpc_avx2_inner(
 }
 
 /// FFI wrapper for CDEF filter 8x8 16bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn cdef_filter_8x8_16bpc_avx2(
     _dst_ptr: *mut DynPixel,
@@ -2437,7 +2437,7 @@ pub unsafe extern "C" fn cdef_filter_8x8_16bpc_avx2(
 }
 
 /// FFI wrapper for CDEF filter 4x8 16bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn cdef_filter_4x8_16bpc_avx2(
     _dst_ptr: *mut DynPixel,
@@ -2475,7 +2475,7 @@ pub unsafe extern "C" fn cdef_filter_4x8_16bpc_avx2(
 }
 
 /// FFI wrapper for CDEF filter 4x4 16bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn cdef_filter_4x4_16bpc_avx2(
     _dst_ptr: *mut DynPixel,
@@ -2513,7 +2513,7 @@ pub unsafe extern "C" fn cdef_filter_4x4_16bpc_avx2(
 }
 
 /// FFI wrapper for cdef_find_dir 16bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn cdef_find_dir_16bpc_v3(
     _dst_ptr: *const DynPixel,
@@ -2702,7 +2702,7 @@ pub fn cdef_dir_dispatch<BD: BitDepth>(
 ///
 /// `dst`/`bottom`-Pic fixtures are built with `from_parts` so the stride can
 /// be negative — `wrap_buf` only produces non-negative strides.
-#[cfg(all(test, not(feature = "c-ffi")))]
+#[cfg(all(test, not(use_c_ffi)))]
 mod padding_parity_tests {
     use super::*;
     use crate::include::common::bitdepth::BitDepth8;
@@ -3002,12 +3002,12 @@ mod padding_parity_tests {
     fn rect_guard_arms_with_declared_stride() {
         let mut declared = line_buf(LINE_ROWS, 32, true, 7);
         let mut undeclared = line_buf(LINE_ROWS, 32, false, 7);
-        #[cfg(not(feature = "untracked"))]
+        #[cfg(not(use_untracked))]
         {
             assert!(declared.index_rect_as::<u8>(8, 12, 2, 32).is_some());
             assert!(undeclared.index_rect_as::<u8>(8, 12, 2, 32).is_none());
         }
-        #[cfg(feature = "untracked")]
+        #[cfg(use_untracked)]
         {
             // No tracker exists to require a declared stride; valid rectangle
             // geometry and element bounds are still checked.
@@ -3173,6 +3173,6 @@ mod padding_parity_tests {
     }
 }
 
-#[cfg(all(test, target_arch = "x86_64", not(feature = "c-ffi")))]
+#[cfg(all(test, target_arch = "x86_64", not(use_c_ffi)))]
 #[path = "cdef_direction_cost_tests.rs"]
 mod direction_cost_tests;

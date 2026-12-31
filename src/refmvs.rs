@@ -10,10 +10,10 @@ use crate::src::align::AlignedVec64;
 use crate::src::cpu::CpuFlags;
 use crate::src::disjoint_mut::DisjointMut;
 use crate::src::disjoint_mut::DisjointMutArcSlice;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::disjoint_mut::DisjointMutGuard;
 use crate::src::disjoint_mut::DisjointMutSlice;
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 use crate::src::enum_map::DefaultValue;
 use crate::src::env::fix_mv_precision;
 use crate::src::env::get_gmv_2d;
@@ -31,7 +31,7 @@ use std::cmp;
 use std::marker::PhantomData;
 use std::mem;
 use std::ptr;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use std::slice;
 use zerocopy::FromBytes;
 use zerocopy::FromZeros;
@@ -193,7 +193,7 @@ wrap_fn_ptr!(pub(crate) unsafe extern "C" fn load_tmvs(
 
 /// Direct dispatch for load_tmvs - bypasses function pointer table.
 /// No SIMD implementations exist; always calls scalar fallback.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn load_tmvs_direct(
     rf: &RefMvsFrame,
     _rp: &Option<DisjointMutArcSlice<RefMvsTemporalBlock>>,
@@ -275,7 +275,7 @@ impl load_tmvs::Fn {
         row_end8: i32,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let RefMvsFrame {
                     iw4,
                     ih4,
@@ -373,7 +373,7 @@ wrap_fn_ptr!(pub unsafe extern "C" fn save_tmvs(
 
 /// Direct dispatch for save_tmvs - bypasses function pointer table.
 /// No SIMD implementations exist; always calls scalar fallback.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn save_tmvs_direct(
     rt: &RefmvsTile,
     rf: &RefMvsFrame,
@@ -420,7 +420,7 @@ impl save_tmvs::Fn {
         let rp = rp.as_ref().unwrap();
 
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let row_end8 = cmp::min(row_end8, rf.ih8);
                 let col_end8 = cmp::min(col_end8, rf.iw8);
                 let stride = rf.rp_stride as usize;
@@ -487,7 +487,7 @@ wrap_fn_ptr!(pub unsafe extern "C" fn splat_mv(
 ) -> ());
 
 impl splat_mv::Fn {
-    #[cfg_attr(feature = "asm", allow(unsafe_code))]
+    #[cfg_attr(use_asm, allow(unsafe_code))]
     pub fn call(
         &self,
         rf: &RefMvsFrame,
@@ -502,7 +502,7 @@ impl splat_mv::Fn {
         let r_indices = &rt.r[offset..][..bh4];
 
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 type Guard<'a> = DisjointMutGuard<'a, AlignedVec64<RefMvsBlock>, [RefMvsBlock]>;
 
                 // The asm kernel needs every row pointer live across one call,
@@ -1489,7 +1489,7 @@ pub(crate) fn rav1d_refmvs_tile_sbrow_init(
 /// # Safety
 ///
 /// Must be called by [`load_tmvs::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn load_tmvs_c(
     rf: &AsmRefMvsFrame,
@@ -1623,7 +1623,7 @@ fn load_tmvs_rust(
 /// # Safety
 ///
 /// Must be called by [`save_tmvs::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn save_tmvs_c(
     _rp: *mut RefMvsTemporalBlock,
@@ -1813,7 +1813,7 @@ pub(crate) fn rav1d_refmvs_init_frame(
 /// # Safety
 ///
 /// Must be called by [`splat_mv::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn splat_mv_c(
     rr: *mut *mut RefMvsBlock,
@@ -1842,7 +1842,7 @@ fn splat_mv_rust<'a>(rr: impl Iterator<Item = &'a mut [RefMvsBlock]>, rmv: &Alig
 impl Rav1dRefmvsDSPContext {
     pub const fn default() -> Self {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 Self {
                     load_tmvs: load_tmvs::Fn::new(load_tmvs_c),
                     save_tmvs: save_tmvs::Fn::new(save_tmvs_c),
@@ -1858,7 +1858,7 @@ impl Rav1dRefmvsDSPContext {
         }
     }
 
-    #[cfg(all(feature = "asm", any(target_arch = "x86", target_arch = "x86_64")))]
+    #[cfg(all(use_asm, any(target_arch = "x86", target_arch = "x86_64")))]
     #[inline(always)]
     const fn init_x86(mut self, flags: CpuFlags) -> Self {
         if !flags.contains(CpuFlags::SSE2) {
@@ -1899,7 +1899,7 @@ impl Rav1dRefmvsDSPContext {
         self
     }
 
-    #[cfg(all(feature = "asm", any(target_arch = "arm", target_arch = "aarch64")))]
+    #[cfg(all(use_asm, any(target_arch = "arm", target_arch = "aarch64")))]
     #[inline(always)]
     const fn init_arm(mut self, flags: CpuFlags) -> Self {
         if !flags.contains(CpuFlags::NEON) {
@@ -1919,7 +1919,7 @@ impl Rav1dRefmvsDSPContext {
 
     #[inline(always)]
     const fn init(self, flags: CpuFlags) -> Self {
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         {
             #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
             {

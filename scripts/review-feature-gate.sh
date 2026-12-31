@@ -36,3 +36,16 @@ if ! cargo test -p rav1d-disjoint-mut --test soundness -- --list 2>/dev/null | g
   echo "FAIL: the tracked soundness suite is not present in a default build" >&2; exit 1
 fi
 echo "PASS: tracked soundness suite present"
+
+if ! cargo test -p rav1d-disjoint-mut --features untracked,forbid-untracked --test soundness -- --list 2>/dev/null | grep -Fq 'test_overlapping_mut_panics'; then
+  echo "FAIL: forbid-untracked did not restore tracked soundness suite over untracked" >&2; exit 1
+fi
+echo "PASS: forbid-untracked restores tracked soundness suite over untracked"
+
+if ! cargo tree -e features -i rav1d-disjoint-mut -p rav1d-safe --features asm,forbid-unsafe 2>/dev/null | grep -Fq 'feature "forbid-untracked"'; then
+  echo "FAIL: rav1d-safe/forbid-unsafe did not enable rav1d-disjoint-mut/forbid-untracked" >&2; exit 1
+fi
+if ! cargo tree -e features -i rav1d-asm -p rav1d-safe --features asm,forbid-unsafe 2>/dev/null | grep -Fq 'feature "forbid-unsafe"'; then
+  echo "FAIL: rav1d-safe/forbid-unsafe did not enable rav1d-asm/forbid-unsafe" >&2; exit 1
+fi
+echo "PASS: rav1d-safe/forbid-unsafe propagates overrides to rav1d-asm and rav1d-disjoint-mut"

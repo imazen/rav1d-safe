@@ -182,7 +182,7 @@ fn picture_budget_native_grain_refusal_reset_and_retained_output() {
 /// exercises bounded allocation, `EPICLIMIT` error-path reclamation of
 /// `Dav1dPicture` header `RawArc`s, retained copy-allocator budget sharing,
 /// and release order under `c-ffi`.
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[test]
 fn picture_budget_alloc_refusal_and_copy_reclaims_headers() {
     let seq_hdr = Arc::new(

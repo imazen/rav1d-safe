@@ -4,21 +4,15 @@
 //! The value is 12 bytes (RefMvsBlock) stored in a 16-byte aligned wrapper.
 //! Uses 16-byte stores at stride 12, with R_PAD ensuring safe overwrite.
 
-#![cfg_attr(
-    not(any(feature = "asm", feature = "c-ffi", feature = "partial_asm")),
-    forbid(unsafe_code)
-)]
-#![cfg_attr(
-    any(feature = "asm", feature = "c-ffi", feature = "partial_asm"),
-    deny(unsafe_code)
-)]
+#![cfg_attr(not(any(use_asm, use_c_ffi, use_partial_asm)), forbid(unsafe_code))]
+#![cfg_attr(any(use_asm, use_c_ffi, use_partial_asm), deny(unsafe_code))]
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 use std::arch::x86_64::*;
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::align::Align16;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::refmvs::RefMvsBlock;
 
 /// AVX2 implementation of splat_mv.
@@ -29,7 +23,7 @@ use crate::src::refmvs::RefMvsBlock;
 /// RefMvsBlock is 12 bytes. We use 16-byte unaligned stores at stride 12,
 /// which safely overwrites 4 bytes into the next element (or padding at end).
 /// The R_PAD allocation padding ensures we don't write out of bounds.
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 #[allow(unsafe_code)]
 pub unsafe extern "C" fn splat_mv_avx2(

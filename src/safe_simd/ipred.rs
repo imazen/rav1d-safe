@@ -1,12 +1,6 @@
 //! Safe SIMD implementations of intra prediction functions
-#![cfg_attr(
-    not(any(feature = "asm", feature = "c-ffi", feature = "partial_asm")),
-    forbid(unsafe_code)
-)]
-#![cfg_attr(
-    any(feature = "asm", feature = "c-ffi", feature = "partial_asm"),
-    deny(unsafe_code)
-)]
+#![cfg_attr(not(any(use_asm, use_c_ffi, use_partial_asm)), forbid(unsafe_code))]
+#![cfg_attr(any(use_asm, use_c_ffi, use_partial_asm), deny(unsafe_code))]
 //!
 //! Replaces hand-written assembly with safe Rust intrinsics.
 //!
@@ -337,7 +331,7 @@ fn ipred_dc_128_8bpc_inner(
     fill_block_u8(dst.as_mut_slice(), dst_base, stride, width, height, 128);
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_dc_128_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -532,7 +526,7 @@ fn ipred_v_8bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_v_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -590,7 +584,7 @@ fn ipred_h_8bpc_inner(
     });
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_h_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -741,7 +735,7 @@ fn ipred_dc_8bpc_inner(
     fill_block_u8(dst.as_mut_slice(), dst_base, stride, width, height, dc_val);
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_dc_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -798,7 +792,7 @@ fn ipred_dc_top_8bpc_inner(
     fill_block_u8(dst.as_mut_slice(), dst_base, stride, width, height, dc_val);
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_dc_top_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -855,7 +849,7 @@ fn ipred_dc_left_8bpc_inner(
     fill_block_u8(dst.as_mut_slice(), dst_base, stride, width, height, dc_val);
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_dc_left_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -1326,7 +1320,7 @@ fn ipred_paeth_8bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_paeth_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -1490,7 +1484,7 @@ fn ipred_smooth_8bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_smooth_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -1617,7 +1611,7 @@ fn ipred_smooth_v_8bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_smooth_v_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -1743,7 +1737,7 @@ fn ipred_smooth_h_8bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_smooth_h_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -1892,7 +1886,7 @@ fn ipred_filter_8bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_filter_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -2163,7 +2157,7 @@ fn ipred_z1_8bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_z1_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -3218,7 +3212,7 @@ fn ipred_z2_8bpc_v4x_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_z2_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -3651,7 +3645,7 @@ fn ipred_z3_8bpc_v4x_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_z3_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -3697,7 +3691,7 @@ fn compute_ipred_buf_len(stride: isize, width: usize, height: usize) -> usize {
 /// The topleft pointer points to the center pixel of a scratch edge buffer.
 /// We need both positive offsets (top row) and negative offsets (left column).
 /// Returns (slice, offset_of_center_in_slice).
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 unsafe fn compute_topleft_slice<'a>(
     tl_ptr: *const u8,
     width: usize,
@@ -3766,7 +3760,7 @@ fn ipred_dc_128_16bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_dc_128_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -3847,7 +3841,7 @@ fn ipred_v_16bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_v_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -3935,7 +3929,7 @@ fn ipred_h_16bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_h_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -4313,7 +4307,7 @@ fn ipred_dc_16bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_dc_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -4393,7 +4387,7 @@ fn ipred_dc_top_16bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_dc_top_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -4473,7 +4467,7 @@ fn ipred_dc_left_16bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_dc_left_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -4866,7 +4860,7 @@ fn ipred_paeth_16bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_paeth_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -4956,7 +4950,7 @@ fn ipred_smooth_16bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_smooth_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -5029,7 +5023,7 @@ fn ipred_smooth_v_16bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_smooth_v_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -5104,7 +5098,7 @@ fn ipred_smooth_h_16bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_smooth_h_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -5324,7 +5318,7 @@ fn ipred_z1_16bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_z1_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -5635,7 +5629,7 @@ fn ipred_z2_16bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_z2_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -5835,7 +5829,7 @@ fn ipred_z3_16bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_z3_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -6001,7 +5995,7 @@ fn ipred_filter_16bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn ipred_filter_16bpc_v3(
     dst_ptr: *mut DynPixel,

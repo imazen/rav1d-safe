@@ -83,6 +83,8 @@ Immutable guards do **not** poison on panic. Poisoning also triggers on out-of-b
 
 The `untracked` Cargo feature removes tracking from EVERY instance, including the safe constructors. Slice bounds checks stay on; overlapping borrows become undefined behavior in the Rust memory model by design. Because every element is `PlainData`, a load through an overlapping guard always yields a valid value of the element type and an out-of-bounds access stays impossible, but the optimizer is still entitled to assume no aliasing, so this is not a guarantee of "wrong value at worst". Do not enable it in a library (feature unification imposes it on all users). It is opt-in and off by default; without it `new()` always creates a tracked instance.
 
+Applications can enable the **`forbid-untracked`** feature to override `untracked` across the dependency graph (including under `--all-features`) so every safe constructor (`new`, `new_eager`, `Default`, `DisjointMutArcSlice::try_new`) unconditionally keeps runtime overlap tracking enabled. `forbid-untracked` governs the safe constructors only; the crate itself remains an audited `UnsafeCell`-based primitive, and callers with `unsafe` permission may still invoke `unsafe fn dangerously_unchecked()`.
+
 ### Open-ended ranges
 
 Open-ended ranges like `5..` are clamped to the storage length for tracking.
@@ -184,6 +186,7 @@ The primary API is `index()` / `index_mut()`, which return tracked guards. Prefe
 | `pic-buf` | no | `PicBuf`: owned byte buffer with alignment offset for `DisjointMut`. |
 | `instrument` | no | Reserved: currently gates no code (kept so manifests that name it keep resolving). Implies `std`. |
 | `untracked` | no | Remove overlap tracking from every instance; bounds checks stay on. Opt-in, UB on overlap by design. See above. |
+| `forbid-untracked` | no | Overrides `untracked` so runtime overlap tracking stays enabled even under Cargo feature unification. |
 
 The zerocopy cast API on guards (`cast_slice`, `mut_slice_as`, ...) is always
 available; zerocopy is a required dependency and the former `zerocopy` feature

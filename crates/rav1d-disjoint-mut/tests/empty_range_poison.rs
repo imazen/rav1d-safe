@@ -2,7 +2,7 @@
 //! range (which touches no bytes). Regression test for an adversarial review
 //! finding: the empty-range early return in the tracker skipped the poison check.
 // Observes the overlap tracker's poisoning, which `untracked` removes by design.
-#![cfg(not(feature = "untracked"))]
+#![cfg(any(not(feature = "untracked"), feature = "forbid-untracked"))]
 
 use rav1d_disjoint_mut::DisjointMut;
 use std::panic::AssertUnwindSafe;

@@ -54,7 +54,7 @@ impl Rav1dError {
     /// (dav1d's Linux numbering) is returned unchanged.
     #[inline]
     pub const fn errno(self) -> c_int {
-        #[cfg(feature = "c-ffi")]
+        #[cfg(use_c_ffi)]
         {
             match self {
                 Self::EGeneric => 1,
@@ -70,7 +70,7 @@ impl Rav1dError {
                 Self::EPICLIMIT => libc::ENOMEM,
             }
         }
-        #[cfg(not(feature = "c-ffi"))]
+        #[cfg(not(use_c_ffi))]
         {
             self as c_int
         }
@@ -80,7 +80,7 @@ impl Rav1dError {
     /// variant, `None` for anything dav1d never returns.
     #[inline]
     pub const fn from_errno(errno: c_int) -> Option<Self> {
-        #[cfg(feature = "c-ffi")]
+        #[cfg(use_c_ffi)]
         {
             // `match` on non-literal consts is not allowed; a chain keeps this
             // `const fn` and platform-correct.
@@ -106,7 +106,7 @@ impl Rav1dError {
                 None
             }
         }
-        #[cfg(not(feature = "c-ffi"))]
+        #[cfg(not(use_c_ffi))]
         {
             if errno < 0 || errno > u8::MAX as c_int {
                 return None;
@@ -118,7 +118,7 @@ impl Rav1dError {
 
 // The discriminants ARE the Linux errno values (dav1d's reference ABI). Pin
 // that where libc can confirm it; other platforms go through `errno()`.
-#[cfg(all(feature = "c-ffi", target_os = "linux"))]
+#[cfg(all(use_c_ffi, target_os = "linux"))]
 const _: () = {
     assert!(Rav1dError::ENOENT as c_int == libc::ENOENT);
     assert!(Rav1dError::EIO as c_int == libc::EIO);
@@ -210,7 +210,7 @@ mod errno_tests {
 
     /// With `c-ffi` the boundary speaks the platform's errno, which is what a
     /// C caller compares against (macOS EAGAIN is 35, Linux 11).
-    #[cfg(feature = "c-ffi")]
+    #[cfg(use_c_ffi)]
     #[test]
     fn errno_is_the_platform_value_under_c_ffi() {
         assert_eq!(Rav1dError::EAGAIN.errno(), libc::EAGAIN);

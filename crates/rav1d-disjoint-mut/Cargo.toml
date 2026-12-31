@@ -1,6 +1,6 @@
 [package]
 name = "rav1d-disjoint-mut"
-version = "0.4.1"
+version = "0.4.2"
 edition = "2024"
 rust-version = "1.85"
 description = "Runtime-checked concurrent disjoint mutable access to contiguous storage"
@@ -43,6 +43,10 @@ __probe_count = ["std"]
 # itself is not removed. See `PlainData` and the crate README. Opt-in; unifies
 # across the whole dependency graph.
 untracked = []
+# Overrides `untracked` so runtime overlap tracking stays unconditionally
+# enabled even when another crate in the dependency graph activates `untracked`
+# via Cargo feature unification (or `--all-features`).
+forbid-untracked = []
 # Wide-path reason counters. Unlike __probe_count this KEEPS the sharded tracker.
 __probe_wide = ["std"]
 # Thread-local usage census; retains production tracking, diagnostic timings only.
