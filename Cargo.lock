@@ -739,9 +739,9 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "jobserver"
-version = "0.1.35"
+version = "0.1.36"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c00acbd29eabad4a2392fa0e921c874934dbbf4194312ad20f04a0ed67a3cb3"
+checksum = "a1cd2b3c7d559deea925c21c9ec750b70fccb124d77d9d66bdaad54796a61be2"
 dependencies = [
  "getrandom 0.4.3",
  "libc",
@@ -1168,6 +1168,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rav1d-asm"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "nasm-rs",
+]
+
+[[package]]
 name = "rav1d-disjoint-mut"
 version = "0.4.1"
 dependencies = [
@@ -1187,7 +1195,6 @@ dependencies = [
  "assert_matches",
  "atomig",
  "bitflags 2.13.2",
- "cc",
  "cfg-if",
  "divan",
  "enough",
@@ -1197,10 +1204,10 @@ dependencies = [
  "likely_stable",
  "md5",
  "miniz_oxide 0.8.9",
- "nasm-rs",
  "parking_lot",
  "pastey",
  "pprof",
+ "rav1d-asm",
  "rav1d-disjoint-mut",
  "raw-cpuid",
  "safe_unaligned_simd",

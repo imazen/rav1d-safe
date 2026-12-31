@@ -1,0 +1,38 @@
+[package]
+name = "rav1d-asm"
+version = "0.1.0"
+authors = ["Rav1d Developers", "Prossimo", "Imazen"]
+edition = "2024"
+rust-version = "1.89"
+description = "Internal hand-written x86 (NASM) and ARM assembly backend for rav1d-safe"
+license = "BSD-2-Clause"
+repository = "https://github.com/imazen/rav1d-safe"
+readme = "README.md"
+keywords = ["av1", "video", "decoder", "simd", "asm"]
+categories = ["multimedia::video"]
+include = [
+    "/src/**/*.rs",
+    "/src/**/*.asm",
+    "/src/**/*.S",
+    "/src/**/*.h",
+    "/build.rs",
+    "/README.md",
+    "/COPYING",
+]
+
+[build-dependencies]
+cc = "1.4.5"
+nasm-rs = { version = "0.3.2", features = ["parallel"] }
+
+[features]
+default = []
+bitdepth_8 = []
+bitdepth_16 = []
+partial_asm = []
+asm = []
+asm_arm64_dotprod = ["asm"]
+asm_arm64_i8mm = ["asm"]
+asm_arm64_sve2 = ["asm"]
+# Internal contract used by `rav1d-safe` to access `src/arm/asm-offsets.h` for
+# compile-time struct offset verification. Not part of a public API.
+__internals = []

@@ -148,13 +148,19 @@ jobs:
             label: c-ffi-arm64
 
 
-          # ASM builds on native x86_64 and ARM64 hardware
+          # ASM builds on native Linux (x86_64, ARM64), macOS (ARM64), and Windows (x86_64 MSVC)
           - os: ubuntu-latest
             features: "asm,bitdepth_8,bitdepth_16"
             label: asm
           - os: ubuntu-24.04-arm
             features: "asm,bitdepth_8,bitdepth_16"
             label: asm-arm64
+          - os: macos-latest
+            features: "asm,bitdepth_8,bitdepth_16"
+            label: asm-macos-arm64
+          - os: windows-latest
+            features: "asm,bitdepth_8,bitdepth_16"
+            label: asm-windows-x64
 
           # 32-bit builds (safe-simd, no SIMD dispatch — exercises scalar paths)
           - os: ubuntu-latest
@@ -188,12 +194,17 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y nasm
 
       - name: Install NASM (macOS)
-        if: runner.os == 'macOS' && contains(matrix.features, 'asm')
+        if: runner.os == 'macOS' && runner.arch == 'X64' && contains(matrix.features, 'asm')
         run: brew install nasm
 
       - name: Install NASM (Windows)
-        if: runner.os == 'Windows' && contains(matrix.features, 'asm')
-        run: choco install nasm
+        if: runner.os == 'Windows' && runner.arch == 'X64' && contains(matrix.features, 'asm')
+        shell: pwsh
+        run: |
+          choco install nasm --no-progress
+          if (Test-Path "C:\Program Files\NASM") {
+            echo "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
 
       - name: Install 32-bit toolchain (Linux)
         if: matrix.label == 'i686' && runner.os == 'Linux'

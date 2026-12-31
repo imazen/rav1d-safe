@@ -7,13 +7,11 @@ use std::sync::Arc;
 
 /// Admission for requested native plane bytes, including codec padding.
 /// Bounded pictures do not return their allocations to the uncharged pool.
-#[cfg(not(feature = "c-ffi"))]
 pub(crate) struct PictureBudget {
     limit: usize,
     used: std::sync::atomic::AtomicUsize,
 }
 
-#[cfg(not(feature = "c-ffi"))]
 impl PictureBudget {
     pub(crate) fn new(limit: usize) -> Self {
         Self {
@@ -51,13 +49,11 @@ impl PictureBudget {
 }
 
 /// One charge follows the entire picture through native references and clones.
-#[cfg(not(feature = "c-ffi"))]
 pub(crate) struct PictureReservation {
     budget: Arc<PictureBudget>,
     bytes: usize,
 }
 
-#[cfg(not(feature = "c-ffi"))]
 impl Drop for PictureReservation {
     fn drop(&mut self) {
         self.budget
@@ -137,7 +133,7 @@ impl<T> Default for MemPool<T> {
     }
 }
 
-#[cfg(all(test, not(feature = "c-ffi")))]
+#[cfg(test)]
 mod picture_budget_tests {
     use super::PictureBudget;
     use crate::src::error::Rav1dError;

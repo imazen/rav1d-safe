@@ -2425,6 +2425,8 @@ function ipred_z2_fill1_16bpc_neon, export=1
         dup             v17.8h,   w8              // xpos
         sub             w8,  w8,  w6              // xpos -= dx
 
+        cmp             w11, w14
+        csel            w11, w14, w11, lt
         add             x9,  x2,  w9,  sxtw #1
         add             x11, x2,  w11, sxtw #1
 

@@ -86,10 +86,11 @@ const SEED_ROOTS: &[&str] = &["fuzz/regression", "tests/crash_vectors"];
 
 /// Floor on the total seed count across [`SEED_ROOTS`].
 ///
-/// 33 = the corpus as of 2026-08-27 (8 in `fuzz/regression`, 25 in
-/// `tests/crash_vectors`). Raise it when you add seeds. Its only job is to make a
-/// *deletion* loud: without it, `rm -r fuzz/regression` leaves a green suite.
-const MIN_SEEDS: usize = 33;
+/// 34 = 33 original seeds + `arm_mc16_w_mask_overshoot_valid_seq.obu` (companion
+/// seed with `seqhdr.max_w/h` matching `frmhdr` so #441's `w_mask` path stays
+/// covered). Raise it when you add seeds. Its only job is to make a *deletion*
+/// loud: without it, `rm -r fuzz/regression` leaves a green suite.
+const MIN_SEEDS: usize = 34;
 
 /// Floor on how many seeds decode to at least one frame under some entry point.
 ///

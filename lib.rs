@@ -94,6 +94,12 @@ compile_error!(
     "No bitdepths enabled. Enable one or more of the following features: `bitdepth_8`, `bitdepth_16`"
 );
 
+// Ensure the optional `rav1d-asm` archive is linked whenever `asm` or
+// `partial_asm` is enabled, even on targets where no Rust item from
+// `rav1d_asm` is directly referenced.
+#[cfg(any(feature = "asm", feature = "partial_asm"))]
+extern crate rav1d_asm as _;
+
 // The dav1d-shaped header types and constants are a complete C-port table; the Rust API only
 // reaches some of them, so being private must not turn the rest into dead-code warnings.
 #[allow(dead_code, clippy::wrong_self_convention)]
