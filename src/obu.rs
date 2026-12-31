@@ -187,7 +187,7 @@ fn parse_seq_hdr(
         [Rav1dSequenceHeaderOperatingParameterInfo::default(); RAV1D_MAX_OPERATING_POINTS];
     if reduced_still_picture_header != 0 {
         num_operating_points = 1;
-        operating_points[0].major_level = gb.get_bits(3) as u8;
+        operating_points[0].major_level = 2 + gb.get_bits(3) as u8;
         operating_points[0].minor_level = gb.get_bits(2) as u8;
         operating_points[0].initial_display_delay = 10;
 
@@ -621,6 +621,9 @@ fn parse_frame_size(
                 let ref_size = &r#ref.p.frame_hdr.as_ref().ok_or(EINVAL)?.size;
                 let width1 = ref_size.width[1];
                 let height = ref_size.height;
+                if width1 > seqhdr.max_width || height > seqhdr.max_height {
+                    return Err(EINVAL);
+                }
                 let render_width = ref_size.render_width;
                 let render_height = ref_size.render_height;
                 let enabled = seqhdr.super_res != 0 && gb.get_bit();
@@ -655,6 +658,9 @@ fn parse_frame_size(
     if frame_size_override {
         width1 = gb.get_bits(seqhdr.width_n_bits.into()) as c_int + 1;
         height = gb.get_bits(seqhdr.height_n_bits.into()) as c_int + 1;
+        if width1 > seqhdr.max_width || height > seqhdr.max_height {
+            return Err(EINVAL);
+        }
     } else {
         width1 = seqhdr.max_width;
         height = seqhdr.max_height;
@@ -1947,7 +1953,8 @@ fn parse_frame_hdr(
             return Err(EINVAL);
         }
         size = parse_frame_size(state, seqhdr, None, frame_size_override, gb)?;
-        allow_intrabc = allow_screen_content_tools && !size.super_res.enabled && gb.get_bit();
+        allow_intrabc =
+            allow_screen_content_tools && size.width[0] == size.width[1] && gb.get_bit();
         use_ref_frame_mvs = 0;
 
         // Default initialization.
@@ -2024,7 +2031,7 @@ fn parse_frame_hdr(
     let restoration = parse_restoration(
         seqhdr,
         all_lossless,
-        size.super_res.enabled,
+        size.width[0] != size.width[1],
         allow_intrabc,
         &debug,
         gb,
@@ -2150,13 +2157,20 @@ fn parse_tile_hdr(tiling: &Rav1dFrameHeaderTiling, gb: &mut GetBits) -> Rav1dTil
     }
 }
 
+fn reset_frame(state: &mut Rav1dState) {
+    state.tiles.clear();
+    state.n_tiles = 0;
+    state.frame_hdr = None;
+    state.frame_hdr_props = Rav1dDataProps::default();
+}
+
 fn parse_obus(
     c: &Rav1dContext,
     state: &mut Rav1dState,
     r#in: &CArc<[u8]>,
     props: &Rav1dDataProps,
     gb: &mut GetBits,
-) -> Rav1dResult<()> {
+) -> Rav1dResult<Option<usize>> {
     fn skip(state: &mut Rav1dState) {
         // update refs with only the headers in case we skip the frame
         for i in 0..8 {
@@ -2167,8 +2181,7 @@ fn parse_obus(
             }
         }
 
-        let _ = mem::take(&mut state.frame_hdr);
-        state.n_tiles = 0;
+        reset_frame(state);
     }
 
     // obu header
@@ -2213,8 +2226,19 @@ fn parse_obus(
         let in_temporal_layer = (state.operating_point_idc >> temporal_id & 1) as c_int;
         let in_spatial_layer = (state.operating_point_idc >> spatial_id + 8 & 1) as c_int;
         if in_temporal_layer == 0 || in_spatial_layer == 0 {
-            return Ok(());
+            return Ok(None);
         }
+    }
+
+    fn incomplete_frame(c: &Rav1dContext, state: &mut Rav1dState) {
+        writeln!(c.logger, "Frame is missing tile data");
+        state.cached_error = Some(EINVAL);
+        state.cached_error_props = state
+            .tiles
+            .first()
+            .map(|t| t.data.m.clone())
+            .unwrap_or_else(|| state.frame_hdr_props.clone());
+        reset_frame(state);
     }
 
     fn parse_tile_grp(
@@ -2290,13 +2314,14 @@ fn parse_obus(
 
             match &state.seq_hdr {
                 None => {
-                    state.frame_hdr = None;
                     state.frame_flags |= PictureFlags::NEW_SEQUENCE;
                 }
                 Some(c_seq_hdr) if !seq_hdr.eq_without_operating_parameter_info(&c_seq_hdr) => {
                     // See 7.5, `operating_parameter_info` is allowed to change in
                     // sequence headers of a single sequence.
-                    state.frame_hdr = None;
+                    if state.frame_hdr.is_some() {
+                        incomplete_frame(c, state);
+                    }
                     let _ = mem::take(&mut state.content_light);
                     let _ = mem::take(&mut state.mastering_display);
                     for i in 0..8 {
@@ -2321,7 +2346,15 @@ fn parse_obus(
         }
         Some(Rav1dObuType::RedundantFrameHdr) if state.frame_hdr.is_some() => {}
         Some(Rav1dObuType::RedundantFrameHdr | Rav1dObuType::Frame | Rav1dObuType::FrameHdr) => {
-            state.frame_hdr = None;
+            if state.seq_hdr.is_none() {
+                return Err(EINVAL);
+            }
+            if state.frame_hdr.is_some() {
+                incomplete_frame(c, state);
+                // Parse this OBU on the next call after the error has been surfaced.
+                return Ok(Some(0));
+            }
+            debug_assert!(state.tiles.is_empty() && state.n_tiles == 0);
             // TODO(kkysen) C originally re-used this allocation,
             // but it was also pooling, which we've dropped for now.
 
@@ -2335,8 +2368,6 @@ fn parse_obus(
             )
             .inspect_err(|_| writeln!(c.logger, "Error parsing frame header"))?;
 
-            state.tiles.clear();
-            state.n_tiles = 0;
             if r#type != Some(Rav1dObuType::Frame) {
                 // This is actually a frame header OBU,
                 // so read the trailing bit and check for overrun.
@@ -2362,6 +2393,9 @@ fn parse_obus(
                 }
             }
 
+            if frame_hdr.show_existing_frame == 0 {
+                state.frame_hdr_props = props.clone();
+            }
             state.frame_hdr = Some(try_arc(DRav1d::from_rav1d(frame_hdr))?);
 
             if r#type == Some(Rav1dObuType::Frame) {
@@ -2518,13 +2552,13 @@ fn parse_obus(
                 {
                     return {
                         skip(state);
-                        Ok(())
+                        Ok(None)
                     };
                 }
                 Rav1dFrameType::Intra if c.decode_frame_type > Rav1dDecodeFrameType::Intra => {
                     return {
                         skip(state);
-                        Ok(())
+                        Ok(None)
                     };
                 }
                 _ => {}
@@ -2545,6 +2579,8 @@ fn parse_obus(
             if c.fc.len() == 1 {
                 state.out = state.refs[frame_hdr.existing_frame_idx as usize].p.clone();
                 state.out.p.show_existing_frame = true;
+                // The operating parameters info may have changed since the frame was decoded.
+                state.out.p.seq_hdr = state.seq_hdr.clone();
                 rav1d_picture_copy_props(
                     &mut state.out.p,
                     state.content_light.clone(),
@@ -2611,7 +2647,12 @@ fn parse_obus(
                         let _ = mem::take(out_delayed);
                         return Err(EGeneric);
                     }
-                    if (out_delayed.visible || c.output_invisible_frames) && progress == u32::MAX {
+                    if progress == FRAME_ERROR {
+                        state.cached_error = Some(EINVAL);
+                        state.cached_error_props = out_delayed.p.m.clone();
+                    } else if (out_delayed.visible || c.output_invisible_frames)
+                        && progress == u32::MAX
+                    {
                         state.out = out_delayed.clone();
                         state.event_flags |= out_delayed.flags.into();
                     }
@@ -2620,6 +2661,8 @@ fn parse_obus(
                 *out_delayed = state.refs[frame_hdr.existing_frame_idx as usize].p.clone();
                 out_delayed.p.show_existing_frame = true;
                 out_delayed.visible = true;
+                // The operating parameters info may have changed since the frame was decoded.
+                out_delayed.p.seq_hdr = state.seq_hdr.clone();
                 rav1d_picture_copy_props(
                     &mut out_delayed.p,
                     state.content_light.clone(),
@@ -2666,7 +2709,7 @@ fn parse_obus(
                 {
                     return {
                         skip(state);
-                        Ok(())
+                        Ok(None)
                     };
                 }
                 Rav1dFrameType::Intra
@@ -2676,22 +2719,18 @@ fn parse_obus(
                 {
                     return {
                         skip(state);
-                        Ok(())
+                        Ok(None)
                     };
                 }
                 _ => {}
             }
-            if state.tiles.is_empty() {
-                return Err(EINVAL);
-            }
-            rav1d_submit_frame(c, state)?;
-            assert!(state.tiles.is_empty());
-            state.frame_hdr = None;
-            state.n_tiles = 0;
+            let res = rav1d_submit_frame(c, state);
+            reset_frame(state);
+            res?;
         }
     }
 
-    Ok(())
+    Ok(None)
 }
 
 pub(crate) fn rav1d_parse_obus(
@@ -2704,6 +2743,7 @@ pub(crate) fn rav1d_parse_obus(
 
     parse_obus(c, state, r#in, props, gb)
         .inspect_err(|_| {
+            reset_frame(state);
             state.cached_error_props = props.clone();
             writeln!(
                 c.logger,
@@ -2715,5 +2755,5 @@ pub(crate) fn rav1d_parse_obus(
                 }
             );
         })
-        .map(|_| gb.len())
+        .map(|override_len| override_len.unwrap_or_else(|| gb.len()))
 }

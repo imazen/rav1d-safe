@@ -1007,7 +1007,7 @@ pub(crate) fn rav1d_refmvs_find(
 
     *cnt = 0;
     assert!(
-        r#ref.r#ref[0] >= 0 && r#ref.r#ref[0] <= 8 && r#ref.r#ref[1] >= -1 && r#ref.r#ref[1] <= 8
+        r#ref.r#ref[0] >= 0 && r#ref.r#ref[0] <= 7 && r#ref.r#ref[1] >= -1 && r#ref.r#ref[1] <= 7
     );
     if r#ref.r#ref[0] > 0 {
         tgmv[0] = get_gmv_2d(

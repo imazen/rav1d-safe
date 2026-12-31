@@ -9,8 +9,9 @@ pooled allocation path; `Some(0)` refuses every picture.
 This is a scoped storage contract. It does not bound decoder workspace, input,
 metadata, thread stacks, allocator overhead or excess allocator capacity. It is
 not a bound on process RSS. The existing pixel-count limit remains independent.
-The managed C-FFI build refuses this new requirement at construction because
-its custom allocation callbacks have not been qualified for it.
+The default picture allocator enforces this budget across default, `partial_asm`,
+`asm`, and `c-ffi` managed builds; custom C `Dav1dPicAllocator` callbacks
+imported through the C FFI remain outside it.
 
 The reservation belongs to the native picture data, shared by its references
 and frame clones. It remains live after reset or decoder destruction while an

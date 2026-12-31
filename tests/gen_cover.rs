@@ -122,10 +122,7 @@ fn gen_cover_streams_bit_exact_across_levels() {
     );
 
     let mut failures = Vec::new();
-    #[cfg(not(feature = "c-ffi"))]
     let limits = [None, Some(64 * 1024 * 1024)].as_slice();
-    #[cfg(feature = "c-ffi")]
-    let limits = [None].as_slice();
     for v in &vectors {
         let data = std::fs::read(&v.path).unwrap_or_else(|e| panic!("read {:?}: {e}", v.path));
         for &level in levels {

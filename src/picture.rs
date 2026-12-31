@@ -28,7 +28,7 @@ use crate::src::internal::Rav1dFrameData;
 use crate::src::log::Rav1dLog as _;
 use crate::src::log::Rav1dLogger;
 #[cfg(feature = "c-ffi")]
-use crate::src::mem::MemPool;
+use crate::src::mem::{MemPool, PictureBudget, PictureReservation};
 #[cfg(feature = "c-ffi")]
 use crate::src::send_sync_non_null::SendSyncNonNull;
 use bitflags::bitflags;
@@ -40,8 +40,6 @@ use std::ffi::c_int;
 #[cfg(feature = "c-ffi")]
 use std::ffi::c_void;
 #[cfg(feature = "c-ffi")]
-use std::mem;
-#[cfg(feature = "c-ffi")]
 use std::ptr;
 #[cfg(feature = "c-ffi")]
 use std::ptr::NonNull;
@@ -49,8 +47,6 @@ use std::ptr::NonNull;
 use std::ptr::fn_addr_eq;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
-#[cfg(feature = "c-ffi")]
-use to_method::To as _;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct PictureFlags(u8);
@@ -98,6 +94,9 @@ struct MemPoolBuf<T> {
     /// that requires this, just how the API was designed.
     pool: Arc<MemPool<T>>,
     buf: Vec<T>,
+    /// Declared after `buf` so the backing buffer is freed before the
+    /// reservation releases its charge on drop/unwind.
+    reservation: Option<PictureReservation>,
 }
 
 impl Rav1dPictureParameters {
@@ -127,7 +126,10 @@ unsafe extern "C" fn dav1d_default_picture_alloc(
     // The public callback has no owning-cookie API. It must work even when
     // function-pointer comparison does not recognize it as the default.
     // SAFETY: The pointer precondition is identical to this callback's.
-    unsafe { Rav1dPicAllocator::default_picture_alloc_with_pool(p_c, Arc::new(MemPool::new())) }
+    unsafe {
+        Rav1dPicAllocator::default_picture_alloc_with_pool(p_c, Arc::new(MemPool::new()), None)
+    }
+    .into()
 }
 
 #[cfg(feature = "c-ffi")]
@@ -140,13 +142,24 @@ impl Rav1dPicAllocator {
     pub(crate) unsafe fn default_picture_alloc_with_pool(
         p_c: *mut Dav1dPicture,
         pool: Arc<MemPool<u8>>,
-    ) -> Dav1dResult {
-        // SAFETY: Guaranteed by safety preconditions.
-        let p = unsafe { p_c.read() }.to::<Rav1dPicture>();
-        let hbd = (p.p.bpc > 8) as c_int;
-        let aligned_w = p.p.w + 127 & !127;
-        let has_chroma = p.p.layout != Rav1dPixelLayout::I400;
-        let ss_hor = (p.p.layout != Rav1dPixelLayout::I444) as c_int;
+        budget: Option<&Arc<PictureBudget>>,
+    ) -> Rav1dResult {
+        // Read only the scalar picture parameters so early error returns never
+        // touch or double-drop `p_c`'s `RawArc` header fields.
+        let p_params = {
+            // SAFETY: Guaranteed by safety preconditions.
+            let p = unsafe { &(*p_c).p };
+            Rav1dPictureParameters {
+                w: p.w,
+                h: p.h,
+                layout: p.layout.try_into().unwrap(),
+                bpc: p.bpc.try_into().unwrap(),
+            }
+        };
+        let hbd = (p_params.bpc > 8) as c_int;
+        let aligned_w = p_params.w + 127 & !127;
+        let has_chroma = p_params.layout != Rav1dPixelLayout::I400;
+        let ss_hor = (p_params.layout != Rav1dPixelLayout::I444) as c_int;
         let mut y_stride = (aligned_w << hbd) as ptrdiff_t;
         let mut uv_stride = if has_chroma { y_stride >> ss_hor } else { 0 };
         if y_stride & 1023 == 0 {
@@ -156,19 +169,31 @@ impl Rav1dPicAllocator {
             uv_stride += RAV1D_PICTURE_ALIGNMENT as isize;
         }
         let stride = [y_stride, uv_stride];
-        let [y_sz, uv_sz] = match p.p.pic_len(stride) {
-            Ok(v) => v,
-            Err(_) => return Dav1dResult(-ENOMEM.errno()),
-        };
-        let pic_size = y_sz + 2 * uv_sz;
-
-        let pic_cap = pic_size + RAV1D_PICTURE_ALIGNMENT;
-        let buf = match pool.pop_init(pic_cap, 0) {
-            Ok(buf) => buf,
-            Err(_) => return Dav1dResult(-ENOMEM.errno()),
+        let [y_sz, uv_sz] = p_params.pic_len(stride)?;
+        let pic_size = uv_sz
+            .checked_mul(2)
+            .and_then(|uv| y_sz.checked_add(uv))
+            .ok_or(ENOMEM)?;
+        let pic_cap = pic_size
+            .checked_add(RAV1D_PICTURE_ALIGNMENT)
+            .ok_or(ENOMEM)?;
+        // Reserve the complete picture before allocating its backing buffer.
+        // The guard rolls back on every subsequent allocation error or unwind.
+        let reservation = budget.map(|budget| budget.reserve(pic_cap)).transpose()?;
+        let buf = if reservation.is_some() {
+            let mut buf = Vec::new();
+            buf.try_reserve_exact(pic_cap).map_err(|_| ENOMEM)?;
+            buf.resize(pic_cap, 0);
+            buf
+        } else {
+            pool.pop_init(pic_cap, 0).map_err(|_| ENOMEM)?
         };
         // We have to `Box` this because `Dav1dPicture::allocator_data` is only 8 bytes.
-        let mut buf = Box::new(MemPoolBuf { pool, buf });
+        let mut buf = Box::new(MemPoolBuf {
+            pool,
+            buf,
+            reservation,
+        });
         let data = &mut buf.buf[..pic_cap];
         // SAFETY: `Rav1dPicAllocator::alloc_picture_callback` requires that these are `RAV1D_PICTURE_ALIGNMENT`-aligned.
         let align_offset = data.as_ptr().align_offset(RAV1D_PICTURE_ALIGNMENT);
@@ -192,11 +217,8 @@ impl Rav1dPicAllocator {
         p_c.stride = stride;
         p_c.data = data.map(NonNull::new);
         p_c.allocator_data = Some(SendSyncNonNull::from_box(buf).cast::<c_void>());
-        // The caller will create the real `Rav1dPicture` from the `Dav1dPicture` fields set above,
-        // so we don't want to drop the `Rav1dPicture` we created for convenience here.
-        mem::forget(p);
 
-        Rav1dResult::Ok(()).into()
+        Ok(())
     }
 }
 
@@ -215,8 +237,17 @@ unsafe extern "C" fn dav1d_default_picture_release(
     // Box<MemPoolBuf<u8>> in allocator_data. Both the public callback and the
     // pooled Rust allocation path use that helper and this release callback.
     let buf = unsafe { buf.into_box() };
-    let MemPoolBuf { pool, buf } = *buf;
-    pool.push(buf);
+    let MemPoolBuf {
+        pool,
+        buf,
+        reservation,
+    } = *buf;
+    if reservation.is_none() {
+        pool.push(buf);
+    } else {
+        drop(buf);
+        drop(reservation);
+    }
 }
 
 #[cfg(feature = "c-ffi")]
@@ -225,6 +256,7 @@ impl Default for Rav1dPicAllocator {
         Self {
             cookie: None,
             default_pool: Some(Arc::new(MemPool::new())),
+            budget: None,
             // SAFETY: `dav1d_default_picture_alloc` requires `p_c` be from a `&mut Dav1dPicture`,
             // `Self::alloc_picture_callback` safety preconditions guarantee that.
             alloc_picture_callback: dav1d_default_picture_alloc,

@@ -177,3 +177,68 @@ fn picture_budget_native_grain_refusal_reset_and_retained_output() {
         }
     }
 }
+
+/// Allocation-only test suitable for Miri (no entropy decode or SIMD):
+/// exercises bounded allocation, `EPICLIMIT` error-path reclamation of
+/// `Dav1dPicture` header `RawArc`s, retained copy-allocator budget sharing,
+/// and release order under `c-ffi`.
+#[cfg(feature = "c-ffi")]
+#[test]
+fn picture_budget_alloc_refusal_and_copy_reclaims_headers() {
+    let seq_hdr = Arc::new(
+        crate::src::obu::rav1d_parse_sequence_header(include_bytes!(
+            "../../tests/crash_vectors/tile_threading_cdef_lpf_race.obu"
+        ))
+        .unwrap(),
+    );
+    let probe = Rav1dPicAllocator::with_limit(Some(usize::MAX));
+    let pic = probe
+        .alloc_picture_data(16, 16, Arc::clone(&seq_hdr), None)
+        .unwrap();
+    let bytes = probe.budget.as_ref().unwrap().used();
+    assert!(bytes > 0);
+    drop(pic);
+    assert_eq!(probe.budget.as_ref().unwrap().used(), 0);
+
+    // Tight limit: first allocation fails before buffer allocation and must
+    // drop its `seq_hdr` refcount cleanly (no RawArc leak under Miri).
+    let tight = Rav1dPicAllocator::with_limit(Some(bytes - 1));
+    let refs_before = Arc::strong_count(&seq_hdr);
+    assert!(matches!(
+        tight.alloc_picture_data(16, 16, Arc::clone(&seq_hdr), None),
+        Err(Rav1dError::EPICLIMIT)
+    ));
+    assert_eq!(Arc::strong_count(&seq_hdr), refs_before);
+    assert_eq!(tight.budget.as_ref().unwrap().used(), 0);
+
+    // Exact 2x limit: allocator drops, copy inherits budget, third fails
+    // without leaking `seq_hdr`, dropping original frees budget for retry.
+    let alloc = Rav1dPicAllocator::with_limit(Some(bytes * 2));
+    let budget = alloc.budget.clone().unwrap();
+    let original = alloc
+        .alloc_picture_data(16, 16, Arc::clone(&seq_hdr), None)
+        .unwrap();
+    drop(alloc);
+    assert_eq!(budget.used(), bytes);
+
+    let mut copy = Rav1dPicture::default();
+    crate::src::picture::rav1d_picture_alloc_copy(&None, &mut copy, 16, &original).unwrap();
+    assert_eq!(budget.used(), bytes * 2);
+
+    let mut refused = Rav1dPicture::default();
+    let refs_before_refusal = Arc::strong_count(&seq_hdr);
+    assert!(matches!(
+        crate::src::picture::rav1d_picture_alloc_copy(&None, &mut refused, 16, &copy),
+        Err(Rav1dError::EPICLIMIT)
+    ));
+    assert_eq!(Arc::strong_count(&seq_hdr), refs_before_refusal);
+    assert_eq!(budget.used(), bytes * 2);
+
+    drop(original);
+    assert_eq!(budget.used(), bytes);
+    crate::src::picture::rav1d_picture_alloc_copy(&None, &mut refused, 16, &copy).unwrap();
+    assert_eq!(budget.used(), bytes * 2);
+    drop(copy);
+    drop(refused);
+    assert_eq!(budget.used(), 0);
+}

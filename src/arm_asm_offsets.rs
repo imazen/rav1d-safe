@@ -4,7 +4,7 @@
 //! Rust constants. These assertions run during every ARM assembly build.
 use crate::include::dav1d::headers::Dav1dFilmGrainData;
 
-const HEADER: &[u8] = include_bytes!("arm/asm-offsets.h");
+const HEADER: &[u8] = rav1d_asm::ARM_ASM_OFFSETS_HEADER;
 
 const fn starts_at(at: usize, text: &[u8]) -> bool {
     if at + text.len() > HEADER.len() {

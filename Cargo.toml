@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/rav1d-disjoint-mut", "tools/archmage-audit"]
+members = [".", "crates/rav1d-asm", "crates/rav1d-disjoint-mut", "tools/archmage-audit"]
 # `apidoc/` is the CI-free public-API snapshot runner package (depends on
 # zenutils-apidoc); excluded so plain `cargo test` and CI never build it.
 exclude = ["fuzz", "apidoc"]
@@ -18,9 +18,6 @@ keywords = ["av1", "video", "decoder", "simd", "codec"]
 categories = ["multimedia::video", "multimedia::encoding"]
 include = [
     "/src/**/*.rs",
-    "/src/**/*.asm",
-    "/src/**/*.S",
-    "/src/**/*.h",
     "/include/**/*.rs",
     "/lib.rs",
     "/build.rs",
@@ -55,6 +52,7 @@ cfg-if = "1.0.4"
 # trait is Send+Sync and object-safe, so we store `Arc<dyn Stop>` in the context.
 enough = "0.4.5"
 how-far = { version = "0.1.0", default-features = false }
+rav1d-asm = { version = "0.1.0", path = "crates/rav1d-asm", optional = true }
 rav1d-disjoint-mut = { version = "0.4.1", path = "crates/rav1d-disjoint-mut", default-features = false, features = ["std", "aligned", "pic-buf"] }
 libc = { version = "0.2.189", optional = true }
 parking_lot = "0.12.5"
@@ -87,10 +85,6 @@ pprof = { version = "0.15.0", features = ["flamegraph"] }
 # tango-bench uses native shared memory and process APIs unavailable on wasm32
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
 tango-bench = "0.8.0"
-
-[build-dependencies]
-cc = "1.4.5"
-nasm-rs = { version = "0.3.2", features = ["parallel"] }
 
 [features]
 # Default: forbid(unsafe_code), multithreaded, bounds-checked
@@ -164,13 +158,13 @@ dav1d-compat = []
 
 # Hand-written ASM for entropy decoding (msac) and loopfilter only.
 # Everything else stays in safe Rust SIMD.
-partial_asm = ["untracked"]
+partial_asm = ["untracked", "dep:rav1d-asm", "rav1d-asm/partial_asm", "rav1d-asm/__internals"]
 
 # Level 4: Hand-written assembly (maximum performance)
-asm = ["c-ffi"]
-asm_arm64_dotprod = ["asm"]
-asm_arm64_i8mm = ["asm"]
-asm_arm64_sve2 = ["asm"]
+asm = ["c-ffi", "dep:rav1d-asm", "rav1d-asm/asm", "rav1d-asm/__internals"]
+asm_arm64_dotprod = ["asm", "rav1d-asm/asm_arm64_dotprod"]
+asm_arm64_i8mm = ["asm", "rav1d-asm/asm_arm64_i8mm"]
+asm_arm64_sve2 = ["asm", "rav1d-asm/asm_arm64_sve2"]
 
 
 # Run SIMD and scalar side-by-side, panic on any mismatch (testing only)
@@ -205,8 +199,8 @@ __probe_x86tier = []
 __simd_test_log = ["__simd_test"]
 
 # Bit depth support
-bitdepth_8 = []
-bitdepth_16 = []
+bitdepth_8 = ["rav1d-asm?/bitdepth_8"]
+bitdepth_16 = ["rav1d-asm?/bitdepth_16"]
 
 [[bench]]
 name = "tier_isolation"

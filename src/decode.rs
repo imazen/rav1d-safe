@@ -5306,7 +5306,10 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
                 let _ = mem::take(out_delayed);
                 return Err(EGeneric);
             }
-            if (out_delayed.visible || c.output_invisible_frames) && progress == u32::MAX {
+            if progress == FRAME_ERROR {
+                state.cached_error = Some(EINVAL);
+                state.cached_error_props = out_delayed.p.m.clone();
+            } else if (out_delayed.visible || c.output_invisible_frames) && progress == u32::MAX {
                 state.out = out_delayed.clone();
                 state.event_flags |= out_delayed.flags.into();
             }
