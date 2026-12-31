@@ -6,6 +6,18 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
 
 ## [Unreleased]
 
+### Breaking changes (enqueued for next breaking release / 0.9.0)
+- `Error` (already `#[non_exhaustive]` since `0.8.0`): replace the `Error::Other(...)` string reports for resource-limit refusals (`Settings::frame_size_limit` / `ERANGE` and `Settings::max_picture_bytes` / `EPICLIMIT`) with dedicated typed `Error` limit variant(s) so callers can match limit rejections directly instead of inspecting error strings.
+
+### Changed
+- Move optional `cc` and `nasm-rs` build dependencies out of `rav1d-safe`'s default build into the optional `rav1d-asm` helper crate (`__internals`-gated, enabled only by the `asm` / `partial_asm` features), so default Pure safe-Rust builds compile without build-script toolchains.
+- Support `Settings::max_picture_bytes` in managed `asm`, `partial_asm`, and `c-ffi` builds via the default picture allocator (custom C `Dav1dPicAllocator` callbacks remain outside the budget).
+
+### Fixed
+- Sync upstream `dav1d` and `rav1d` assembly and decoder updates.
+- Reclaim `Dav1dPicture` header `Arc` references on picture allocation failure in `c-ffi` builds.
+- Fix `MsacContext` scalar-fallback layout under `asm` and `partial_asm` builds on x86_64.
+
 ## [0.8.1] - 2026-12-14
 
 ### Fixed

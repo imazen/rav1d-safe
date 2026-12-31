@@ -103,7 +103,6 @@ impl From<Rav1dError> for Error {
             Rav1dError::ENOMEM => Self::OutOfMemory,
             Rav1dError::EINVAL => Self::InvalidData,
             Rav1dError::ECANCELED => Self::Cancelled(enough::StopReason::Cancelled),
-            #[cfg(not(feature = "c-ffi"))]
             Rav1dError::EPICLIMIT => Self::Other("native picture storage limit exceeded".into()),
             Rav1dError::EGeneric => Self::Other("generic error".to_string()),
             _ => Self::Other(format!("{:?}", err)),
@@ -243,7 +242,8 @@ pub struct Settings {
     /// thread stacks, allocator overhead and excess allocator capacity. It is
     /// not a process-memory or total decoder-memory bound. Refusal is reported
     /// as `Error::Other("native picture storage limit exceeded")` with a trace.
-    /// The `c-ffi` build rejects `Some(_)` at construction.
+    /// Supported across default, `partial_asm`, `asm`, and `c-ffi` managed builds
+    /// (custom C `Dav1dPicAllocator` callbacks remain outside this budget).
     pub max_picture_bytes: Option<usize>,
 
     /// Decode all layers or just the selected operating point
@@ -374,12 +374,9 @@ fn env_logger_enabled() -> bool {
 impl From<Settings> for Rav1dSettings {
     fn from(settings: Settings) -> Self {
         let strictness = settings.effective_strictness();
-        #[cfg(not(feature = "c-ffi"))]
         let allocator = crate::include::dav1d::picture::Rav1dPicAllocator::with_limit(
             settings.max_picture_bytes,
         );
-        #[cfg(feature = "c-ffi")]
-        let allocator = Default::default();
         Self {
             n_threads: settings.threads as i32,
             max_frame_delay: settings.effective_frame_delay(),
@@ -810,13 +807,6 @@ impl Decoder {
     // about 1.3 MiB taken by thread-local scratch, so every extra KB counts.
     #[inline(never)]
     pub fn with_settings(settings: Settings) -> Result<Self> {
-        #[cfg(feature = "c-ffi")]
-        if settings.max_picture_bytes.is_some() {
-            return Err(Error::InvalidSettings(
-                "native picture storage limits are unavailable with c-ffi",
-            )
-            .into());
-        }
         // Apply CPU feature level mask before decoder init (affects SIMD dispatch)
         crate::src::cpu::rav1d_set_cpu_flags_mask(settings.cpu_level.to_mask());
 
@@ -2005,6 +1995,6 @@ mod frame_delay_tests;
 #[path = "managed/frame_tile_tests.rs"]
 mod frame_tile_tests;
 
-#[cfg(all(test, not(feature = "c-ffi")))]
+#[cfg(test)]
 #[path = "managed/picture_budget_tests.rs"]
 mod picture_budget_tests;

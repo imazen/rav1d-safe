@@ -17,6 +17,7 @@ use crate::include::dav1d::dav1d::Rav1dDecodeFrameType;
 use crate::include::dav1d::dav1d::Rav1dInloopFilterType;
 use crate::include::dav1d::dav1d::Rav1dSettings;
 use crate::include::dav1d::headers::Rav1dFilmGrainData;
+use crate::include::dav1d::headers::Rav1dPixelLayout;
 use crate::include::dav1d::picture::Rav1dPicture;
 use crate::src::cpu::rav1d_init_cpu;
 #[cfg(not(target_family = "wasm"))]
@@ -433,6 +434,11 @@ fn drain_picture(c: &Rav1dContext, state: &mut Rav1dState, out: &mut Rav1dPictur
                 let _ = mem::take(out_delayed);
                 return Err(EGeneric);
             }
+            if progress == FRAME_ERROR {
+                state.cached_error_props = out_delayed.p.m.clone();
+                let _ = mem::take(out_delayed);
+                return Err(EINVAL);
+            }
             if (out_delayed.visible || c.output_invisible_frames) && progress == u32::MAX {
                 state.out = out_delayed.clone();
                 state.event_flags |= out_delayed.flags.into();
@@ -488,7 +494,9 @@ pub(crate) fn rav1d_send_data(c: &Rav1dContext, in_0: &mut Rav1dData) -> Rav1dRe
     if state.in_0.data.is_some() {
         return Err(EAGAIN);
     }
-    state.in_0 = in_0.clone();
+    if in_0.data.is_some() {
+        state.in_0 = in_0.clone();
+    }
     let res = gen_picture(c, state);
     if res.is_ok() {
         let _ = mem::take(in_0);
@@ -533,6 +541,16 @@ pub(crate) fn rav1d_apply_grain(
         let _ = mem::take(out);
         return res;
     } else {
+        if out.stride[0] != in_0.stride[0]
+            || (in_0.p.layout != Rav1dPixelLayout::I400 && out.stride[1] != in_0.stride[1])
+        {
+            writeln!(
+                c.logger,
+                "Film grain output picture strides differ from the input"
+            );
+            let _ = mem::take(out);
+            return Err(EINVAL);
+        }
         if c.tc.len() > 1 {
             rav1d_task_delayed_fg(c, out, in_0);
             // A worker died by panic mid-grain: the output rows are
@@ -562,8 +580,6 @@ pub(crate) fn rav1d_flush(c: &Rav1dContext) {
     let state = &mut *c.state.try_lock().unwrap();
 
     let old_state = mem::take(state);
-    state.tiles = old_state.tiles;
-    state.n_tiles = old_state.n_tiles;
     state.frame_thread = old_state.frame_thread;
     state.operating_point_idc = old_state.operating_point_idc;
     state.max_spatial_id = old_state.max_spatial_id;

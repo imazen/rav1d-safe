@@ -28,7 +28,7 @@ unsafe extern "C" {
     fn dav1d_msac_decode_bool_equi_sse2(s: *mut MsacAsmContext) -> c_uint;
     fn dav1d_msac_decode_bool_adapt_sse2(s: *mut MsacAsmContext, cdf: *mut u16) -> c_uint;
     fn dav1d_msac_decode_symbol_adapt16_sse2(
-        s: &mut MsacAsmContext,
+        s: *mut MsacAsmContext,
         cdf: *mut u16,
         n_symbols: usize,
         _cdf_len: usize,
@@ -48,7 +48,7 @@ unsafe extern "C" {
 #[cfg(all(asm_msac, target_arch = "x86_64"))]
 unsafe extern "C" {
     fn dav1d_msac_decode_symbol_adapt16_avx2(
-        s: &mut MsacAsmContext,
+        s: *mut MsacAsmContext,
         cdf: *mut u16,
         n_symbols: usize,
         _cdf_len: usize,
@@ -81,7 +81,7 @@ unsafe extern "C" {
 pub struct Rav1dMsacDSPContext {
     #[cfg(asm_msac)]
     symbol_adapt16: unsafe extern "C" fn(
-        s: &mut MsacAsmContext,
+        s: *mut MsacAsmContext,
         cdf: *mut u16,
         n_symbols: usize,
         _cdf_len: usize,
@@ -238,7 +238,7 @@ pub struct MsacAsmContext {
     allow_update_cdf: c_int,
     #[cfg(all(asm_msac, target_arch = "x86_64"))]
     symbol_adapt16: unsafe extern "C" fn(
-        s: &mut MsacAsmContext,
+        s: *mut MsacAsmContext,
         cdf: *mut u16,
         n_symbols: usize,
         _cdf_len: usize,
@@ -269,6 +269,7 @@ impl MsacAsmContext {
     }
 }
 
+#[cfg_attr(asm_msac, repr(C))]
 #[derive(Default)]
 pub struct MsacContext {
     asm: MsacAsmContext,
@@ -666,20 +667,19 @@ fn rav1d_msac_decode_symbol_adapt_rust(s: &mut MsacContext, cdf: &mut [u16], n_s
 #[cfg_attr(not(all(asm_msac, target_arch = "x86_64")), allow(dead_code))]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn rav1d_msac_decode_symbol_adapt_c(
-    s: &mut MsacAsmContext,
+    s: *mut MsacAsmContext,
     cdf: *mut u16,
     n_symbols: usize,
     cdf_len: usize,
 ) -> c_uint {
-    // SAFETY: In the `rav1d_msac_decode_symbol_adapt16` caller,
-    // `&mut s.asm` is passed, so we can reverse this to get back `s`.
-    // The `.sub` is safe since were are subtracting the offset of `asm` within `s`,
-    // so that will stay in bounds of the `s: MsacContext` allocated object.
-    let s = unsafe {
-        &mut *ptr::from_mut(s)
-            .sub(mem::offset_of!(MsacContext, asm))
-            .cast::<MsacContext>()
-    };
+    // SAFETY: `MsacContext` is `#[repr(C)]` under `asm_msac` with `asm` as its
+    // first field (offset 0, verified below), and `rav1d_msac_decode_symbol_adapt16`
+    // passes `ptr::from_mut(s).cast::<MsacAsmContext>()` preserving provenance over
+    // the entire `MsacContext` (including `data`).
+    const {
+        assert!(mem::offset_of!(MsacContext, asm) == 0);
+    }
+    let s = unsafe { &mut *s.cast::<MsacContext>() };
 
     // SAFETY: This is only called from [`dav1d_msac_decode_symbol_adapt16`],
     // where it comes from `cdf.len()`.
@@ -1284,13 +1284,26 @@ pub(crate) fn msac_adapt16(s: &mut MsacContext, cdf: &mut [u16], n_symbols: u8) 
     cfg_if! {
         if #[cfg(all(asm_msac, target_arch = "x86_64"))] {
             // SAFETY: `checkasm` has verified that it is equivalent to [`dav1d_msac_decode_symbol_adapt_rust`].
+            // `MsacContext` is `#[repr(C)]` with `asm` at offset 0, so passing
+            // `ptr::from_mut(s).cast::<MsacAsmContext>()` points to `s.asm` for ASM
+            // while preserving full `MsacContext` provenance for the Rust fallback.
             ret = unsafe {
-                (s.symbol_adapt16)(&mut s.asm, cdf.as_mut_ptr(), n_symbols as usize, cdf.len())
+                (s.symbol_adapt16)(
+                    ptr::from_mut(s).cast::<MsacAsmContext>(),
+                    cdf.as_mut_ptr(),
+                    n_symbols as usize,
+                    cdf.len(),
+                )
             };
         } else if #[cfg(all(asm_msac, target_feature = "sse2"))] {
             // SAFETY: `checkasm` has verified that it is equivalent to [`dav1d_msac_decode_symbol_adapt_rust`].
             ret = unsafe {
-                dav1d_msac_decode_symbol_adapt16_sse2(&mut s.asm, cdf.as_mut_ptr(), n_symbols as usize, cdf.len())
+                dav1d_msac_decode_symbol_adapt16_sse2(
+                    ptr::from_mut(s).cast::<MsacAsmContext>(),
+                    cdf.as_mut_ptr(),
+                    n_symbols as usize,
+                    cdf.len(),
+                )
             };
         } else if #[cfg(all(asm_msac, target_feature = "neon"))] {
             // SAFETY: `checkasm` has verified that it is equivalent to [`dav1d_msac_decode_symbol_adapt_rust`].
@@ -1390,13 +1403,26 @@ pub fn rav1d_msac_decode_symbol_adapt16(s: &mut MsacContext, cdf: &mut [u16], n_
     cfg_if! {
         if #[cfg(all(asm_msac, target_arch = "x86_64"))] {
             // SAFETY: `checkasm` has verified that it is equivalent to [`dav1d_msac_decode_symbol_adapt_rust`].
+            // `MsacContext` is `#[repr(C)]` with `asm` at offset 0, so passing
+            // `ptr::from_mut(s).cast::<MsacAsmContext>()` points to `s.asm` for ASM
+            // while preserving full `MsacContext` provenance for the Rust fallback.
             ret = unsafe {
-                (s.symbol_adapt16)(&mut s.asm, cdf.as_mut_ptr(), n_symbols as usize, cdf.len())
+                (s.symbol_adapt16)(
+                    ptr::from_mut(s).cast::<MsacAsmContext>(),
+                    cdf.as_mut_ptr(),
+                    n_symbols as usize,
+                    cdf.len(),
+                )
             };
         } else if #[cfg(all(asm_msac, target_feature = "sse2"))] {
             // SAFETY: `checkasm` has verified that it is equivalent to [`dav1d_msac_decode_symbol_adapt_rust`].
             ret = unsafe {
-                dav1d_msac_decode_symbol_adapt16_sse2(&mut s.asm, cdf.as_mut_ptr(), n_symbols as usize, cdf.len())
+                dav1d_msac_decode_symbol_adapt16_sse2(
+                    ptr::from_mut(s).cast::<MsacAsmContext>(),
+                    cdf.as_mut_ptr(),
+                    n_symbols as usize,
+                    cdf.len(),
+                )
             };
         } else if #[cfg(all(asm_msac, target_feature = "neon"))] {
             // SAFETY: `checkasm` has verified that it is equivalent to [`dav1d_msac_decode_symbol_adapt_rust`].
@@ -1701,5 +1727,50 @@ mod tests {
             }
         }
         assert!(checks > 50_000);
+    }
+}
+
+#[cfg(all(test, asm_msac, target_arch = "x86_64"))]
+mod asm_fallback_tests {
+    use super::*;
+    use crate::src::c_box::CBox;
+
+    /// Verify scalar `symbol_adapt16` matches the Rust reference across refills.
+    #[test]
+    fn symbol_adapt16_scalar_fallback_matches_rust_across_refills() {
+        let mut seed = 0x51a7_c0de_f00d_cafe_u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 16) as u32
+        };
+        let bytes: Vec<u8> = (0..512).map(|_| next() as u8).collect();
+        let data = CArc::wrap(CBox::from_box(bytes.into_boxed_slice())).unwrap();
+        // `Rav1dMsacDSPContext::default()` wires `symbol_adapt16` to `rav1d_msac_decode_symbol_adapt_c`.
+        let dsp = Rav1dMsacDSPContext::default();
+        let mut actual = MsacContext::new(data.clone(), false, &dsp);
+        let mut reference = MsacContext::new(data, false, &dsp);
+        let mut cdf_a = [0u16; 16];
+        for (i, slot) in cdf_a[..15].iter_mut().enumerate() {
+            *slot = ((15 - i) * 2048) as u16;
+        }
+        let mut cdf_b = cdf_a;
+        for step in 0..256 {
+            let got = rav1d_msac_decode_symbol_adapt16(&mut actual, &mut cdf_a, 15);
+            let expected = rav1d_msac_decode_symbol_adapt_rust(&mut reference, &mut cdf_b, 15);
+            assert_eq!(got, expected, "step {step}");
+            assert_eq!(cdf_a, cdf_b, "cdf mismatch at step {step}");
+            assert_eq!(
+                (actual.dif, actual.rng, actual.cnt, actual.buf_index()),
+                (
+                    reference.dif,
+                    reference.rng,
+                    reference.cnt,
+                    reference.buf_index()
+                ),
+                "state mismatch at step {step}"
+            );
+        }
     }
 }

@@ -587,8 +587,9 @@ use crate::src::error::Rav1dError;
 use crate::src::error::Rav1dError::EINVAL;
 use crate::src::error::Rav1dResult;
 use crate::src::mem::MemPool;
+use crate::src::mem::PictureBudget;
 #[cfg(not(feature = "c-ffi"))]
-use crate::src::mem::{PictureBudget, PictureReservation};
+use crate::src::mem::PictureReservation;
 #[cfg(asm_fn_ptrs)]
 use crate::src::pixels::Pixels;
 #[cfg(feature = "c-ffi")]
@@ -2496,6 +2497,10 @@ pub(crate) struct Rav1dPicAllocator {
     /// ABI and is never exported as an owning C cookie.
     pub(crate) default_pool: Option<Arc<MemPool<u8>>>,
 
+    /// Optional native picture-plane storage budget for default managed
+    /// allocations. Always `None` for custom C allocators.
+    pub(crate) budget: Option<Arc<PictureBudget>>,
+
     /// See [`Dav1dPicAllocator::alloc_picture_callback`].
     ///
     /// # Safety
@@ -2542,6 +2547,7 @@ impl TryFrom<Dav1dPicAllocator> for Rav1dPicAllocator {
         Ok(Self {
             cookie,
             default_pool: None,
+            budget: None,
             alloc_picture_callback: validate_input!(alloc_picture_callback.ok_or(EINVAL))?,
             release_picture_callback: validate_input!(release_picture_callback.ok_or(EINVAL))?,
         })
@@ -2554,6 +2560,7 @@ impl From<Rav1dPicAllocator> for Dav1dPicAllocator {
         let Rav1dPicAllocator {
             cookie,
             default_pool: _,
+            budget: _,
             alloc_picture_callback,
             release_picture_callback,
         } = value;
@@ -2567,6 +2574,13 @@ impl From<Rav1dPicAllocator> for Dav1dPicAllocator {
 
 #[cfg(feature = "c-ffi")]
 impl Rav1dPicAllocator {
+    pub(crate) fn with_limit(limit: Option<usize>) -> Self {
+        Self {
+            budget: limit.map(|limit| Arc::new(PictureBudget::new(limit))),
+            ..Self::default()
+        }
+    }
+
     pub fn alloc_picture_data(
         &self,
         w: c_int,
@@ -2587,19 +2601,26 @@ impl Rav1dPicAllocator {
         };
         let mut pic_c = pic.to::<Dav1dPicture>();
         // SAFETY: `pic_c` is a valid `Dav1dPicture` with `data`, `stride`, `allocator_data` unset.
-        let result = unsafe {
+        let result: Rav1dResult = unsafe {
             match &self.default_pool {
-                Some(pool) => Self::default_picture_alloc_with_pool(&mut pic_c, pool.clone()),
-                None => (self.alloc_picture_callback)(&mut pic_c, self.cookie),
+                Some(pool) => Self::default_picture_alloc_with_pool(
+                    &mut pic_c,
+                    pool.clone(),
+                    self.budget.as_ref(),
+                ),
+                None => (self.alloc_picture_callback)(&mut pic_c, self.cookie)
+                    .try_to::<Rav1dResult>()
+                    .unwrap(),
             }
         };
-        result.try_to::<Rav1dResult>().unwrap()?;
         // `data`, `stride`, and `allocator_data` are the only fields set by the allocator.
-        // Of those, only `data` and `allocator_data` are read through `r#ref`,
-        // so we need to read those directly first and allocate the `Arc`.
+        // Always reclaim `pic_c` into `Rav1dPicture` before propagating `result?` so
+        // `seq_hdr_ref`, `frame_hdr_ref`, and `itut_t35_ref` are dropped rather than leaked
+        // on allocation failure.
         let data = pic_c.data;
         let allocator_data = pic_c.allocator_data;
         let mut pic = pic_c.to::<Rav1dPicture>();
+        result?;
         let len = pic.p.pic_len(pic.stride)?;
         // TODO fallible allocation
         pic.data = Some(Arc::new(Rav1dPictureData {

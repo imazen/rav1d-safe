@@ -39,9 +39,9 @@ pub enum Rav1dError {
     /// re-checking the caller's token, not by this code.
     ECANCELED = 125,
 
-    /// Native picture-plane admission refused. Never crosses the C ABI;
-    /// the managed C-FFI configuration rejects this unsupported requirement.
-    #[cfg(not(feature = "c-ffi"))]
+    /// Native picture-plane admission refused. Stays on the Rust `Rav1dResult`
+    /// path and never crosses the C ABI; `errno()` maps it to `ENOMEM` as a
+    /// defensive fallback only.
     EPICLIMIT = 254,
 }
 
@@ -66,6 +66,8 @@ impl Rav1dError {
                 Self::ERANGE => libc::ERANGE,
                 Self::ENOPROTOOPT => libc::ENOPROTOOPT,
                 Self::ECANCELED => libc::ECANCELED,
+                // Internal-only managed budget refusal; never returned across the C ABI.
+                Self::EPICLIMIT => libc::ENOMEM,
             }
         }
         #[cfg(not(feature = "c-ffi"))]

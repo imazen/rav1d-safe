@@ -361,7 +361,7 @@ wrap_fn_ptr!(pub unsafe extern "C" fn save_tmvs(
     rp_ptr: *mut RefMvsTemporalBlock,
     stride: isize,
     rr: &[*const RefMvsBlock; 31],
-    ref_sign: &[u8; 7],
+    ref_sign: &[u8; 8],
     col_end8: i32,
     row_end8: i32,
     col_start8: i32,
@@ -424,7 +424,9 @@ impl save_tmvs::Fn {
                 let row_end8 = cmp::min(row_end8, rf.ih8);
                 let col_end8 = cmp::min(col_end8, rf.iw8);
                 let stride = rf.rp_stride as usize;
-                let ref_sign = &rf.mfmv_sign;
+                let mut ref_sign = [0u8; 8];
+                ref_sign[..7].copy_from_slice(&rf.mfmv_sign);
+                let ref_sign = &ref_sign;
                 let ri = <&[_; 31]>::try_from(&rt.r[6..]).unwrap();
 
                 // SAFETY: Note that for asm calls, disjointedness is unchecked here,
@@ -1007,7 +1009,7 @@ pub(crate) fn rav1d_refmvs_find(
 
     *cnt = 0;
     assert!(
-        r#ref.r#ref[0] >= 0 && r#ref.r#ref[0] <= 8 && r#ref.r#ref[1] >= -1 && r#ref.r#ref[1] <= 8
+        r#ref.r#ref[0] >= 0 && r#ref.r#ref[0] <= 7 && r#ref.r#ref[1] >= -1 && r#ref.r#ref[1] <= 7
     );
     if r#ref.r#ref[0] > 0 {
         tgmv[0] = get_gmv_2d(
@@ -1627,7 +1629,7 @@ unsafe extern "C" fn save_tmvs_c(
     _rp: *mut RefMvsTemporalBlock,
     stride: isize,
     _rr: &[*const RefMvsBlock; 31],
-    ref_sign: &[u8; 7],
+    ref_sign: &[u8; 8],
     col_end8: i32,
     row_end8: i32,
     col_start8: i32,
@@ -1644,6 +1646,7 @@ unsafe extern "C" fn save_tmvs_c(
     // SAFETY: Was passed as `FFISafe::new(_)` in `save_tmvs::Fn::call`.
     let rp = unsafe { FFISafe::get(rp) };
     let rp = &*rp.inner;
+    let ref_sign: &[u8; 7] = ref_sign[..7].try_into().unwrap();
     save_tmvs_rust(
         stride, ref_sign, col_end8, row_end8, col_start8, row_start8, r, ri, rp,
     )

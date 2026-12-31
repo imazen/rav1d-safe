@@ -32,7 +32,7 @@ use crate::src::enum_map::DefaultValue;
 wrap_fn_ptr!(pub unsafe extern "C" fn loopfilter_sb(
     dst_ptr: *mut DynPixel,
     stride: ptrdiff_t,
-    mask: &[u32; 3],
+    mask: &[u32; 4],
     lvl_ptr: *const [u8; 4],
     b4_stride: ptrdiff_t,
     lut: &Align16<Av1FilterLUT>,
@@ -296,10 +296,11 @@ impl loopfilter_sb::Fn {
                 let bd = f.bitdepth_max;
                 let dst = FFISafe::new(&dst);
                 let lvl = FFISafe::new(&lvl);
+                let mask4 = [mask[0], mask[1], mask[2], 0];
                 // SAFETY: Fallback `fn loop_filter_sb128_rust` is safe; asm is supposed to do the same.
                 unsafe {
                     self.get()(
-                        dst_ptr, stride, mask, lvl_ptr, b4_stride, lut, w, bd, dst, lvl,
+                        dst_ptr, stride, &mask4, lvl_ptr, b4_stride, lut, w, bd, dst, lvl,
                     )
                 }
             } else {
@@ -1480,7 +1481,7 @@ fn i_of(lut: &Align16<Av1FilterLUT>, l: u8) -> u8 {
 unsafe extern "C" fn loop_filter_sb128_c_erased<BD: BitDepth, const HV: usize, const YUV: usize>(
     _dst_ptr: *mut DynPixel,
     _stride: ptrdiff_t,
-    vmask: &[u32; 3],
+    vmask: &[u32; 4],
     _lvl_ptr: *const [u8; 4],
     b4_stride: isize,
     lut: &Align16<Av1FilterLUT>,
@@ -1495,7 +1496,8 @@ unsafe extern "C" fn loop_filter_sb128_c_erased<BD: BitDepth, const HV: usize, c
     let lvl = *unsafe { FFISafe::get(lvl) };
     let b4_stride = b4_stride as usize;
     let bd = BD::from_c(bitdepth_max);
-    loop_filter_sb128_rust::<BD, { HV }, { YUV }>(dst, vmask, lvl, b4_stride, lut, wh, bd)
+    let vmask = [vmask[0], vmask[1], vmask[2]];
+    loop_filter_sb128_rust::<BD, { HV }, { YUV }>(dst, &vmask, lvl, b4_stride, lut, wh, bd)
 }
 
 impl Rav1dLoopFilterDSPContext {

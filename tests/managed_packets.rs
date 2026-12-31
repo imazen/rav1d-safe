@@ -199,7 +199,6 @@ fn empty_stream_ends_without_a_frame_and_empty_packets_are_rejected() {
     assert!(decoder.decode(&[]).unwrap().is_none());
 }
 
-#[cfg(not(feature = "c-ffi"))]
 #[test]
 fn picture_budget_applies_to_native_decode_before_publication() {
     for threads in [1, 4] {
@@ -240,16 +239,6 @@ fn picture_budget_applies_to_native_decode_before_publication() {
             check_pixels(frame, index);
         }
     }
-}
-
-#[cfg(feature = "c-ffi")]
-#[test]
-fn picture_budget_refuses_an_unqualified_ffi_allocator_at_construction() {
-    let mut settings = Settings::default();
-    settings.max_picture_bytes = Some(0);
-    assert!(
-        matches!(Decoder::with_settings(settings), Err(error) if matches!(error.error(), rav1d_safe::Error::InvalidSettings(_)))
-    );
 }
 
 #[test]

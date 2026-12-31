@@ -548,6 +548,7 @@ pub(crate) fn rav1d_task_frame_init_with(
     type_0: TaskType,
 ) {
     fc.task_thread.init_done.store(0, Ordering::SeqCst);
+    fc.task_thread.tasks.cur_prev.set(Rav1dTaskIndex::None);
     let init_task = Rav1dTask::init_with_type(fc.index as c_uint, type_0);
     fc.task_thread.insert_task(c, init_task, 1);
 }

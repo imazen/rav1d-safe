@@ -187,7 +187,7 @@ let decoder = Decoder::with_settings(settings)?;
 
 - **Scope:** counts requested native picture-plane bytes (including row padding and alignment) across reconstruction pictures, reference frames, film-grain copies, and caller-retained `Frame`s. Admission happens before plane allocation, and a picture stays charged until its last native owner drops (even after `reset()` or `Decoder` drop).
 - **Modes:** `None` (default) uses the ordinary pooled allocator; `Some(n)` bypasses the reusable plane pool so freed storage cannot outlive its charge; `Some(0)` refuses every picture.
-- **Exclusions & rejection:** excludes decoder workspace, input buffers, metadata, thread stacks, allocator overhead, and excess allocator capacity (not a total process-RSS bound). Refusal returns `Error::Other("native picture storage limit exceeded")`. Unsupported under `c-ffi` (`Decoder::with_settings` returns `Error::InvalidSettings`). See [PICTURE_STORAGE_LIMIT.md](docs/PICTURE_STORAGE_LIMIT.md).
+- **Exclusions & rejection:** excludes decoder workspace, input buffers, metadata, thread stacks, allocator overhead, and excess allocator capacity (not a total process-RSS bound). Refusal returns `Error::Other("native picture storage limit exceeded")`. Enforced by the default picture allocator across default, `partial_asm`, `asm`, and `c-ffi` managed builds (custom C `Dav1dPicAllocator` callbacks remain outside it). See [PICTURE_STORAGE_LIMIT.md](docs/PICTURE_STORAGE_LIMIT.md).
 
 > **Caveat for servers:** `frame_size_limit` bounds declared frame dimensions and `max_picture_bytes` bounds native picture-plane storage, but neither bounds total decode time or the number of OBUs/frames in a stream — use *Cancellation* below for cooperative decode-time bounds.
 

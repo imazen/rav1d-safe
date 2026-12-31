@@ -1396,7 +1396,8 @@ cglobal sgr_filter_5x5_8bpc, 4, 13, 15, -400*24-16, dst, stride, left, lpf, \
     test         edgeb, 1 ; LR_HAVE_LEFT
     jz .h_extend_left
     movif32      leftq, leftm
-    movddup         m4, [leftq-4]
+    movd            m4, [leftq]
+    pslldq          m4, 12
     movif32         wq, w0m
     mova            m5, [lpfq+wq+2]
     add         leftmp, 4
@@ -1490,7 +1491,8 @@ ALIGN function_align
     test         edgeb, 1 ; LR_HAVE_LEFT
     jz .hv_extend_left
     movif32      leftq, leftm
-    movddup         m4, [leftq-4]
+    movd            m4, [leftq]
+    pslldq          m4, 12
     movif32         wq, w0m
     mova            m5, [lpfq+wq+2]
     add         leftmp, 4
@@ -1991,7 +1993,8 @@ cglobal sgr_filter_3x3_8bpc, 4, 13, 15, -400*42-8, dst, stride, left, lpf, \
     test         edgeb, 1 ; LR_HAVE_LEFT
     jz .h_extend_left
     movif32      leftq, leftm
-    movddup         m4, [leftq-4]
+    movd            m4, [leftq]
+    pslldq          m4, 12
     movif32         wq, w0m
     mova            m5, [lpfq+wq+2]
     add         leftmp, 4
@@ -2050,7 +2053,8 @@ ALIGN function_align
     test         edgeb, 1 ; LR_HAVE_LEFT
     jz .hv0_extend_left
     movif32      leftq, leftm
-    movddup         m4, [leftq-4]
+    movd            m4, [leftq]
+    pslldq          m4, 12
     movif32         wq, w0m
     mova            m5, [lpfq+wq+2]
     add         leftmp, 4
@@ -2143,7 +2147,8 @@ ALIGN function_align
     test         edgeb, 1 ; LR_HAVE_LEFT
     jz .hv1_extend_left
     movif32      leftq, leftm
-    movddup         m4, [leftq-4]
+    movd            m4, [leftq]
+    pslldq          m4, 12
     movif32         wq, w0m
     mova            m5, [lpfq+wq+2]
     add         leftmp, 4
@@ -2725,7 +2730,8 @@ cglobal sgr_filter_mix_8bpc, 4, 13, 16, -400*66-40, dst, stride, left, lpf, \
     test         edgeb, 1 ; LR_HAVE_LEFT
     jz .h_extend_left
     movif32      leftq, leftm
-    movddup         m4, [leftq-4]
+    movd            m4, [leftq]
+    pslldq          m4, 12
     movif32         wq, w0m
     mova            m5, [lpfq+wq+2]
     add         leftmp, 4
@@ -2805,7 +2811,8 @@ ALIGN function_align
     test         edgeb, 1 ; LR_HAVE_LEFT
     jz .hv0_extend_left
     movif32      leftq, leftm
-    movddup         m4, [leftq-4]
+    movd            m4, [leftq]
+    pslldq          m4, 12
     movif32         wq, w0m
     mova            m5, [lpfq+wq+2]
     add         leftmp, 4
@@ -2932,7 +2939,8 @@ ALIGN function_align
     test         edgeb, 1 ; LR_HAVE_LEFT
     jz .hv1_extend_left
     movif32      leftq, leftm
-    movddup         m4, [leftq-4]
+    movd            m4, [leftq]
+    pslldq          m4, 12
     movif32         wq, w0m
     mova            m5, [lpfq+wq+2]
     add         leftmp, 4
