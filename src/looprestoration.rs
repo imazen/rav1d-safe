@@ -293,7 +293,7 @@ impl loop_restoration_filter::Fn {
         edges: LrEdgeFlags,
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let _ = variant;
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
@@ -3616,7 +3616,7 @@ mod neon_erased {
 
 impl Rav1dLoopRestorationDSPContext {
     pub const fn default<BD: BitDepth>() -> Self {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 Self {
                     wiener: [loop_restoration_filter::Fn::new(wiener_c_erased::<BD>); 2],

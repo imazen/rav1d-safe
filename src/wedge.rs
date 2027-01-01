@@ -8,11 +8,9 @@ use crate::src::const_fn::const_min;
 use crate::src::levels::BlockSize;
 use crate::src::levels::InterIntraPredMode;
 use aligned::Aligned;
-use paste::paste;
 use std::cmp::Ordering;
-use strum::EnumCount;
 
-#[derive(Clone, Copy, EnumCount)]
+#[derive(Clone, Copy)]
 enum WedgeDirectionType {
     Horizontal,
     Vertical,
@@ -21,6 +19,9 @@ enum WedgeDirectionType {
     Oblique117,
     Oblique153,
 }
+crate::impl_enum_repr!(count WedgeDirectionType {
+    Horizontal, Vertical, Oblique27, Oblique63, Oblique117, Oblique153
+});
 
 struct WedgeCodeType {
     pub direction: WedgeDirectionType,
@@ -331,12 +332,12 @@ impl<const LEN_444: usize, const LEN_422: usize, const LEN_420: usize>
 }
 
 const fn build_master() -> [[[u8; 64]; 64]; WedgeDirectionType::COUNT] {
-    #[derive(EnumCount)]
     enum WedgeMasterLineType {
         Odd,
         Even,
         Vert,
     }
+    crate::impl_enum_repr!(count WedgeMasterLineType { Odd, Even, Vert });
 
     const wedge_master_border: [[u8; 8]; WedgeMasterLineType::COUNT] = [
         [1, 2, 6, 18, 37, 53, 60, 63],
@@ -391,27 +392,25 @@ pub static dav1d_wedge_masks: [[[[&[u8]; 16]; 2]; 3]; BlockSize::COUNT] = {
     let mut masks = [[[[&[] as &'static [u8]; 16]; 2]; 3]; BlockSize::COUNT];
 
     macro_rules! fill {
-        ($w:literal x $h:literal, $signs:expr) => {{
+        ($bs:ident, $w:literal x $h:literal, $signs:expr) => {{
             static wedge_masks: WedgeMasks<
                 { $w * $h },
                 { ($w / 2) * $h },
                 { ($w / 2) * ($h / 2) },
             > = WedgeMasks::fill2d_16x2($w, $h, &master, wedge_codebook_16.get($w, $h), $signs);
-            paste! {
-                masks[[<Bs $w x $h>] as usize] = wedge_masks.slice();
-            }
+            masks[$bs as usize] = wedge_masks.slice();
         }};
     }
 
-    fill!(32 x 32, 0x7bfb);
-    fill!(32 x 16, 0x7beb);
-    fill!(32 x  8, 0x6beb);
-    fill!(16 x 32, 0x7beb);
-    fill!(16 x 16, 0x7bfb);
-    fill!(16 x  8, 0x7beb);
-    fill!( 8 x 32, 0x7aeb);
-    fill!( 8 x 16, 0x7beb);
-    fill!( 8 x  8, 0x7bfb);
+    fill!(Bs32x32, 32 x 32, 0x7bfb);
+    fill!(Bs32x16, 32 x 16, 0x7beb);
+    fill!(Bs32x8,  32 x  8, 0x6beb);
+    fill!(Bs16x32, 16 x 32, 0x7beb);
+    fill!(Bs16x16, 16 x 16, 0x7bfb);
+    fill!(Bs16x8,  16 x  8, 0x7beb);
+    fill!(Bs8x32,   8 x 32, 0x7aeb);
+    fill!(Bs8x16,   8 x 16, 0x7beb);
+    fill!(Bs8x8,    8 x  8, 0x7bfb);
 
     masks
 };
@@ -474,28 +473,34 @@ pub static dav1d_ii_masks: [[[&[u8]; InterIntraPredMode::COUNT]; 3]; BlockSize::
     let mut masks = [[[&[] as &'static [u8]; InterIntraPredMode::COUNT]; 3]; BlockSize::COUNT];
 
     macro_rules! set {
-        ($h:literal x $w:literal) => {{
+        ($mask:ident) => {{
             let mut a = [&[] as &'static [u8]; InterIntraPredMode::COUNT];
-            paste! {
-                a[Dc as usize] = aligned_inner(&ii_dc_mask);
-                a[Vert as usize] = &aligned_inner(&[<ii_nondc_mask _ $h x $w>])[Vert as usize - 1];
-                a[Hor as usize] = &aligned_inner(&[<ii_nondc_mask _ $h x $w>])[Hor as usize - 1];
-                a[Smooth as usize] = &aligned_inner(&[<ii_nondc_mask _ $h x $w>])[Smooth as usize - 1];
-            }
+            a[Dc as usize] = aligned_inner(&ii_dc_mask);
+            a[Vert as usize] = &aligned_inner(&$mask)[Vert as usize - 1];
+            a[Hor as usize] = &aligned_inner(&$mask)[Hor as usize - 1];
+            a[Smooth as usize] = &aligned_inner(&$mask)[Smooth as usize - 1];
             a
         }};
-        ([$($h:literal x $w:literal),*]) => {
-            [$(set!($h x $w),)*]
+        ([$($mask:ident),*]) => {
+            [$(set!($mask),)*]
         }
     }
 
-    masks[Bs8x8 as usize] = set!([8 x 8, 4 x 8, 4 x 4]);
-    masks[Bs8x16 as usize] = set!([8 x 16, 4 x 16, 4 x 8]);
-    masks[Bs16x8 as usize] = set!([16 x 16, 8 x 8, 8 x 8]);
-    masks[Bs16x16 as usize] = set!([16 x 16, 8 x 16, 8 x 8]);
-    masks[Bs16x32 as usize] = set!([16 x 32, 8 x 32, 8 x 16]);
-    masks[Bs32x16 as usize] = set!([32 x 32, 16 x 16, 16 x 16]);
-    masks[Bs32x32 as usize] = set!([32 x 32, 16 x 32, 16 x 16]);
+    masks[Bs8x8 as usize] = set!([ii_nondc_mask_8x8, ii_nondc_mask_4x8, ii_nondc_mask_4x4]);
+    masks[Bs8x16 as usize] = set!([ii_nondc_mask_8x16, ii_nondc_mask_4x16, ii_nondc_mask_4x8]);
+    masks[Bs16x8 as usize] = set!([ii_nondc_mask_16x16, ii_nondc_mask_8x8, ii_nondc_mask_8x8]);
+    masks[Bs16x16 as usize] = set!([ii_nondc_mask_16x16, ii_nondc_mask_8x16, ii_nondc_mask_8x8]);
+    masks[Bs16x32 as usize] = set!([ii_nondc_mask_16x32, ii_nondc_mask_8x32, ii_nondc_mask_8x16]);
+    masks[Bs32x16 as usize] = set!([
+        ii_nondc_mask_32x32,
+        ii_nondc_mask_16x16,
+        ii_nondc_mask_16x16
+    ]);
+    masks[Bs32x32 as usize] = set!([
+        ii_nondc_mask_32x32,
+        ii_nondc_mask_16x32,
+        ii_nondc_mask_16x16
+    ]);
 
     masks
 };

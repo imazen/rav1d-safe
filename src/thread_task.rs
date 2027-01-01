@@ -34,10 +34,10 @@ use crate::src::iter::wrapping_iter;
 use crate::src::relaxed_atomic::Atom;
 use crate::src::relaxed_atomic::Atomic;
 use crate::src::relaxed_atomic::RelaxedAtomic;
-use parking_lot::Mutex;
-use parking_lot::MutexGuard;
-use parking_lot::RwLock;
-use parking_lot::RwLockReadGuard;
+use crate::src::sync::Mutex;
+use crate::src::sync::MutexGuard;
+use crate::src::sync::RwLock;
+use crate::src::sync::RwLockReadGuard;
 use std::cmp;
 use std::ffi::c_int;
 use std::ffi::c_uint;
@@ -326,10 +326,23 @@ impl Rav1dTasks {
 
     #[inline]
     fn index<'a>(&'a self, index: Rav1dTaskIndex) -> impl Deref<Target = Rav1dTask> + 'a {
+        struct TaskRef<'a> {
+            guard: RwLockReadGuard<'a, Vec<Rav1dTask>>,
+            index: usize,
+        }
+        impl Deref for TaskRef<'_> {
+            type Target = Rav1dTask;
+
+            #[inline]
+            fn deref(&self) -> &Self::Target {
+                &self.guard[self.index]
+            }
+        }
         if let Some(index) = index.raw_index() {
-            RwLockReadGuard::map(self.tasks.try_read().unwrap(), |tasks| {
-                &tasks[index as usize]
-            })
+            TaskRef {
+                guard: self.tasks.try_read().unwrap(),
+                index: index as usize,
+            }
         } else {
             panic!("Cannot index with None");
         }
@@ -613,7 +626,7 @@ pub(crate) fn rav1d_task_delayed_fg(c: &Rav1dContext, out: &mut Rav1dPicture, in
             || ttd.delayed_fg_progress[0].load(Ordering::SeqCst)
                 != ttd.delayed_fg_progress[1].load(Ordering::SeqCst))
     {
-        ttd.delayed_fg_cond.wait(&mut task_thread_lock);
+        task_thread_lock = ttd.delayed_fg_cond.wait(task_thread_lock);
     }
     if ttd.panicked.load(Ordering::SeqCst) {
         // A sibling may still hold delayed_fg's read lock and update progress.
@@ -1011,7 +1024,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
         c: &Rav1dContext,
         tc: &mut Rav1dTaskContext,
         ttd: &TaskThreadData,
-        task_thread_lock: &mut MutexGuard<'ttd, ()>,
+        task_thread_lock: &mut Option<MutexGuard<'ttd, ()>>,
     ) {
         tc.task_thread.flushed.set(true);
         tc.task_thread.cond.notify_one();
@@ -1019,7 +1032,8 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
         ttd.cond_signaled.store(0, Ordering::SeqCst);
         #[cfg(feature = "__probe_tasktime")]
         let __p = crate::src::probe_tasktime::park_begin();
-        ttd.cond.wait(task_thread_lock);
+        let guard = task_thread_lock.take().expect("thread lock was not held");
+        *task_thread_lock = Some(ttd.cond.wait(guard));
         #[cfg(feature = "__probe_tasktime")]
         crate::src::probe_tasktime::park_end(__p);
         tc.task_thread.flushed.set(false);
@@ -1029,7 +1043,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
     let mut task_thread_lock = Some(ttd.lock.lock());
     'outer: while !tc.task_thread.die.get() {
         if c.flush.load(Ordering::SeqCst) {
-            park(c, &mut tc, ttd, task_thread_lock.as_mut().unwrap());
+            park(c, &mut tc, ttd, &mut task_thread_lock);
             continue 'outer;
         }
 
@@ -1194,7 +1208,7 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
             if merge_pending(c) != 0 {
                 continue 'outer;
             }
-            park(c, &mut tc, ttd, task_thread_lock.as_mut().unwrap());
+            park(c, &mut tc, ttd, &mut task_thread_lock);
             continue 'outer;
         };
         // found:
@@ -1722,11 +1736,9 @@ mod grain_panic_tests {
         let worker = thread::spawn(move || {
             let mut lock = ttd.lock.lock();
             while ttd.delayed_fg_exec.get() == 0 {
-                assert!(
-                    !ttd.cond
-                        .wait_for(&mut lock, Duration::from_secs(5))
-                        .timed_out()
-                );
+                let (g, res) = ttd.cond.wait_timeout(lock, Duration::from_secs(5));
+                lock = g;
+                assert!(!res.timed_out());
             }
             // This worker is still reading the band when a sibling dies.
             let grain = ttd.delayed_fg.read();

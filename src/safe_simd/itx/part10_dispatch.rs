@@ -27,8 +27,14 @@ use crate::src::levels::V_FLIPADST;
 use crate::src::levels::WHT_WHT;
 use crate::src::strided::Strided as _;
 
+#[cfg(not(use_asm))]
+macro_rules! impl_itxfm_direct_dispatch {
+    ($($t:tt)*) => {};
+}
+
 /// Macro to generate the per-arch/bpc direct dispatch functions for ITX.
 /// Each generated function matches on (tx_size, tx_type) and calls the right SIMD function.
+#[cfg(use_asm)]
 macro_rules! impl_itxfm_direct_dispatch {
     (
         fn $fn_name:ident, $mod_path:path,

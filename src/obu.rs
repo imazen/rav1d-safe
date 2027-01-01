@@ -2606,7 +2606,7 @@ fn parse_obus(
                     if c.task_thread.panicked.load(Ordering::SeqCst) {
                         return Err(EGeneric);
                     }
-                    fc.task_thread.cond.wait(&mut task_thread_lock);
+                    task_thread_lock = fc.task_thread.cond.wait(task_thread_lock);
                 }
                 state.frame_thread.next = (next + 1) % c.fc.len() as u32;
                 let out_delayed = &mut state.frame_thread.out_delayed[next as usize];

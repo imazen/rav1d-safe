@@ -188,7 +188,6 @@ use std::mem;
 use std::sync::atomic::AtomicI32;
 use std::sync::atomic::AtomicU8;
 use std::sync::atomic::Ordering;
-use strum::EnumCount;
 
 fn init_quant_tables(
     seq_hdr: &Rav1dSequenceHeader,
@@ -4995,7 +4994,7 @@ pub(crate) fn rav1d_decode_frame_init_cdf(
 fn rav1d_decode_frame_main(
     c: &Rav1dContext,
     f: &mut Rav1dFrameData,
-    cancel_reason: &parking_lot::Mutex<Option<enough::StopReason>>,
+    cancel_reason: &crate::src::sync::Mutex<Option<enough::StopReason>>,
 ) -> Rav1dResult {
     assert!(c.tc.len() == 1);
 
@@ -5134,17 +5133,17 @@ pub(crate) fn rav1d_decode_frame_exit(
     retval
 }
 
-fn flush_tile_workers(
+fn flush_tile_workers<'a>(
     c: &Rav1dContext,
     fc: &Rav1dFrameContext,
-    task_thread_lock: &mut parking_lot::MutexGuard<'_, ()>,
-) {
+    mut task_thread_lock: crate::src::sync::MutexGuard<'a, ()>,
+) -> crate::src::sync::MutexGuard<'a, ()> {
     let ttd = &*fc.task_thread.ttd;
     c.flush.store(true, Ordering::SeqCst);
     ttd.cond.notify_all();
     for tc in c.tc.iter() {
         while !tc.flushed() {
-            tc.thread_data.cond.wait(task_thread_lock);
+            task_thread_lock = tc.thread_data.cond.wait(task_thread_lock);
         }
     }
     fc.task_thread.tasks.clear();
@@ -5153,6 +5152,7 @@ fn flush_tile_workers(
     ttd.reset_task_cur.store(u32::MAX, Ordering::SeqCst);
     ttd.cond_signaled.store(0, Ordering::SeqCst);
     c.flush.store(false, Ordering::SeqCst);
+    task_thread_lock
 }
 
 pub(crate) fn rav1d_decode_frame(c: &Rav1dContext, fc: &Rav1dFrameContext) -> Rav1dResult {
@@ -5168,8 +5168,8 @@ pub(crate) fn rav1d_decode_frame(c: &Rav1dContext, fc: &Rav1dFrameContext) -> Ra
                 return;
             }
             if self.c.tc.len() > 1 {
-                let mut task_thread_lock = self.fc.task_thread.ttd.lock.lock();
-                flush_tile_workers(self.c, self.fc, &mut task_thread_lock);
+                let task_thread_lock = self.fc.task_thread.ttd.lock.lock();
+                let _task_thread_lock = flush_tile_workers(self.c, self.fc, task_thread_lock);
             }
             let _ = rav1d_decode_frame_exit(self.c, self.fc, Err(EGeneric));
         }
@@ -5209,11 +5209,11 @@ pub(crate) fn rav1d_decode_frame(c: &Rav1dContext, fc: &Rav1dFrameContext) -> Ra
                         // `flushed` by its panic guard, so the drain below
                         // never waits on it.
                         if ttd.panicked.load(Ordering::SeqCst) {
-                            flush_tile_workers(c, fc, &mut task_thread_lock);
+                            task_thread_lock = flush_tile_workers(c, fc, task_thread_lock);
                             res = Err(EGeneric);
                             break;
                         }
-                        fc.task_thread.cond.wait(&mut task_thread_lock);
+                        task_thread_lock = fc.task_thread.cond.wait(task_thread_lock);
                     }
                 }
                 drop(task_thread_lock);
@@ -5266,7 +5266,7 @@ pub fn rav1d_submit_frame(c: &Rav1dContext, state: &mut Rav1dState) -> Rav1dResu
             if c.task_thread.panicked.load(Ordering::SeqCst) {
                 return Err(EGeneric);
             }
-            fc.task_thread.cond.wait(&mut task_thread_lock);
+            task_thread_lock = fc.task_thread.cond.wait(task_thread_lock);
         }
         state.frame_thread.next = (next + 1) % c.fc.len() as u32;
         let out_delayed = &mut state.frame_thread.out_delayed[next as usize];

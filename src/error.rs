@@ -1,9 +1,8 @@
 #![forbid(unsafe_code)]
 use std::ffi::c_int;
 use std::ffi::c_uint;
-use strum::FromRepr;
 
-#[derive(Clone, Copy, PartialEq, Eq, FromRepr, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 #[non_exhaustive]
 pub enum Rav1dError {
@@ -44,6 +43,9 @@ pub enum Rav1dError {
     /// defensive fallback only.
     EPICLIMIT = 254,
 }
+crate::impl_enum_repr!(from_repr Rav1dError: u8 {
+    EGeneric, ENOENT, EIO, EAGAIN, ENOMEM, EINVAL, ERANGE, ENOPROTOOPT, ECANCELED, EPICLIMIT
+});
 
 impl Rav1dError {
     /// The platform errno a C caller expects for this error (positive; the

@@ -7991,6 +7991,12 @@ fn shift_for(w: usize, h: usize) -> u8 {
 ///
 /// Usage: gen_itx_arm!(row_tx, col_tx, W, H, is_dct_dct);
 /// Generates both 8bpc and 16bpc FFI wrappers.
+#[cfg(not(all(use_asm, target_arch = "aarch64")))]
+macro_rules! gen_itx_arm {
+    ($($t:tt)*) => {};
+}
+
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 macro_rules! gen_itx_arm {
     ($row_name:ident, $col_name:ident, $w:literal, $h:literal, $is_dct_dct:expr) => {
         paste::paste! {
@@ -8054,7 +8060,13 @@ macro_rules! gen_itx_arm {
     };
 }
 
+#[cfg(not(all(use_asm, target_arch = "aarch64")))]
+macro_rules! gen_itx_arm_8bpc {
+    ($($t:tt)*) => {};
+}
+
 /// 8bpc-only variant (when 16bpc already exists as handwritten)
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 macro_rules! gen_itx_arm_8bpc {
     ($row_name:ident, $col_name:ident, $w:literal, $h:literal, $is_dct_dct:expr) => {
         paste::paste! {
@@ -8089,7 +8101,13 @@ macro_rules! gen_itx_arm_8bpc {
     };
 }
 
+#[cfg(not(all(use_asm, target_arch = "aarch64")))]
+macro_rules! gen_itx_arm_16bpc {
+    ($($t:tt)*) => {};
+}
+
 /// 16bpc-only variant (when 8bpc already exists as handwritten)
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 macro_rules! gen_itx_arm_16bpc {
     ($row_name:ident, $col_name:ident, $w:literal, $h:literal, $is_dct_dct:expr) => {
         paste::paste! {
@@ -8306,7 +8324,13 @@ use crate::src::levels::V_FLIPADST;
 use crate::src::levels::WHT_WHT;
 use crate::src::strided::Strided as _;
 
+#[cfg(not(use_asm))]
+macro_rules! impl_itxfm_direct_dispatch {
+    ($($t:tt)*) => {};
+}
+
 /// Macro to generate the per-arch/bpc direct dispatch functions for ITX.
+#[cfg(use_asm)]
 macro_rules! impl_itxfm_direct_dispatch {
     (
         fn $fn_name:ident, $mod_path:path,

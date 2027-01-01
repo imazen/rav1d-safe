@@ -116,6 +116,87 @@ compile_error!(
 #[cfg(any(use_asm, use_partial_asm))]
 extern crate rav1d_asm as _;
 
+/// Compile-time conditional branching in statement/expression position.
+macro_rules! cfg_if {
+    (
+        if #[cfg($first_meta:meta)] { $($first_body:tt)* }
+        $(else if #[cfg($rest_meta:meta)] { $($rest_body:tt)* })*
+        else { $($else_body:tt)* }
+    ) => {
+        $crate::cfg_if!(
+            @__collect () () ;
+            ( ($first_meta) { $($first_body)* } )
+            $( ( ($rest_meta) { $($rest_body)* } ) )*
+            ( () { $($else_body)* } )
+        )
+    };
+    (
+        if #[cfg($first_meta:meta)] { $($first_body:tt)* }
+        $(else if #[cfg($rest_meta:meta)] { $($rest_body:tt)* })*
+    ) => {
+        $crate::cfg_if!(
+            @__collect () () ;
+            ( ($first_meta) { $($first_body)* } )
+            $( ( ($rest_meta) { $($rest_body)* } ) )*
+        )
+    };
+    (@__collect ($($out:tt)*) ($($not:meta,)*) ; ) => {{
+        $($out)*
+    }};
+    (@__collect ($($out:tt)*) ($($not:meta,)*) ; ( ($($m:meta),*) { $($body:tt)* } ) $($tail:tt)*) => {
+        $crate::cfg_if!(
+            @__collect
+            ($($out)* #[cfg(all($($m,)* not(any($($not),*))))] { $($body)* })
+            ($($not,)* $($m,)*) ;
+            $($tail)*
+        )
+    };
+}
+pub(crate) use cfg_if;
+
+/// Generates `COUNT` and/or `const fn from_repr` for unit-variant enums with
+/// a compile-time exhaustiveness check so variant lists cannot drift.
+macro_rules! impl_enum_repr {
+    (count $ty:ident { $($var:ident),+ $(,)? }) => {
+        impl $ty {
+            #[allow(dead_code)]
+            pub const COUNT: usize = 0 $(+ { let _ = Self::$var; 1 })+;
+        }
+        const _: fn($ty) = |v| match v { $($ty::$var => {}),+ };
+    };
+    (from_repr $ty:ident : $repr:ty { $($var:ident),+ $(,)? }) => {
+        impl $ty {
+            #[allow(dead_code)]
+            #[inline]
+            pub const fn from_repr(repr: $repr) -> Option<Self> {
+                $(#[allow(non_upper_case_globals)] const $var: $repr = $ty::$var as $repr;)+
+                match repr {
+                    $($var => Option::Some(Self::$var),)+
+                    _ => Option::None,
+                }
+            }
+        }
+        const _: fn($ty) = |v| match v { $($ty::$var => {}),+ };
+    };
+    (both $ty:ident : $repr:ty { $($var:ident),+ $(,)? }) => {
+        impl $ty {
+            #[allow(dead_code)]
+            pub const COUNT: usize = 0 $(+ { let _ = Self::$var; 1 })+;
+            #[allow(dead_code)]
+            #[inline]
+            pub const fn from_repr(repr: $repr) -> Option<Self> {
+                $(#[allow(non_upper_case_globals)] const $var: $repr = $ty::$var as $repr;)+
+                match repr {
+                    $($var => Option::Some(Self::$var),)+
+                    _ => Option::None,
+                }
+            }
+        }
+        const _: fn($ty) = |v| match v { $($ty::$var => {}),+ };
+    };
+}
+pub(crate) use impl_enum_repr;
+
 // The dav1d-shaped header types and constants are a complete C-port table; the Rust API only
 // reaches some of them, so being private must not turn the rest into dead-code warnings.
 #[allow(dead_code, clippy::wrong_self_convention)]
@@ -177,6 +258,7 @@ mod src {
     #[cfg(any(use_asm, use_c_ffi))]
     #[allow(unsafe_code)]
     pub mod send_sync_non_null;
+    pub(crate) mod sync;
     mod tables;
 
     // Data/picture management

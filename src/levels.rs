@@ -10,15 +10,13 @@ use std::fmt::Display;
 use std::fmt::Formatter;
 use std::mem;
 use std::ops::Neg;
-use strum::EnumCount;
-use strum::FromRepr;
 use zerocopy::FromBytes;
 use zerocopy::FromZeros;
 use zerocopy::Immutable;
 use zerocopy::IntoBytes;
 use zerocopy::KnownLayout;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, FromRepr)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ObuMetaType {
     HdrCll = 1,
     HdrMdcv = 2,
@@ -26,8 +24,11 @@ pub enum ObuMetaType {
     ItutT35 = 4,
     Timecode = 5,
 }
+crate::impl_enum_repr!(from_repr ObuMetaType: usize {
+    HdrCll, HdrMdcv, Scalability, ItutT35, Timecode
+});
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumCount, FromRepr, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Debug)]
 pub enum TxfmSize {
     // Square
     #[default]
@@ -53,6 +54,11 @@ pub enum TxfmSize {
     R16x64 = 17,
     R64x16 = 18,
 }
+crate::impl_enum_repr!(both TxfmSize: usize {
+    S4x4, S8x8, S16x16, S32x32, S64x64,
+    R4x8, R8x4, R8x16, R16x8, R16x32, R32x16, R32x64, R64x32,
+    R4x16, R16x4, R8x32, R32x8, R16x64, R64x16
+});
 
 impl TxfmSize {
     pub const NUM_SQUARE: usize = Self::S64x64 as usize + 1;
@@ -135,7 +141,7 @@ impl TxfmSize {
 }
 
 #[repr(u8)]
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, EnumCount)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockLevel {
     #[default]
     Bl128x128 = 0,
@@ -144,6 +150,7 @@ pub enum BlockLevel {
     Bl16x16 = 3,
     Bl8x8 = 4,
 }
+crate::impl_enum_repr!(count BlockLevel { Bl128x128, Bl64x64, Bl32x32, Bl16x16, Bl8x8 });
 
 impl BlockLevel {
     pub const fn decrease(self) -> Option<Self> {
@@ -178,12 +185,13 @@ pub const DCT_ADST: TxfmType = 2;
 pub const ADST_DCT: TxfmType = 1;
 pub const DCT_DCT: TxfmType = 0;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, FromRepr)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TxClass {
     TwoD,
     H,
     V,
 }
+crate::impl_enum_repr!(from_repr TxClass: usize { TwoD, H, V });
 
 pub type IntraPredMode = u8;
 pub const FILTER_PRED: IntraPredMode = 13;
@@ -211,7 +219,7 @@ pub const HOR_PRED: IntraPredMode = 2;
 pub const VERT_PRED: IntraPredMode = 1;
 pub const DC_PRED: IntraPredMode = 0;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, FromRepr, EnumCount, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum InterIntraPredMode {
     #[default]
     Dc = 0,
@@ -219,8 +227,9 @@ pub enum InterIntraPredMode {
     Hor = 2,
     Smooth = 3,
 }
+crate::impl_enum_repr!(both InterIntraPredMode: usize { Dc, Vert, Hor, Smooth });
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, FromRepr, EnumCount)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BlockPartition {
     #[default]
     None = 0,
@@ -234,13 +243,16 @@ pub enum BlockPartition {
     H4 = 8,
     V4 = 9,
 }
+crate::impl_enum_repr!(both BlockPartition: usize {
+    None, H, V, Split, TopSplit, BottomSplit, LeftSplit, RightSplit, H4, V4
+});
 
 impl BlockPartition {
     pub const N_SUB8X8_PARTITIONS: usize = 4;
 }
 
 #[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq, FromRepr, EnumCount, FromZeros)]
+#[derive(Clone, Copy, PartialEq, Eq, FromZeros)]
 pub enum BlockSize {
     Bs128x128 = 0,
     Bs128x64 = 1,
@@ -265,8 +277,13 @@ pub enum BlockSize {
     Bs4x8 = 20,
     Bs4x4 = 21,
 }
+crate::impl_enum_repr!(both BlockSize: u8 {
+    Bs128x128, Bs128x64, Bs64x128, Bs64x64, Bs64x32, Bs64x16, Bs32x64, Bs32x32,
+    Bs32x16, Bs32x8, Bs16x64, Bs16x32, Bs16x16, Bs16x8, Bs16x4, Bs8x32, Bs8x16,
+    Bs8x8, Bs8x4, Bs4x16, Bs4x8, Bs4x4
+});
 
-#[derive(Clone, Copy, PartialEq, Eq, EnumCount, Default, FromRepr)]
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum Filter2d {
     #[default]
     Regular8Tap = 0,
@@ -280,6 +297,10 @@ pub enum Filter2d {
     SmoothSharp8Tap = 8,
     Bilinear = 9,
 }
+crate::impl_enum_repr!(both Filter2d: usize {
+    Regular8Tap, RegularSmooth8Tap, RegularSharp8Tap, SharpRegular8Tap, SharpSmooth8Tap,
+    Sharp8Tap, SmoothRegular8Tap, Smooth8Tap, SmoothSharp8Tap, Bilinear
+});
 
 impl EnumKey<{ Self::COUNT }> for Filter2d {
     const VALUES: [Self; Self::COUNT] = [
@@ -419,13 +440,14 @@ impl Neg for Mv {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, FromRepr, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MotionMode {
     #[default]
     Translation = 0,
     Obmc = 1,
     Warp = 2,
 }
+crate::impl_enum_repr!(from_repr MotionMode: usize { Translation, Obmc, Warp });
 
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
