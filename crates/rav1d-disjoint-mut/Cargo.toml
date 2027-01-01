@@ -24,6 +24,7 @@ exclude = [
     "fuzz/",
     "tests/",
     "benches/",
+    "proofs/",
 ]
 
 [features]
@@ -93,7 +94,7 @@ name = "adversarial_review_untracked"
 required-features = ["aligned", "pic-buf", "untracked"]
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(disjoint_mut_loom)'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(disjoint_mut_loom)', 'cfg(kani)'] }
 
 [[bench]]
 name = "lock_overhead"
