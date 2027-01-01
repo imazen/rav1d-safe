@@ -73,6 +73,17 @@ An empty range consumes no record. Invalid or reversed ranges are refused
 before creating a reference. Tracker capacity and placement are implementation
 details, not a stable slot-count guarantee.
 
+### Read-only freeze
+
+Buffers written in parallel and then shared read-only (such as completed video
+reference frames) can call `freeze(&self)` once all mutable guards have been
+dropped. `freeze` verifies zero live mutable borrows across every shard and
+publishes a read-only state: subsequent `index`, `slice_as`, `index_rect`, and
+`frozen_slice` calls bypass all shard locks and drop retires with a single
+`Acquire` load, while any `&self` mutable borrow panics immediately. Existing
+immutable guards remain valid and retire cleanly. Calling `unfreeze(&mut self)`
+clears the frozen state once exclusive ownership is regained.
+
 ### Poisoning
 
 Like `std::sync::Mutex`, `DisjointMut` poisons the data structure when a thread panics while holding a mutable borrow guard. After poisoning, all future borrow attempts panic.

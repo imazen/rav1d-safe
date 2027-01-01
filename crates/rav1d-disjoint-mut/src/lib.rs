@@ -915,6 +915,87 @@ impl<T: ?Sized + AsMutPtr> DisjointMut<T> {
         self.inner.get_mut()
     }
 
+    /// Freeze this buffer into read-only mode.
+    ///
+    /// In checked mode, verifies that zero non-empty mutable borrows are
+    /// currently active (empty ranges `start >= end` hold no live record) and
+    /// marks the tracker frozen so all subsequent immutable borrows (`index`,
+    /// `slice_as`, `index_rect`, `frozen_slice`) bypass shard locks and drop
+    /// retires, while subsequent mutable borrows through `&self` (`index_mut`,
+    /// `mut_slice_as`, and valid-geometry `index_rect_mut` /
+    /// `index_rect_mut_as`) panic immediately. Existing immutable borrows
+    /// remain valid. Idempotent if already frozen.
+    ///
+    /// Exclusive `&mut self` methods (such as [`Self::get_mut`]) remain allowed
+    /// by Rust's borrow checker because `&mut self` statically excludes all
+    /// outstanding shared guards and frozen slices; call [`Self::unfreeze`] to
+    /// re-enable interior `&self` mutable borrows.
+    ///
+    /// In unchecked (`untracked` / [`Self::dangerously_unchecked`]) mode, this
+    /// is a no-op.
+    ///
+    /// # Panics
+    ///
+    /// Panics in checked mode if the buffer is poisoned or if any mutable
+    /// borrow is currently active.
+    pub fn freeze(&self) {
+        if let Some(tracker) = self.tracker() {
+            tracker.freeze();
+        }
+    }
+
+    /// Unfreeze this buffer so mutable borrows through `&self` are allowed again.
+    ///
+    /// Requiring `&mut self` statically proves no guards or frozen slices exist.
+    ///
+    /// # Panics
+    ///
+    /// Panics in checked mode if the buffer is poisoned.
+    pub fn unfreeze(&mut self) {
+        if let Some(tracker) = self.tracker.get_mut() {
+            tracker.unfreeze();
+        }
+    }
+
+    /// Returns `true` if this checked buffer has been frozen via [`Self::freeze`].
+    ///
+    /// Always returns `false` for unchecked (`untracked` /
+    /// [`Self::dangerously_unchecked`]) buffers.
+    ///
+    /// # Panics
+    ///
+    /// Panics in checked mode if the buffer is poisoned.
+    #[inline]
+    pub fn is_frozen(&self) -> bool {
+        self.tracker.get().is_some_and(|t| t.is_frozen())
+    }
+
+    /// Zero-guard immutable slice access when the buffer has been frozen via [`Self::freeze`].
+    ///
+    /// Once the tracker is initialized, returns `Some(&[T::Target])` via a
+    /// single `Acquire` load of the frozen state when frozen in checked mode
+    /// (lazy `DisjointMut::new` first checks the tracker slot), or `None` if
+    /// not frozen (or in unchecked mode).
+    ///
+    /// # Panics
+    ///
+    /// Panics in checked mode if the buffer is poisoned.
+    #[inline]
+    pub fn frozen_slice(&self) -> Option<&[<T as AsMutPtr>::Target]> {
+        if !self.is_checked() {
+            return None;
+        }
+        let tracker = self.tracker.get()?;
+        if !tracker.is_frozen() {
+            return None;
+        }
+        // SAFETY: `tracker.is_frozen()` performed an Acquire load of `FROZEN_BIT`,
+        // published with Release only after verifying 0 live mutable borrows.
+        // No mutable borrow can start while frozen, and `unfreeze(&mut self)`
+        // cannot be called while the returned `&[T::Target]` borrows `&self`.
+        Some(unsafe { &*self.as_mut_slice() })
+    }
+
     /// THROWAWAY (`__probe_bounds`): declare this buffer's picture row stride in
     /// BYTES, so the report can evaluate the "widen a guard to the full picture
     /// rows it spans" counterfactual — the shape #485's loop-filter band took.
@@ -1092,13 +1173,21 @@ impl<T: ?Sized + AsMutPtr> DisjointMut<T> {
             }
             None => checked::BorrowId::UNCHECKED,
         };
-        let parent = self.is_checked().then_some(self);
-        let cleanup = BorrowCleanup { parent };
+        let cleanup_parent = self.is_checked().then_some(self);
+        let cleanup = BorrowCleanup {
+            parent: cleanup_parent,
+        };
         // SAFETY: The borrow has been registered (or we're unchecked). No
         // reference is created here — see [`DisjointImmutGuard`].
         // SAFETY (NonNull): as in `index_mut`.
         let slice = unsafe { NonNull::new_unchecked(index.get_mut(self.as_mut_slice())) };
         mem::forget(cleanup);
+        // Empty / frozen borrows need no retire on Drop.
+        let parent = if borrow_id.is_empty() {
+            None
+        } else {
+            cleanup_parent
+        };
         #[cfg(feature = "__probe_bounds")]
         // Under `untracked` there is no tracker (so `parent` is always `None`) but
         // the probe's own cross-worker scan is independent of it: that is the
@@ -1891,7 +1980,11 @@ impl<T: ?Sized + AsMutPtr> DisjointMut<T> {
             )?,
             None => checked::BorrowId::UNCHECKED,
         };
-        let parent = self.is_checked().then_some(self);
+        let parent = if borrow_id.is_empty() {
+            None
+        } else {
+            self.is_checked().then_some(self)
+        };
         Some(DisjointImmutRectGuard {
             base,
             seg,
