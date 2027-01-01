@@ -27,15 +27,26 @@ fn message(payload: &Box<dyn std::any::Any + Send>) -> String {
 #[test]
 fn set_usable_len_refusal_names_the_overflow_in_every_profile() {
     use rav1d_disjoint_mut::PicBuf;
-    const STORAGE: usize = 65536;
-    let storage = vec![0u8; STORAGE];
-    let addr = storage.as_ptr() as usize;
-    let alignment = 1usize << (addr.trailing_zeros() + 1);
-    let offset = storage.as_ptr().align_offset(alignment);
-    assert!(
-        offset > 0 && offset < STORAGE,
-        "need a Vec that is not already aligned"
-    );
+    // Hold small allocations while probing so the allocator cannot reuse the
+    // same address; guarantees an unaligned Vec even on Apple Silicon's 16 KiB
+    // page / 64 KiB large-slab allocator.
+    let mut held = Vec::new();
+    let (storage, alignment, offset) = (0..64usize)
+        .find_map(|i| {
+            let len = 8192 + i * 64;
+            let v = vec![0u8; len];
+            let addr = v.as_ptr() as usize;
+            let alignment = 1usize.checked_shl(addr.trailing_zeros() + 1)?;
+            let offset = v.as_ptr().align_offset(alignment);
+            if offset > 0 && offset < len {
+                Some((v, alignment, offset))
+            } else {
+                held.push(v);
+                None
+            }
+        })
+        .expect("need a Vec that is not already aligned");
+    drop(held);
     let mut buffer = PicBuf::from_vec_aligned(storage, alignment, 1);
     let err = catch_unwind(AssertUnwindSafe(|| {
         buffer.set_usable_len(usize::MAX - offset + 1)

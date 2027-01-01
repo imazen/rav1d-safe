@@ -62,10 +62,12 @@ Strided-rectangle guards register exactly their rows and expose each row
 separately, allowing other guards to access the gaps.
 
 `DisjointMut::new` remains `const`, including for statics. It initializes one
-boxed tracker on first use through `spin::Once`; simultaneous callers all use
-the same tracker. `DisjointMut::new_eager` allocates immediately and avoids the
-Once check on each borrow. `Default` and allocating slice constructors use the
-eager path. Both constructors enforce the same borrowing rules.
+boxed tracker on first use — through `std::sync::OnceLock` under `std`, or a
+private lock-free atomic `OnceTracker` under `no_std + alloc`; simultaneous
+callers all share the same tracker. `DisjointMut::new_eager` allocates
+immediately and avoids the Once check on each borrow. `Default` and allocating
+slice constructors use the eager path. Both constructors enforce the same
+borrowing rules.
 
 An empty range consumes no record. Invalid or reversed ranges are refused
 before creating a reference. Tracker capacity and placement are implementation
