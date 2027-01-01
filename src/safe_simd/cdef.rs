@@ -542,11 +542,9 @@ fn cdef_filter_block_simd_8bpc(
 
 // Diagonal lengths are 1..8..1; alternate directions have lengths
 // 2,4,6,8,8,8,8,8,6,4,2. Unused padded lanes have zero weight.
-#[cfg(target_arch = "x86_64")]
 const CDEF_DIAG_WEIGHTS: [i32; 16] = [
     840, 420, 280, 210, 168, 140, 120, 105, 120, 140, 168, 210, 280, 420, 840, 0,
 ];
-#[cfg(target_arch = "x86_64")]
 const CDEF_ALT_WEIGHTS: [i32; 16] = [
     420, 210, 140, 105, 105, 105, 105, 105, 140, 210, 420, 0, 0, 0, 0, 0,
 ];
@@ -572,133 +570,243 @@ fn cdef_weighted_cost(_token: Desktop64, sums: &[i16; 16], weights: &[i32; 16]) 
 /// Vectorizes diagonal/alt partial sum accumulation: SIMD load/add/store of 8 i16
 /// values at variable offsets, reducing 8 scalar adds to 1 SIMD add per direction.
 #[cfg(target_arch = "x86_64")]
-#[arcane]
-fn cdef_find_dir_simd_8bpc(token: Desktop64, img: PicOffset, variance: &mut c_uint) -> c_int {
-    use super::pixel_access::{loadu_128, storeu_128};
-    use crate::include::common::bitdepth::BitDepth8;
+#[rite]
+fn hsum_i32_128(_t: Desktop64, v: __m128i) -> u32 {
+    let s1 = _mm_add_epi32(v, _mm_shuffle_epi32::<0x4E>(v));
+    let s2 = _mm_add_epi32(s1, _mm_shuffle_epi32::<0xB1>(s1));
+    _mm_cvtsi128_si32(s2) as u32
+}
 
-    let sub128 = _mm_set1_epi16(128);
+#[cfg(target_arch = "x86_64")]
+#[rite]
+fn shift_add_4_i16(
+    _t: Desktop64,
+    v0: __m128i,
+    v1: __m128i,
+    v2: __m128i,
+    v3: __m128i,
+) -> (__m128i, __m128i) {
+    let lo = _mm_add_epi16(
+        _mm_add_epi16(v0, _mm_slli_si128::<2>(v1)),
+        _mm_add_epi16(_mm_slli_si128::<4>(v2), _mm_slli_si128::<6>(v3)),
+    );
+    let hi = _mm_add_epi16(
+        _mm_add_epi16(_mm_srli_si128::<14>(v1), _mm_srli_si128::<12>(v2)),
+        _mm_srli_si128::<10>(v3),
+    );
+    (lo, hi)
+}
 
-    // Padded to 16 i16 for unaligned SIMD access at variable offsets.
-    let mut partial_sum_diag0 = [0i16; 16]; // indices 0..14
-    let mut partial_sum_diag1 = [0i16; 16]; // indices 0..14
-    let mut partial_sum_alt0 = [0i16; 16]; // indices 0..10
-    let mut partial_sum_alt1 = [0i16; 16]; // indices 0..10
-    let mut partial_sum_alt2 = [0i16; 16]; // indices 0..10
-    let mut partial_sum_alt3 = [0i16; 16]; // indices 0..10
-    let mut hv0 = [0i16; 8];
-    let mut hv1_vec = _mm_setzero_si128();
+#[cfg(target_arch = "x86_64")]
+#[rite]
+#[allow(clippy::too_many_arguments)]
+fn diag_sums_i16(
+    _t: Desktop64,
+    r0: __m128i,
+    r1: __m128i,
+    r2: __m128i,
+    r3: __m128i,
+    r4: __m128i,
+    r5: __m128i,
+    r6: __m128i,
+    r7: __m128i,
+) -> (__m128i, __m128i) {
+    let lo01 = _mm_add_epi16(r0, _mm_slli_si128::<2>(r1));
+    let lo23 = _mm_add_epi16(_mm_slli_si128::<4>(r2), _mm_slli_si128::<6>(r3));
+    let lo45 = _mm_add_epi16(_mm_slli_si128::<8>(r4), _mm_slli_si128::<10>(r5));
+    let lo67 = _mm_add_epi16(_mm_slli_si128::<12>(r6), _mm_slli_si128::<14>(r7));
+    let lo = _mm_add_epi16(_mm_add_epi16(lo01, lo23), _mm_add_epi16(lo45, lo67));
 
-    // Read the 8x8 block with one borrow (a banded rect record, or one hull for a
-    // single-tile frame) instead of 8 per-row registrations.
-    let mut block = [[0u8; 8]; 8];
-    img.for_rows::<BitDepth8, _>(8, 8, |y, row| block[y].copy_from_slice(&row[..8]));
+    let hi12 = _mm_add_epi16(_mm_srli_si128::<14>(r1), _mm_srli_si128::<12>(r2));
+    let hi34 = _mm_add_epi16(_mm_srli_si128::<10>(r3), _mm_srli_si128::<8>(r4));
+    let hi56 = _mm_add_epi16(_mm_srli_si128::<6>(r5), _mm_srli_si128::<4>(r6));
+    let hi = _mm_add_epi16(
+        _mm_add_epi16(hi12, hi34),
+        _mm_add_epi16(hi56, _mm_srli_si128::<2>(r7)),
+    );
+    (lo, hi)
+}
 
-    for y in 0..8usize {
-        // Load 8 u8 pixels → i16 → subtract 128
-        let mut row_bytes = [0u8; 16];
-        row_bytes[0..8].copy_from_slice(&block[y]);
-        let row_u8 = loadu_128!(&row_bytes);
-        let row = _mm_sub_epi16(_mm_cvtepu8_epi16(row_u8), sub128);
+#[cfg(target_arch = "x86_64")]
+#[rite]
+fn diag_cost_avx2(t: Desktop64, lo: __m128i, hi: __m128i, w_lo: __m256i, w_hi: __m256i) -> u32 {
+    let v_lo = _mm256_cvtepi16_epi32(lo);
+    let v_hi = _mm256_cvtepi16_epi32(hi);
+    let p_lo = _mm256_mullo_epi32(_mm256_mullo_epi32(v_lo, v_lo), w_lo);
+    let p_hi = _mm256_mullo_epi32(_mm256_mullo_epi32(v_hi, v_hi), w_hi);
+    let sum8 = _mm256_add_epi32(p_lo, p_hi);
+    let sum4 = _mm_add_epi32(
+        _mm256_castsi256_si128(sum8),
+        _mm256_extracti128_si256::<1>(sum8),
+    );
+    hsum_i32_128(t, sum4)
+}
 
-        // Extract to array for scatter operations (alt[0], alt[1], hv[0])
-        let mut px = [0i16; 8];
-        storeu_128!(&mut px, row);
+#[cfg(target_arch = "x86_64")]
+#[rite]
+fn alt_cost_avx2(t: Desktop64, lo: __m128i, hi: __m128i, w_lo: __m256i, w_hi: __m128i) -> u32 {
+    let v_lo = _mm256_cvtepi16_epi32(lo);
+    let v_hi = _mm_cvtepi16_epi32(hi);
+    let p_lo = _mm256_mullo_epi32(_mm256_mullo_epi32(v_lo, v_lo), w_lo);
+    let p_hi = _mm_mullo_epi32(_mm_mullo_epi32(v_hi, v_hi), w_hi);
+    let sum4 = _mm_add_epi32(
+        _mm_add_epi32(
+            _mm256_castsi256_si128(p_lo),
+            _mm256_extracti128_si256::<1>(p_lo),
+        ),
+        p_hi,
+    );
+    hsum_i32_128(t, sum4)
+}
 
-        // hv[0][y] = sum of row
-        hv0[y] = px[0] + px[1] + px[2] + px[3] + px[4] + px[5] + px[6] + px[7];
+/// Register-resident 256-bit AVX2 `cdef_find_dir` core on 8 centered `i16` rows
+/// packed into 4 `__m256i` registers (`(r0, r1)`, `(r2, r3)`, `(r4, r5)`, `(r6, r7)`).
+/// Zero stack arrays or scalar scatters; preserves exact first-direction tie-break.
+#[cfg(target_arch = "x86_64")]
+#[rite]
+fn cdef_find_dir_regs_avx2_8bpc(
+    t: Desktop64,
+    r01: __m256i,
+    r23: __m256i,
+    r45: __m256i,
+    r67: __m256i,
+    variance: &mut c_uint,
+) -> c_int {
+    let r0 = _mm256_castsi256_si128(r01);
+    let r1 = _mm256_extracti128_si256::<1>(r01);
+    let r2 = _mm256_castsi256_si128(r23);
+    let r3 = _mm256_extracti128_si256::<1>(r23);
+    let r4 = _mm256_castsi256_si128(r45);
+    let r5 = _mm256_extracti128_si256::<1>(r45);
+    let r6 = _mm256_castsi256_si128(r67);
+    let r7 = _mm256_extracti128_si256::<1>(r67);
 
-        // hv[1]: vertical accumulation (each lane = one column)
-        hv1_vec = _mm_add_epi16(hv1_vec, row);
+    // Row-pair sums feed hv1, alt2, alt3.
+    let s01 = _mm_add_epi16(r0, r1);
+    let s23 = _mm_add_epi16(r2, r3);
+    let s45 = _mm_add_epi16(r4, r5);
+    let s67 = _mm_add_epi16(r6, r7);
+    let hv1 = _mm_add_epi16(_mm_add_epi16(s01, s23), _mm_add_epi16(s45, s67));
 
-        // diag[0][y+x]: 8 consecutive values at offset y (SIMD add)
-        let d0 = loadu_128!(&partial_sum_diag0[y..y + 8], [i16; 8]);
-        storeu_128!(
-            <&mut [i16; 8]>::try_from(&mut partial_sum_diag0[y..y + 8]).unwrap(),
-            _mm_add_epi16(d0, row)
-        );
+    // Pairwise horizontal sums feed hv0, alt0, alt1.
+    let p0123 = _mm256_hadd_epi16(r01, r23);
+    let p4567 = _mm256_hadd_epi16(r45, r67);
+    let q = _mm256_hadd_epi16(p0123, p4567);
+    let h = _mm256_hadd_epi16(q, q);
+    let hv0 = _mm_unpacklo_epi16(_mm256_castsi256_si128(h), _mm256_extracti128_si256::<1>(h));
 
-        // diag[1][7+y-x]: reversed row at offset y (SIMD byte-reverse + add)
-        let rev = _mm_shuffle_epi8(
-            row,
-            _mm_set_epi8(1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14),
-        );
-        let d1 = loadu_128!(&partial_sum_diag1[y..y + 8], [i16; 8]);
-        storeu_128!(
-            <&mut [i16; 8]>::try_from(&mut partial_sum_diag1[y..y + 8]).unwrap(),
-            _mm_add_epi16(d1, rev)
-        );
-
-        // alt[0][y + (x >> 1)]: pairwise sums → 4 values at offset y
-        let pair0 = px[0] + px[1];
-        let pair1 = px[2] + px[3];
-        let pair2 = px[4] + px[5];
-        let pair3 = px[6] + px[7];
-        partial_sum_alt0[y] += pair0;
-        partial_sum_alt0[y + 1] += pair1;
-        partial_sum_alt0[y + 2] += pair2;
-        partial_sum_alt0[y + 3] += pair3;
-
-        // alt[1][3 + y - (x >> 1)]: reversed pairwise sums at offset y
-        partial_sum_alt1[y] += pair3;
-        partial_sum_alt1[y + 1] += pair2;
-        partial_sum_alt1[y + 2] += pair1;
-        partial_sum_alt1[y + 3] += pair0;
-
-        // alt[2][3 - (y >> 1) + x]: 8 consecutive at offset (3 - y/2) (SIMD add)
-        let base2 = 3 - (y >> 1);
-        let a2 = loadu_128!(&partial_sum_alt2[base2..base2 + 8], [i16; 8]);
-        storeu_128!(
-            <&mut [i16; 8]>::try_from(&mut partial_sum_alt2[base2..base2 + 8]).unwrap(),
-            _mm_add_epi16(a2, row)
-        );
-
-        // alt[3][(y >> 1) + x]: 8 consecutive at offset (y/2) (SIMD add)
-        let base3 = y >> 1;
-        let a3 = loadu_128!(&partial_sum_alt3[base3..base3 + 8], [i16; 8]);
-        storeu_128!(
-            <&mut [i16; 8]>::try_from(&mut partial_sum_alt3[base3..base3 + 8]).unwrap(),
-            _mm_add_epi16(a3, row)
-        );
-    }
-
-    let mut hv1 = [0i16; 8];
-    storeu_128!(&mut hv1, hv1_vec);
-
-    // === Cost computation (scalar — small fixed-size loops) ===
     let mut cost = [0u32; 8];
-    for n in 0..8 {
-        cost[2] += (hv0[n] as i32 * hv0[n] as i32) as u32;
-        cost[6] += (hv1[n] as i32 * hv1[n] as i32) as u32;
-    }
-    cost[2] *= 105;
-    cost[6] *= 105;
+    cost[2] = hsum_i32_128(t, _mm_madd_epi16(hv0, hv0)) * 105;
+    cost[6] = hsum_i32_128(t, _mm_madd_epi16(hv1, hv1)) * 105;
 
-    cost[0] = cdef_weighted_cost(token, &partial_sum_diag0, &CDEF_DIAG_WEIGHTS);
-    cost[4] = cdef_weighted_cost(token, &partial_sum_diag1, &CDEF_DIAG_WEIGHTS);
-    for (n, sums) in [
-        &partial_sum_alt0,
-        &partial_sum_alt1,
-        &partial_sum_alt2,
-        &partial_sum_alt3,
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        cost[n * 2 + 1] = cdef_weighted_cost(token, sums, &CDEF_ALT_WEIGHTS);
-    }
+    let alt_w_lo = _mm256_setr_epi32(420, 210, 140, 105, 105, 105, 105, 105);
+    let alt_w_hi = _mm_setr_epi32(140, 210, 420, 0);
+
+    // alt[0]: slope +2
+    let p02 = _mm256_castsi256_si128(p0123);
+    let p13 = _mm256_extracti128_si256::<1>(p0123);
+    let p46 = _mm256_castsi256_si128(p4567);
+    let p57 = _mm256_extracti128_si256::<1>(p4567);
+    let (a0_lo, a0_hi) = shift_add_4_i16(
+        t,
+        _mm_unpacklo_epi64(p02, p46),
+        _mm_unpacklo_epi64(p13, p57),
+        _mm_unpackhi_epi64(p02, p46),
+        _mm_unpackhi_epi64(p13, p57),
+    );
+    cost[1] = alt_cost_avx2(t, a0_lo, a0_hi, alt_w_lo, alt_w_hi);
+
+    // alt[1]: slope -2 (reverse each 4-i16 pair group)
+    let rp0123 = _mm256_shufflehi_epi16::<0x1B>(_mm256_shufflelo_epi16::<0x1B>(p0123));
+    let rp4567 = _mm256_shufflehi_epi16::<0x1B>(_mm256_shufflelo_epi16::<0x1B>(p4567));
+    let rp02 = _mm256_castsi256_si128(rp0123);
+    let rp13 = _mm256_extracti128_si256::<1>(rp0123);
+    let rp46 = _mm256_castsi256_si128(rp4567);
+    let rp57 = _mm256_extracti128_si256::<1>(rp4567);
+    let (a1_lo, a1_hi) = shift_add_4_i16(
+        t,
+        _mm_unpacklo_epi64(rp02, rp46),
+        _mm_unpacklo_epi64(rp13, rp57),
+        _mm_unpackhi_epi64(rp02, rp46),
+        _mm_unpackhi_epi64(rp13, rp57),
+    );
+    cost[3] = alt_cost_avx2(t, a1_lo, a1_hi, alt_w_lo, alt_w_hi);
+
+    // alt[2] & alt[3]: slopes -1/2 and +1/2
+    let (a2_lo, a2_hi) = shift_add_4_i16(t, s67, s45, s23, s01);
+    cost[5] = alt_cost_avx2(t, a2_lo, a2_hi, alt_w_lo, alt_w_hi);
+    let (a3_lo, a3_hi) = shift_add_4_i16(t, s01, s23, s45, s67);
+    cost[7] = alt_cost_avx2(t, a3_lo, a3_hi, alt_w_lo, alt_w_hi);
+
+    // diag[0] & diag[1]: slopes +1 and -1
+    let diag_w_lo = _mm256_setr_epi32(840, 420, 280, 210, 168, 140, 120, 105);
+    let diag_w_hi = _mm256_setr_epi32(120, 140, 168, 210, 280, 420, 840, 0);
+    let (d0_lo, d0_hi) = diag_sums_i16(t, r0, r1, r2, r3, r4, r5, r6, r7);
+    cost[0] = diag_cost_avx2(t, d0_lo, d0_hi, diag_w_lo, diag_w_hi);
+
+    let rev_shuf = _mm256_setr_epi8(
+        14, 15, 12, 13, 10, 11, 8, 9, 6, 7, 4, 5, 2, 3, 0, 1, 14, 15, 12, 13, 10, 11, 8, 9, 6, 7,
+        4, 5, 2, 3, 0, 1,
+    );
+    let rr01 = _mm256_shuffle_epi8(r01, rev_shuf);
+    let rr23 = _mm256_shuffle_epi8(r23, rev_shuf);
+    let rr45 = _mm256_shuffle_epi8(r45, rev_shuf);
+    let rr67 = _mm256_shuffle_epi8(r67, rev_shuf);
+    let (d1_lo, d1_hi) = diag_sums_i16(
+        t,
+        _mm256_castsi256_si128(rr01),
+        _mm256_extracti128_si256::<1>(rr01),
+        _mm256_castsi256_si128(rr23),
+        _mm256_extracti128_si256::<1>(rr23),
+        _mm256_castsi256_si128(rr45),
+        _mm256_extracti128_si256::<1>(rr45),
+        _mm256_castsi256_si128(rr67),
+        _mm256_extracti128_si256::<1>(rr67),
+    );
+    cost[4] = diag_cost_avx2(t, d1_lo, d1_hi, diag_w_lo, diag_w_hi);
 
     let mut best_dir = 0;
     let mut best_cost = cost[0];
-    for n in 0..8 {
-        if cost[n] > best_cost {
-            best_cost = cost[n];
+    for (n, &c) in cost.iter().enumerate() {
+        if c > best_cost {
+            best_cost = c;
             best_dir = n;
         }
     }
 
     *variance = (best_cost - cost[best_dir ^ 4]) >> 10;
     best_dir as c_int
+}
+
+#[cfg(target_arch = "x86_64")]
+#[arcane]
+fn cdef_find_dir_simd_8bpc(token: Desktop64, img: PicOffset, variance: &mut c_uint) -> c_int {
+    use super::pixel_access::loadu_128;
+    use crate::include::common::bitdepth::BitDepth8;
+
+    let mut block = [[0u8; 8]; 8];
+    img.for_rows::<BitDepth8, _>(8, 8, |y, row| block[y].copy_from_slice(&row[..8]));
+
+    let flat = block.as_flattened();
+    let sub128 = _mm256_set1_epi16(128);
+    let r01 = _mm256_sub_epi16(
+        _mm256_cvtepu8_epi16(loadu_128!(<&[u8; 16]>::try_from(&flat[0..16]).unwrap())),
+        sub128,
+    );
+    let r23 = _mm256_sub_epi16(
+        _mm256_cvtepu8_epi16(loadu_128!(<&[u8; 16]>::try_from(&flat[16..32]).unwrap())),
+        sub128,
+    );
+    let r45 = _mm256_sub_epi16(
+        _mm256_cvtepu8_epi16(loadu_128!(<&[u8; 16]>::try_from(&flat[32..48]).unwrap())),
+        sub128,
+    );
+    let r67 = _mm256_sub_epi16(
+        _mm256_cvtepu8_epi16(loadu_128!(<&[u8; 16]>::try_from(&flat[48..64]).unwrap())),
+        sub128,
+    );
+
+    cdef_find_dir_regs_avx2_8bpc(token, r01, r23, r45, r67, variance)
 }
 
 /// Scalar implementation of cdef_find_dir (reference for SIMD development)
@@ -2683,6 +2791,488 @@ pub fn cdef_dir_dispatch<BD: BitDepth>(
             variance,
             bd.bitdepth() as u8,
         )),
+    }
+}
+
+// ============================================================================
+// STRIP-STAGED 8BPC AVX2 CDEF KERNELS (Track 1)
+// ============================================================================
+
+#[cfg(all(
+    target_arch = "x86_64",
+    feature = "bitdepth_8",
+    not(use_asm),
+    not(feature = "__simd_test")
+))]
+pub(crate) mod strip_avx2 {
+    use super::*;
+
+    /// Precompute signed strip-stride directional offsets for `dav1d_cdef_directions`.
+    /// Matches `src/tables.rs::dav1d_cdef_directions` (which hardcodes stride 12).
+    #[inline]
+    pub(crate) fn cdef_strip_directions(strip_stride: usize) -> [[isize; 2]; 12] {
+        let s = strip_stride as isize;
+        [
+            [s, 2 * s],
+            [s, 2 * s - 1],
+            [-s + 1, -2 * s + 2],
+            [1, -s + 2],
+            [1, 2],
+            [1, s + 2],
+            [s + 1, 2 * s + 2],
+            [s, 2 * s + 1],
+            [s, 2 * s],
+            [s, 2 * s - 1],
+            [-s + 1, -2 * s + 2],
+            [1, -s + 2],
+        ]
+    }
+
+    #[arcane]
+    pub(crate) fn cdef_find_dir_strip_avx2_8bpc(
+        token: Desktop64,
+        strip: &[u16],
+        base: usize,
+        strip_stride: usize,
+        variance: &mut c_uint,
+    ) -> c_int {
+        let sub128 = _mm256_set1_epi16(128);
+        let r01 = _mm256_sub_epi16(
+            load2rows_strip_u16(token, strip, base, strip_stride, 0),
+            sub128,
+        );
+        let r23 = _mm256_sub_epi16(
+            load2rows_strip_u16(token, strip, base + 2 * strip_stride, strip_stride, 0),
+            sub128,
+        );
+        let r45 = _mm256_sub_epi16(
+            load2rows_strip_u16(token, strip, base + 4 * strip_stride, strip_stride, 0),
+            sub128,
+        );
+        let r67 = _mm256_sub_epi16(
+            load2rows_strip_u16(token, strip, base + 6 * strip_stride, strip_stride, 0),
+            sub128,
+        );
+        cdef_find_dir_regs_avx2_8bpc(token, r01, r23, r45, r67, variance)
+    }
+
+    /// Load 2 consecutive rows of 8 `u16` values from `strip` into a `__m256i`
+    /// (low 128-bit lane = row `y`, high 128-bit lane = row `y+1`).
+    #[rite]
+    fn load2rows_strip_u16(
+        _t: Desktop64,
+        strip: &[u16],
+        base: usize,
+        strip_stride: usize,
+        off: isize,
+    ) -> __m256i {
+        use super::super::pixel_access::loadu_128;
+        let i0 = (base as isize + off) as usize;
+        let i1 = i0 + strip_stride;
+        let lo = loadu_128!(&strip[i0..i0 + 8], [u16; 8]);
+        let hi = loadu_128!(&strip[i1..i1 + 8], [u16; 8]);
+        _mm256_set_m128i(hi, lo)
+    }
+
+    #[rite]
+    fn store2rows_strip_u8(
+        _t: Desktop64,
+        result_i16: __m256i,
+        zero: __m256i,
+        out: &mut [u8],
+        row0: usize,
+        out_stride: usize,
+        w: usize,
+    ) {
+        let packed = _mm256_packus_epi16(result_i16, zero);
+        let lo = _mm256_castsi256_si128(packed);
+        let hi = _mm256_extracti128_si256::<1>(packed);
+        let row1 = row0 + out_stride;
+        if w == 8 {
+            let b0 = (_mm_cvtsi128_si64(lo) as u64).to_le_bytes();
+            let b1 = (_mm_cvtsi128_si64(hi) as u64).to_le_bytes();
+            out[row0..row0 + 8].copy_from_slice(&b0);
+            out[row1..row1 + 8].copy_from_slice(&b1);
+        } else {
+            let b0 = (_mm_cvtsi128_si32(lo) as u32).to_le_bytes();
+            let b1 = (_mm_cvtsi128_si32(hi) as u32).to_le_bytes();
+            out[row0..row0 + 4].copy_from_slice(&b0);
+            out[row1..row1 + 4].copy_from_slice(&b1);
+        }
+    }
+
+    /// Monomorphized 256-bit AVX2 CDEF filter body (2 rows/iter) reading from a
+    /// staged `u16` strip into a plain `&mut [u8]` output strip.
+    #[rite]
+    #[allow(clippy::too_many_arguments)]
+    fn cdef_filter_strip_avx2_inner<const HAS_PRI: bool, const HAS_SEC: bool>(
+        t: Desktop64,
+        strip: &[u16],
+        base_offset: usize,
+        strip_stride: usize,
+        dirs: &[[isize; 2]; 12],
+        out: &mut [u8],
+        out_base: usize,
+        out_stride: usize,
+        w: usize,
+        h: usize,
+        dir: usize,
+        pri_strength: c_int,
+        sec_strength: c_int,
+        damping: c_int,
+    ) {
+        let zero = _mm256_setzero_si256();
+        let eight = _mm256_set1_epi16(8);
+        let pri_tap = 4 - (pri_strength & 1);
+        let pri_thresh = _mm256_set1_epi16(pri_strength as i16);
+        let pri_shift_v = if HAS_PRI {
+            _mm_cvtsi32_si128(cmp::max(0, damping - pri_strength.ilog2() as c_int))
+        } else {
+            _mm_setzero_si128()
+        };
+        let sec_thresh = _mm256_set1_epi16(sec_strength as i16);
+        let sec_shift_v = if HAS_SEC {
+            _mm_cvtsi32_si128(cmp::max(0, damping - sec_strength.ilog2() as c_int))
+        } else {
+            _mm_setzero_si128()
+        };
+
+        let mut y = 0usize;
+        while y < h {
+            let base = base_offset + y * strip_stride;
+            let px = load2rows_strip_u16(t, strip, base, strip_stride, 0);
+            let mut sum = zero;
+            let mut min_v = px;
+            let mut max_v = px;
+
+            let mut pri_tap_k = pri_tap;
+            for k in 0..2 {
+                if HAS_PRI {
+                    let off = dirs[dir + 2][k];
+                    let p0 = load2rows_strip_u16(t, strip, base, strip_stride, off);
+                    let p1 = load2rows_strip_u16(t, strip, base, strip_stride, -off);
+
+                    let c0 = constrain_avx2(t, _mm256_sub_epi16(p0, px), pri_thresh, pri_shift_v);
+                    let c1 = constrain_avx2(t, _mm256_sub_epi16(p1, px), pri_thresh, pri_shift_v);
+
+                    let tap_v = _mm256_set1_epi16(pri_tap_k as i16);
+                    sum =
+                        _mm256_add_epi16(sum, _mm256_mullo_epi16(tap_v, _mm256_add_epi16(c0, c1)));
+                    pri_tap_k = pri_tap_k & 3 | 2;
+
+                    if HAS_SEC {
+                        min_v = _mm256_min_epu16(min_v, _mm256_min_epu16(p0, p1));
+                        max_v = _mm256_max_epi16(max_v, _mm256_max_epi16(p0, p1));
+                    }
+                }
+                if HAS_SEC {
+                    let off2 = dirs[dir + 4][k];
+                    let off3 = dirs[dir + 0][k];
+                    let s0 = load2rows_strip_u16(t, strip, base, strip_stride, off2);
+                    let s1 = load2rows_strip_u16(t, strip, base, strip_stride, -off2);
+                    let s2 = load2rows_strip_u16(t, strip, base, strip_stride, off3);
+                    let s3 = load2rows_strip_u16(t, strip, base, strip_stride, -off3);
+
+                    let sec_tap_v = _mm256_set1_epi16((2 - k as i32) as i16);
+                    let ds0 = constrain_avx2(t, _mm256_sub_epi16(s0, px), sec_thresh, sec_shift_v);
+                    let ds1 = constrain_avx2(t, _mm256_sub_epi16(s1, px), sec_thresh, sec_shift_v);
+                    let ds2 = constrain_avx2(t, _mm256_sub_epi16(s2, px), sec_thresh, sec_shift_v);
+                    let ds3 = constrain_avx2(t, _mm256_sub_epi16(s3, px), sec_thresh, sec_shift_v);
+
+                    let sec_sum =
+                        _mm256_add_epi16(_mm256_add_epi16(ds0, ds1), _mm256_add_epi16(ds2, ds3));
+                    sum = _mm256_add_epi16(sum, _mm256_mullo_epi16(sec_tap_v, sec_sum));
+
+                    if HAS_PRI {
+                        min_v = _mm256_min_epu16(
+                            min_v,
+                            _mm256_min_epu16(_mm256_min_epu16(s0, s1), _mm256_min_epu16(s2, s3)),
+                        );
+                        max_v = _mm256_max_epi16(
+                            max_v,
+                            _mm256_max_epi16(_mm256_max_epi16(s0, s1), _mm256_max_epi16(s2, s3)),
+                        );
+                    }
+                }
+            }
+
+            let neg_mask = _mm256_cmpgt_epi16(zero, sum);
+            let adjusted =
+                _mm256_srai_epi16::<4>(_mm256_add_epi16(_mm256_add_epi16(sum, neg_mask), eight));
+            let mut result = _mm256_add_epi16(px, adjusted);
+            if HAS_PRI && HAS_SEC {
+                result = _mm256_min_epi16(_mm256_max_epi16(result, min_v), max_v);
+            }
+            store2rows_strip_u8(
+                t,
+                result,
+                zero,
+                out,
+                out_base + y * out_stride,
+                out_stride,
+                w,
+            );
+            y += 2;
+        }
+    }
+
+    /// 256-bit AVX2 CDEF filter reading from a staged `u16` strip (2 rows/iter)
+    /// and writing into a plain `&mut [u8]` output strip.
+    #[arcane]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn cdef_filter_strip_avx2_8bpc(
+        t: Desktop64,
+        strip: &[u16],
+        base_offset: usize,
+        strip_stride: usize,
+        dirs: &[[isize; 2]; 12],
+        out: &mut [u8],
+        out_base: usize,
+        out_stride: usize,
+        w: usize,
+        h: usize,
+        dir: usize,
+        pri_strength: c_int,
+        sec_strength: c_int,
+        damping: c_int,
+    ) {
+        match (pri_strength != 0, sec_strength != 0) {
+            (true, true) => cdef_filter_strip_avx2_inner::<true, true>(
+                t,
+                strip,
+                base_offset,
+                strip_stride,
+                dirs,
+                out,
+                out_base,
+                out_stride,
+                w,
+                h,
+                dir,
+                pri_strength,
+                sec_strength,
+                damping,
+            ),
+            (true, false) => cdef_filter_strip_avx2_inner::<true, false>(
+                t,
+                strip,
+                base_offset,
+                strip_stride,
+                dirs,
+                out,
+                out_base,
+                out_stride,
+                w,
+                h,
+                dir,
+                pri_strength,
+                sec_strength,
+                damping,
+            ),
+            (false, true) => cdef_filter_strip_avx2_inner::<false, true>(
+                t,
+                strip,
+                base_offset,
+                strip_stride,
+                dirs,
+                out,
+                out_base,
+                out_stride,
+                w,
+                h,
+                dir,
+                pri_strength,
+                sec_strength,
+                damping,
+            ),
+            (false, false) => {
+                debug_assert!(
+                    false,
+                    "cdef_filter_strip_avx2_8bpc requires pri_strength != 0 || sec_strength != 0"
+                );
+            }
+        }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn cdef_strip_avx2_matches_scalar_oracle() {
+        use crate::include::common::bitdepth::BitDepth8;
+        use crate::include::dav1d::picture::Rav1dPictureDataComponent;
+
+        let _tok_lock = archmage::testing::lock_token_testing();
+        let Some(token) = crate::src::cpu::summon_avx2() else {
+            return;
+        };
+        const VERY_LARGE: u16 = 0xC000;
+        let strip_stride = 24usize;
+        let dirs = cdef_strip_directions(strip_stride);
+
+        let mut patch = [0u8; 12 * 16];
+        let mut seed = 0x9E37_79B9u32;
+        for px in &mut patch {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            *px = (seed >> 24) as u8;
+        }
+
+        for (w, h) in [(8usize, 8usize), (4, 8), (4, 4)] {
+            for edge_bits in 0u8..16 {
+                let have_left = edge_bits & 1 != 0;
+                let have_right = edge_bits & 2 != 0;
+                let have_top = edge_bits & 4 != 0;
+                let have_bot = edge_bits & 8 != 0;
+
+                let mut strip = vec![VERY_LARGE; (h + 4) * strip_stride];
+                for sy in 0..h + 4 {
+                    let in_y = (sy >= 2 && sy < h + 2)
+                        || (sy < 2 && have_top)
+                        || (sy >= h + 2 && have_bot);
+                    if !in_y {
+                        continue;
+                    }
+                    for sx in 0..w + 4 {
+                        let in_x = (sx >= 2 && sx < w + 2)
+                            || (sx < 2 && have_left)
+                            || (sx >= w + 2 && have_right);
+                        if in_x {
+                            strip[sy * strip_stride + sx] = patch[sy * 16 + sx] as u16;
+                        }
+                    }
+                }
+
+                let base_off = 2 * strip_stride + 2;
+
+                // Check direction search on 8x8 against crate's scalar oracle.
+                if w == 8 && h == 8 && edge_bits == 0 {
+                    let mut var_avx2 = 0u32;
+                    let dir_avx2 = cdef_find_dir_strip_avx2_8bpc(
+                        token,
+                        &strip,
+                        base_off,
+                        strip_stride,
+                        &mut var_avx2,
+                    );
+                    let mut blk =
+                        crate::src::align::Aligned::<crate::src::align::A64, _>::new([0u8; 64]);
+                    for y in 0..8 {
+                        for x in 0..8 {
+                            blk[y * 8 + x] = strip[base_off + y * strip_stride + x] as u8;
+                        }
+                    }
+                    let comp = Rav1dPictureDataComponent::wrap_buf::<BitDepth8>(&mut *blk, 8);
+                    let mut var_ref = 0u32;
+                    let dir_ref = cdef_find_dir_scalar::<BitDepth8>(
+                        comp.with_offset::<BitDepth8>(),
+                        &mut var_ref,
+                        BitDepth8::from_c(255),
+                    );
+                    assert_eq!(dir_avx2, dir_ref);
+                    assert_eq!(var_avx2, var_ref);
+                }
+
+                for &(pri, sec, damping) in
+                    &[(15, 4, 6), (12, 0, 5), (0, 2, 4), (1, 1, 3), (9, 4, 6)]
+                {
+                    for dir in 0..8usize {
+                        let mut out_avx2 = vec![0xAAu8; h * 8];
+                        cdef_filter_strip_avx2_8bpc(
+                            token,
+                            &strip,
+                            base_off,
+                            strip_stride,
+                            &dirs,
+                            &mut out_avx2,
+                            0,
+                            8,
+                            w,
+                            h,
+                            dir,
+                            pri,
+                            sec,
+                            damping,
+                        );
+
+                        let pri_tap = 4 - (pri & 1);
+                        let pri_shift = if pri != 0 {
+                            cmp::max(0, damping - pri.ilog2() as c_int)
+                        } else {
+                            0
+                        };
+                        let sec_shift = if sec != 0 {
+                            cmp::max(0, damping - sec.ilog2() as c_int)
+                        } else {
+                            0
+                        };
+                        for y in 0..h {
+                            for x in 0..w {
+                                let base = (base_off + y * strip_stride + x) as isize;
+                                let px = strip[base as usize] as i32;
+                                let mut sum = 0i32;
+                                let mut min_v = px;
+                                let mut max_v = px;
+                                let mut pt = pri_tap;
+                                for k in 0..2 {
+                                    if pri != 0 {
+                                        let off = dirs[dir + 2][k];
+                                        let p0 = strip[(base + off) as usize] as i16 as i32;
+                                        let p1 = strip[(base - off) as usize] as i16 as i32;
+                                        sum += pt * constrain_scalar(p0 - px, pri, pri_shift);
+                                        sum += pt * constrain_scalar(p1 - px, pri, pri_shift);
+                                        pt = pt & 3 | 2;
+                                        if sec != 0 {
+                                            min_v = cmp::min(
+                                                cmp::min(p0 as u32, p1 as u32),
+                                                min_v as u32,
+                                            )
+                                                as i32;
+                                            max_v = cmp::max(cmp::max(p0, p1), max_v);
+                                        }
+                                    }
+                                    if sec != 0 {
+                                        let off2 = dirs[dir + 4][k];
+                                        let off3 = dirs[dir][k];
+                                        let s0 = strip[(base + off2) as usize] as i16 as i32;
+                                        let s1 = strip[(base - off2) as usize] as i16 as i32;
+                                        let s2 = strip[(base + off3) as usize] as i16 as i32;
+                                        let s3 = strip[(base - off3) as usize] as i16 as i32;
+                                        let st = 2 - k as i32;
+                                        sum += st * constrain_scalar(s0 - px, sec, sec_shift);
+                                        sum += st * constrain_scalar(s1 - px, sec, sec_shift);
+                                        sum += st * constrain_scalar(s2 - px, sec, sec_shift);
+                                        sum += st * constrain_scalar(s3 - px, sec, sec_shift);
+                                        if pri != 0 {
+                                            min_v = cmp::min(
+                                                cmp::min(
+                                                    cmp::min(s0 as u32, s1 as u32),
+                                                    cmp::min(s2 as u32, s3 as u32),
+                                                ),
+                                                min_v as u32,
+                                            )
+                                                as i32;
+                                            max_v = cmp::max(
+                                                cmp::max(cmp::max(s0, s1), cmp::max(s2, s3)),
+                                                max_v,
+                                            );
+                                        }
+                                    }
+                                }
+                                let val = px + ((sum - (sum < 0) as i32 + 8) >> 4);
+                                let expected = if pri != 0 && sec != 0 {
+                                    iclip(val, min_v, max_v) as u8
+                                } else {
+                                    val.clamp(0, 255) as u8
+                                };
+                                assert_eq!(
+                                    out_avx2[y * 8 + x],
+                                    expected,
+                                    "mismatch at w={w} h={h} edges={edge_bits:#x} pri={pri} sec={sec} dir={dir} ({x},{y})"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
