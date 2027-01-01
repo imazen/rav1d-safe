@@ -1559,6 +1559,13 @@ pub(crate) struct Rav1dTaskContext {
     /// `fc.data.try_read()`, a SHARED reference, whose only expressible
     /// mutation is interior — i.e. the tracker (PR #481 §6).
     pub recon_band: crate::src::owned_recon::ReconBand,
+    #[cfg(all(
+        target_arch = "x86_64",
+        feature = "bitdepth_8",
+        not(use_asm),
+        not(feature = "__simd_test")
+    ))]
+    pub cdef_strip: crate::src::cdef_apply::CdefStripScratch,
 
     pub warpmv: Rav1dWarpedMotionParams,
     /// Index into the relevant `Rav1dFrameContext::lf.mask` array.
@@ -1587,6 +1594,13 @@ impl Rav1dTaskContext {
             scratch: bytemuck::allocation::try_zeroed_box::<TaskContextScratch>()
                 .expect("OOM allocating 250 KB task-context scratch"),
             recon_band: Default::default(),
+            #[cfg(all(
+                target_arch = "x86_64",
+                feature = "bitdepth_8",
+                not(use_asm),
+                not(feature = "__simd_test")
+            ))]
+            cdef_strip: Default::default(),
             warpmv: Default::default(),
             lf_mask: Default::default(),
             top_pre_cdef_toggle: Default::default(),
