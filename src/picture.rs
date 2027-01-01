@@ -174,8 +174,14 @@ impl Rav1dPicAllocator {
             .checked_mul(2)
             .and_then(|uv| y_sz.checked_add(uv))
             .ok_or(ENOMEM)?;
+        // Reserve alignment slack (up to `RAV1D_PICTURE_ALIGNMENT - 1` bytes)
+        // plus a full `RAV1D_PICTURE_ALIGNMENT` (64 bytes) of trailing padding
+        // after `pic_size`, matching dav1d's `dav1d_alloc_aligned(pic_size +
+        // DAV1D_PICTURE_ALIGNMENT, DAV1D_PICTURE_ALIGNMENT)` contract.
+        // AVX2/NEON loop-restoration (SGR/Wiener) and MC kernels vector-read
+        // into that trailing 64-byte padding on the last row of the last plane.
         let pic_cap = pic_size
-            .checked_add(RAV1D_PICTURE_ALIGNMENT)
+            .checked_add(2 * RAV1D_PICTURE_ALIGNMENT)
             .ok_or(ENOMEM)?;
         // Reserve the complete picture before allocating its backing buffer.
         // The guard rolls back on every subsequent allocation error or unwind.

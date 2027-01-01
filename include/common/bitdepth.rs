@@ -4,6 +4,7 @@ use crate::src::align::Align8;
 use crate::src::align::Align16;
 use crate::src::align::ArrayDefault;
 use bytemuck::Pod;
+use bytemuck::Zeroable;
 use std::ffi::c_int;
 use std::ffi::c_uint;
 use std::ffi::c_void;
@@ -176,7 +177,7 @@ pub trait BitDepth: Clone + Copy {
         + ToPrimitive<c_int>
         + Pod;
 
-    type Scaling: AsRef<[u8]> + AsMut<[u8]> + ArrayDefault + Copy;
+    type Scaling: AsRef<[u8]> + AsMut<[u8]> + ArrayDefault + Copy + Zeroable;
     const SCALING_BITS: usize;
     const SCALING_SIZE: usize = 1 << Self::SCALING_BITS;
 
