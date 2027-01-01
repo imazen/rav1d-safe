@@ -213,12 +213,19 @@ This crate supports `no_std` with `alloc`, including both constructors. Without
 on that event. Indexing cleanup still poisons after an out-of-bounds panic.
 Exclusion and reference validity remain enforced in both configurations.
 
-## Running tests under Miri
+## Running tests under Miri & formal verification
 
 ```bash
 cargo +nightly miri test -p rav1d-disjoint-mut --features aligned,pic-buf --no-fail-fast
 MIRIFLAGS="-Zmiri-tree-borrows" cargo +nightly miri test -p rav1d-disjoint-mut --features aligned,pic-buf --no-fail-fast
 ```
+
+In addition to Miri and Loom, the repository CI runs Kani (CBMC) harnesses over
+the compiled geometry and `BorrowId` helpers, standalone Verus (Z3) 64-bit
+footprint and freeze-protocol proofs, and a standalone Creusot (Why3/Z3)
+weak-memory `Release`/`Acquire` handoff proof — see
+[proofs/README.md](https://github.com/imazen/rav1d-safe/blob/main/crates/rav1d-disjoint-mut/proofs/README.md)
+for scope, commands, and trusted computing base.
 
 ## License
 

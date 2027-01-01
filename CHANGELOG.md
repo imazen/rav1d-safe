@@ -6,12 +6,25 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
 
 ## [Unreleased]
 
-### Changed
-- Migrate `rav1d-safe` and `rav1d-disjoint-mut` (`0.5.0`) from `zerocopy` to `bytemuck 1.25` (eliminates `syn v2` from default dependencies) and replace external `aligned` (`as-slice`, `stable_deref_trait`) with in-crate `rav1d_disjoint_mut::align::Aligned<A, T>` and `A4`..`A64`.
-- Remove `parking_lot`, `strum`, and `cfg-if` from default dependencies and gate `pastey` behind `asm` / `partial_asm`; replace `spin` in `rav1d-disjoint-mut` with `OnceLock` (`std`) and a lock-free atomic `OnceTracker` (`no_std`).
-
 ### Breaking changes (enqueued for next breaking release / 0.9.0)
 - `Error` (already `#[non_exhaustive]` since `0.8.0`): replace the `Error::Other(...)` string reports for resource-limit refusals (`Settings::frame_size_limit` / `ERANGE` and `Settings::max_picture_bytes` / `EPICLIMIT`) with dedicated typed `Error` limit variant(s) so callers can match limit rejections directly instead of inspecting error strings.
+
+## [0.8.3] - 2027-01-01
+
+### Changed
+- Migrate `rav1d-safe` and `rav1d-disjoint-mut` (`0.5.0`) from `zerocopy` to `bytemuck 1.25` (eliminates `syn v2` from default dependencies) and replace external `aligned` (`as-slice`, `stable_deref_trait`) with in-crate `rav1d_disjoint_mut::align::Aligned<A, T>` and `A4`..`A64` (#562).
+- Remove `parking_lot`, `strum`, and `cfg-if` from default dependencies and gate `pastey` behind `asm` / `partial_asm`; replace `spin` in `rav1d-disjoint-mut` with `OnceLock` (`std`) and a lock-free atomic `OnceTracker` (`no_std`) (#560, #561).
+- Bump `rav1d-disjoint-mut` dependency to `0.5.0`.
+
+### Performance
+- Freeze completed `refp` reference planes and `refmvs` temporal buffers via `DisjointMut::freeze` / `unfreeze`, bypassing shard lock/retire overhead on read-only reference accesses and staging odd-width 32-row film-grain luma bands without stack materialization (#563).
+- Hoist `load_tmvs` reference strip reads and stage `rp_proj` writes per row (#564).
+- Add register-resident 256-bit AVX2 CDEF direction search and strip-staged 8bpc CDEF filter (#565).
+- Add 8-pixel AVX2 warp affine and register-ring fused H+V 8bpc motion compensation (#566).
+
+### Fixed
+- Align `GrainBD::scaling` (64-byte leading/trailing zero padding via `PaddedGrainScaling`) and default picture buffer allocations (`pic_size + 2 * RAV1D_PICTURE_ALIGNMENT`) with upstream `dav1d` padding layout for optional `--features asm` builds, and add `asm-valgrind` CI coverage plus `just test-asm-valgrind` / `just check-asm-bums` recipes (#567).
+- Fix pre-existing negative-stride row-offset handling in CDEF `backup2lines` (#565).
 
 ## [0.8.2] - 2026-12-31
 
