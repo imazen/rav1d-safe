@@ -1755,7 +1755,7 @@ pub fn fguv_32x32xn_dispatch<BD: BitDepth>(
     grain_lut: &GrainLut<BD::Entry>,
     bh: usize,
     row_num: usize,
-    luma: &Rav1dPictureDataComponent,
+    luma_row: PicOffset,
     is_uv: bool,
     is_id: bool,
     bd: BD,
@@ -1765,7 +1765,7 @@ pub fn fguv_32x32xn_dispatch<BD: BitDepth>(
         return false;
     }
     // Keep caller-supplied bottom-up pictures on the scalar fallback.
-    if dst.stride() < 0 || src.stride() < 0 || luma.stride() < 0 {
+    if dst.stride() < 0 || src.stride() < 0 || luma_row.stride() < 0 {
         return false;
     }
     let (sx, sy) = match layout {
@@ -1777,11 +1777,7 @@ pub fn fguv_32x32xn_dispatch<BD: BitDepth>(
     let mut rows_io = PictureGrainRows::<BD> {
         dst: dst.with_offset::<BD>() + (row >> sy) * dst.pixel_stride::<BD>(),
         src: src.with_offset::<BD>() + (row >> sy) * src.pixel_stride::<BD>(),
-        luma: Some((
-            luma.with_offset::<BD>() + row * luma.pixel_stride::<BD>(),
-            sx,
-            sy,
-        )),
+        luma: Some((luma_row, sx, sy)),
         bd: std::marker::PhantomData,
     };
     match BD::BPC {

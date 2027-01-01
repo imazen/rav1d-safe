@@ -2665,7 +2665,7 @@ pub(crate) fn fguv_32x32xn_dispatch<BD: BitDepth>(
     grain_lut: &GrainLut<BD::Entry>,
     bh: usize,
     row_num: usize,
-    luma: &Rav1dPictureDataComponent,
+    luma_row: PicOffset,
     is_uv: bool,
     is_id: bool,
     bd: BD,
@@ -2683,7 +2683,6 @@ pub(crate) fn fguv_32x32xn_dispatch<BD: BitDepth>(
     let row_strides = (row_num * FG_BLOCK_SIZE) as isize;
     let dst_row = dst.with_offset::<BD>() + (row_strides * dst.pixel_stride::<BD>() >> ss_y);
     let src_row = src.with_offset::<BD>() + (row_strides * src.pixel_stride::<BD>() >> ss_y);
-    let luma_row = luma.with_offset::<BD>() + (row_strides * luma.pixel_stride::<BD>());
 
     let scaling_bytes: &[u8] = scaling.as_ref();
 

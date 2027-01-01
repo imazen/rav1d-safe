@@ -210,7 +210,7 @@ impl fguv_32x32xn::Fn {
         grain_lut: &GrainLut<BD::Entry>,
         bh: usize,
         row_num: usize,
-        luma: &Rav1dPictureDataComponent,
+        luma_row: PicOffset,
         is_uv: bool,
         is_id: bool,
         bd: BD,
@@ -229,9 +229,8 @@ impl fguv_32x32xn::Fn {
                 let grain_lut = (grain_lut as *const GrainLut<BD::Entry>).cast();
                 let bh = bh as c_int;
                 let row_num = row_num as c_int;
-                let luma_row = luma.with_offset::<BD>() + (row_strides * luma.pixel_stride::<BD>());
                 let luma_row_ptr = luma_row.as_ptr::<BD>().cast();
-                let luma_stride = luma.stride();
+                let luma_stride = luma_row.stride();
                 let uv_pl = is_uv as c_int;
                 let is_id = is_id as c_int;
                 let bd = bd.into_c();
@@ -261,7 +260,7 @@ impl fguv_32x32xn::Fn {
                     )
                 }
             } else {
-                fguv_32x32xn_direct::<BD>(layout, dst, src, data, pw, scaling, grain_lut, bh, row_num, luma, is_uv, is_id, bd)
+                fguv_32x32xn_direct::<BD>(layout, dst, src, data, pw, scaling, grain_lut, bh, row_num, luma_row, is_uv, is_id, bd)
             }
         }
     }
@@ -373,20 +372,20 @@ fn fguv_32x32xn_direct<BD: BitDepth>(
     grain_lut: &GrainLut<BD::Entry>,
     bh: usize,
     row_num: usize,
-    luma: &Rav1dPictureDataComponent,
+    luma_row: PicOffset,
     is_uv: bool,
     is_id: bool,
     bd: BD,
 ) {
     #[cfg(target_arch = "x86_64")]
     if crate::src::safe_simd::filmgrain::fguv_32x32xn_dispatch::<BD>(
-        layout, dst, src, data, pw, scaling, grain_lut, bh, row_num, luma, is_uv, is_id, bd,
+        layout, dst, src, data, pw, scaling, grain_lut, bh, row_num, luma_row, is_uv, is_id, bd,
     ) {
         return;
     }
     #[cfg(target_arch = "aarch64")]
     if crate::src::safe_simd::filmgrain_arm::fguv_32x32xn_dispatch::<BD>(
-        layout, dst, src, data, pw, scaling, grain_lut, bh, row_num, luma, is_uv, is_id, bd,
+        layout, dst, src, data, pw, scaling, grain_lut, bh, row_num, luma_row, is_uv, is_id, bd,
     ) {
         return;
     }
@@ -398,7 +397,6 @@ fn fguv_32x32xn_direct<BD: BitDepth>(
         let row_strides = (row_num * FG_BLOCK_SIZE) as isize;
         let dst_row = dst.with_offset::<BD>() + (row_strides * dst.pixel_stride::<BD>() >> ss_y);
         let src_row = src.with_offset::<BD>() + (row_strides * src.pixel_stride::<BD>() >> ss_y);
-        let luma_row = luma.with_offset::<BD>() + (row_strides * luma.pixel_stride::<BD>());
         let (is_sx, is_sy) = match layout {
             Rav1dPixelLayoutSubSampled::I420 => (true, true),
             Rav1dPixelLayoutSubSampled::I422 => (true, false),
@@ -1677,6 +1675,8 @@ mod row_tests {
                     for is_uv in [false, true] {
                         let first = first >> sy;
                         let offset = (first * stride) as isize;
+                        let luma_row = luma.with_offset::<BD>()
+                            + (row_num * FG_BLOCK_SIZE * luma_stride) as isize;
                         let padding = dst.slice_mut::<BD, _>((first * stride + pw.., ..1));
                         #[cfg(target_arch = "aarch64")]
                         assert!(fguv_32x32xn_dispatch::<BD>(
@@ -1689,7 +1689,7 @@ mod row_tests {
                             &lut,
                             (bh + sy) >> sy,
                             row_num,
-                            &luma,
+                            luma_row,
                             is_uv,
                             flags & 2 != 0,
                             bd,
@@ -1705,7 +1705,7 @@ mod row_tests {
                             &lut,
                             (bh + sy) >> sy,
                             row_num,
-                            &luma,
+                            luma_row,
                             is_uv,
                             flags & 2 != 0,
                             bd,
@@ -1720,8 +1720,7 @@ mod row_tests {
                             &lut,
                             (bh + sy) >> sy,
                             row_num,
-                            luma.with_offset::<BD>()
-                                + (row_num * FG_BLOCK_SIZE * luma_stride) as isize,
+                            luma_row,
                             is_uv,
                             flags & 2 != 0,
                             sx != 0,
@@ -1896,6 +1895,8 @@ mod scaling_bounds_tests {
                     let ref_dst =
                         Rav1dPictureDataComponent::wrap_buf::<BD>(&mut expected_buf, STRIDE);
 
+                    let c_row_off = ((row_num * FG_BLOCK_SIZE >> sy) * STRIDE) as isize;
+                    let y_row_off = (row_num * FG_BLOCK_SIZE * STRIDE) as isize;
                     dsp.fguv_32x32xn[layout].call(
                         layout,
                         &dst,
@@ -1906,13 +1907,11 @@ mod scaling_bounds_tests {
                         &grain.grain_lut[1 + usize::from(is_uv)],
                         cbh,
                         row_num,
-                        &luma,
+                        luma.with_offset::<BD>() + y_row_off,
                         is_uv,
                         false,
                         bd,
                     );
-                    let c_row_off = ((row_num * FG_BLOCK_SIZE >> sy) * STRIDE) as isize;
-                    let y_row_off = (row_num * FG_BLOCK_SIZE * STRIDE) as isize;
                     fguv_32x32xn_rust::<BD>(
                         ref_dst.with_offset::<BD>() + c_row_off,
                         src.with_offset::<BD>() + c_row_off,

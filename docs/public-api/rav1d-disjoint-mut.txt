@@ -6,7 +6,7 @@
 # impls omitted; re-export duplicates annotated `[also: path]`.
 # DO NOT EDIT BY HAND — commit regenerated changes with the code.
 #
-# files: rav1d-disjoint-mut.txt 141 lines (supported surface) | rav1d-disjoint-mut.features.txt 62 added (features: aligned,instrument,pic-buf,std,untracked) | rav1d-disjoint-mut.internal.txt 30 lines (39 hidden + 0 excluded-feature)
+# files: rav1d-disjoint-mut.txt 145 lines (supported surface) | rav1d-disjoint-mut.features.txt 62 added (features: aligned,instrument,pic-buf,std,untracked) | rav1d-disjoint-mut.internal.txt 30 lines (39 hidden + 0 excluded-feature)
 
 ## summary
 #
@@ -14,7 +14,7 @@
 #   pub types (struct/enum/trait/alias)        26
 #   pub consts/statics                          1
 #   free functions                             10
-#   inherent methods                           48
+#   inherent methods                           52
 #   enum variants                              22
 #   trait roster entries (type × trait)        49
 #   conditional trait impls (verbatim)          1
@@ -22,10 +22,10 @@
 #   auto-trait exceptions                      10
 #
 # per-module pub lines:
-#   (root)                          104
+#   (root)                          108
 #   alloc                             4
 
-## items (108 lines)
+## items (112 lines)
 
 pub mod rav1d_disjoint_mut
 pub struct Bounds
@@ -37,11 +37,15 @@ pub fn DisjointImmutRectGuard<'a, T, V>::seg(&self) -> usize
 pub struct DisjointMut<T: ?core::marker::Sized + AsMutPtr>
 pub fn DisjointMut<T>::as_mut_ptr(&self) -> *mut <T as AsMutPtr>::Target
 pub fn DisjointMut<T>::as_mut_slice(&self) -> *mut [<T as AsMutPtr>::Target]
+pub fn DisjointMut<T>::freeze(&self)
+pub fn DisjointMut<T>::frozen_slice(&self) -> core::option::Option<&[<T as AsMutPtr>::Target]>
 pub fn DisjointMut<T>::get_mut(&mut self) -> &mut T
 pub fn DisjointMut<T>::index<'a, I>(&'a self, I) -> DisjointImmutGuard<'a, T, <I as DisjointMutIndex>::Output> where I: core::convert::Into<Bounds> + core::clone::Clone + DisjointMutIndex<[<T as AsMutPtr>::Target]>
 pub fn DisjointMut<T>::index_mut<'a, I>(&'a self, I) -> DisjointMutGuard<'a, T, <I as DisjointMutIndex>::Output> where I: core::convert::Into<Bounds> + core::clone::Clone + DisjointMutIndex<[<T as AsMutPtr>::Target]>
 pub fn DisjointMut<T>::is_empty(&self) -> bool
+pub fn DisjointMut<T>::is_frozen(&self) -> bool
 pub fn DisjointMut<T>::len(&self) -> usize
+pub fn DisjointMut<T>::unfreeze(&mut self)
 pub fn DisjointMut<T>::configure_parallelism(&mut self, usize, usize)
 pub fn DisjointMut<T>::declare_row_stride(&mut self, usize)
 pub fn DisjointMut<T>::index_rect<'a>(&'a self, usize, usize, usize, isize) -> core::option::Option<DisjointImmutRectGuard<'a, T, <T as AsMutPtr>::Target>>

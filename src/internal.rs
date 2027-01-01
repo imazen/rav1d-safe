@@ -398,6 +398,10 @@ pub(crate) struct TaskThreadData {
     pub delayed_fg_cond: Condvar,
     pub delayed_fg_progress: [AtomicI32; 2], /* [0]=started, [1]=completed */
     pub delayed_fg: RwLock<TaskThreadDataDelayedFg>,
+    /// Set if any delayed film-grain worker hits a fallible allocation error
+    /// (e.g. odd-width luma staging `ENOMEM`) so the caller discards `out` and
+    /// propagates `ENOMEM` cleanly instead of panicking or returning partial rows.
+    pub delayed_fg_oom: AtomicBool,
     /// Set (under [`Self::lock`]) when a worker thread dies by panic. A dead
     /// worker can never complete its task, so `task_counter` never reaches 0
     /// and every frame-completion wait would otherwise block forever — the

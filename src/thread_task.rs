@@ -593,8 +593,13 @@ pub(crate) fn rav1d_task_frame_init(c: &Rav1dContext, fc: &Rav1dFrameContext) {
 #[cfg(feature = "__test_induce_worker_panic")]
 pub static TEST_INDUCE_WORKER_PANIC: AtomicBool = AtomicBool::new(false);
 
-pub(crate) fn rav1d_task_delayed_fg(c: &Rav1dContext, out: &mut Rav1dPicture, in_0: &Rav1dPicture) {
+pub(crate) fn rav1d_task_delayed_fg(
+    c: &Rav1dContext,
+    out: &mut Rav1dPicture,
+    in_0: &Rav1dPicture,
+) -> Rav1dResult {
     let ttd = &*c.task_thread;
+    ttd.delayed_fg_oom.store(false, Ordering::Relaxed);
     {
         let mut delayed_fg = ttd.delayed_fg.try_write().unwrap();
         delayed_fg.in_0 = in_0.clone();
@@ -634,13 +639,17 @@ pub(crate) fn rav1d_task_delayed_fg(c: &Rav1dContext, out: &mut Rav1dPicture, in
         // until the poisoned decoder joins them on drop. The caller observes
         // panicked and returns an error instead of exposing incomplete pixels.
         ttd.delayed_fg_exec.set(0);
-        return;
+        return Ok(());
     }
     drop(task_thread_lock);
     ttd.delayed_fg_progress[0].store(0, Ordering::SeqCst);
     ttd.delayed_fg_progress[1].store(0, Ordering::SeqCst);
     // Release reference to in and out pictures
     let _ = mem::take(&mut *ttd.delayed_fg.try_write().unwrap());
+    if ttd.delayed_fg_oom.swap(false, Ordering::Acquire) {
+        return Err(ENOMEM);
+    }
+    Ok(())
 }
 
 #[inline]
@@ -906,32 +915,31 @@ fn delayed_fg_task<'l, 'ttd: 'l>(
             }
             let _ = task_thread_lock.take();
         }
-        {
+        if !ttd.delayed_fg_oom.load(Ordering::Acquire) {
             let dsp = &Rav1dBitDepthDSPContext::get(delayed_fg.out.p.bpc)
                 .as_ref()
                 .unwrap()
                 .fg;
-            match &delayed_fg.grain {
+            let row_res = match &delayed_fg.grain {
                 #[cfg(feature = "bitdepth_8")]
-                Grain::Bpc8(grain) => {
-                    rav1d_apply_grain_row::<BitDepth8>(
-                        dsp,
-                        &delayed_fg.out,
-                        &delayed_fg.in_0,
-                        grain,
-                        row as usize,
-                    );
-                }
+                Grain::Bpc8(grain) => rav1d_apply_grain_row::<BitDepth8>(
+                    dsp,
+                    &delayed_fg.out,
+                    &delayed_fg.in_0,
+                    grain,
+                    row as usize,
+                ),
                 #[cfg(feature = "bitdepth_16")]
-                Grain::Bpc16(grain) => {
-                    rav1d_apply_grain_row::<BitDepth16>(
-                        dsp,
-                        &delayed_fg.out,
-                        &delayed_fg.in_0,
-                        grain,
-                        row as usize,
-                    );
-                }
+                Grain::Bpc16(grain) => rav1d_apply_grain_row::<BitDepth16>(
+                    dsp,
+                    &delayed_fg.out,
+                    &delayed_fg.in_0,
+                    grain,
+                    row as usize,
+                ),
+            };
+            if row_res.is_err() {
+                ttd.delayed_fg_oom.store(true, Ordering::Release);
             }
         }
         row = ttd.delayed_fg_progress[0].fetch_add(1, Ordering::SeqCst);
@@ -1643,6 +1651,11 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                 };
                 // Note that `progress.is_some() == c.fc.len() > 1`.
                 let progress = &**f.sr_cur.progress.as_ref().unwrap();
+                if error_0 == 0 && sby + 1 == sbh {
+                    if let Some(mvs) = &f.mvs {
+                        mvs.freeze();
+                    }
+                }
                 if f.sr_cur.p.data.is_some() {
                     progress[0].store(if error_0 != 0 { FRAME_ERROR } else { y }, Ordering::SeqCst);
                 }
@@ -1687,7 +1700,12 @@ pub fn rav1d_worker_task(task_thread: Arc<Rav1dTaskContextTaskThread>) {
                 // Note that `progress.is_some() == c.fc.len() > 1`.
                 if let Some(progress) = &f.sr_cur.progress {
                     // upon flush, this can be free'ed already
-                    if f.sr_cur.p.data.is_some() {
+                    if let Some(data) = &f.sr_cur.p.data {
+                        if error_0 == 0 && sby + 1 == sbh {
+                            for comp in &data.data {
+                                comp.dm().freeze();
+                            }
+                        }
                         progress[1].store(
                             if error_0 != 0 { FRAME_ERROR } else { y_0 },
                             Ordering::SeqCst,
@@ -1754,7 +1772,7 @@ mod grain_panic_tests {
         });
         let mut out = Rav1dPicture::default();
         out.p.bpc = 8;
-        rav1d_task_delayed_fg(&c, &mut out, &Rav1dPicture::default());
+        let _ = rav1d_task_delayed_fg(&c, &mut out, &Rav1dPicture::default());
         assert!(c.task_thread.panicked.load(Ordering::SeqCst));
         assert_eq!(c.task_thread.delayed_fg_exec.get(), 0);
         assert_eq!(

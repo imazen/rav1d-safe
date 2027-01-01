@@ -1194,6 +1194,11 @@ impl BorrowId {
     const EMPTY: Self = Self(KIND_EMPTY);
 
     #[inline(always)]
+    pub const fn is_empty(self) -> bool {
+        self.0 == KIND_EMPTY
+    }
+
+    #[inline(always)]
     const fn narrow1(shard: usize, slot: u8) -> Self {
         Self(KIND_NARROW | ((((shard as u64) << 3) | (slot as u64 & SLOT_MASK)) << PAIR_SHIFT))
     }
@@ -1321,6 +1326,8 @@ pub(super) struct BorrowTracker {
 }
 
 const POISON_BIT: u32 = 1 << 31;
+const FROZEN_BIT: u32 = 1 << 30;
+const WIDE_COUNT_MASK: u32 = !(POISON_BIT | FROZEN_BIT);
 
 /// THROWAWAY (`__probe_bounds`): the shard geometry a counterfactual extent
 /// must be priced against — this instance's REAL block shift and shard mask,
@@ -1852,6 +1859,128 @@ impl BorrowTracker {
         panic!("DisjointMut poisoned: a thread panicked while holding a mutable borrow");
     }
 
+    #[cold]
+    #[inline(never)]
+    fn frozen_mut_panic() -> ! {
+        panic!("DisjointMut: cannot mutably borrow a frozen buffer");
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn freeze_active_mut_panic() -> ! {
+        panic!("DisjointMut: cannot freeze while a mutable borrow is active");
+    }
+
+    /// Returns `true` if this tracker is frozen (read-only). Panics if poisoned.
+    #[inline]
+    pub fn is_frozen(&self) -> bool {
+        let st = self.state.load(Ordering::Acquire);
+        if st & POISON_BIT != 0 {
+            Self::poisoned_panic();
+        }
+        st & FROZEN_BIT != 0
+    }
+
+    /// Transition this tracker to frozen (read-only) mode.
+    ///
+    /// Acquires all active shard locks, verifies 0 live mutable borrows across
+    /// every shard and the wide list, and publishes `FROZEN_BIT` with Release
+    /// ordering. Existing and future immutable borrows remain valid and bypass
+    /// all shard locks. Idempotent if already frozen; panics if poisoned or if
+    /// any mutable borrow is currently live.
+    pub fn freeze(&self) {
+        let st = self.state.load(Ordering::Acquire);
+        if st & POISON_BIT != 0 {
+            Self::poisoned_panic();
+        }
+        if st & FROZEN_BIT != 0 {
+            return;
+        }
+
+        let active = self.active();
+        for shard in active {
+            shard.lock.lock();
+        }
+        let locks = AllShardsLocked(active);
+
+        let st = self.state.load(Ordering::Acquire);
+        if st & POISON_BIT != 0 {
+            drop(locks);
+            Self::poisoned_panic();
+        }
+        if st & FROZEN_BIT != 0 {
+            drop(locks);
+            return;
+        }
+
+        for shard in active {
+            // SAFETY: every shard lock is held.
+            let mut recs = unsafe { shard.recs.write() };
+            let occ = shard.live_mask(recs.allocated);
+            recs.allocated = occ;
+            if (occ as u16) & recs.flags != 0 {
+                drop(recs);
+                drop(locks);
+                Self::freeze_active_mut_panic();
+            }
+        }
+        let has_wide_mut = {
+            // SAFETY: every shard lock is held.
+            let wide = unsafe { self.wide.read() };
+            wide.iter().any(|&(s, e, is_mut, _)| s < e && is_mut)
+        };
+        if has_wide_mut {
+            drop(locks);
+            Self::freeze_active_mut_panic();
+        }
+
+        // Release synchronizes every prior mutable retire (observed via
+        // `live_mask` Acquire above) with future frozen readers' Acquire load.
+        // Use a CAS loop because `poison()` does not acquire shard locks and
+        // may set `POISON_BIT` between our pre-scan check and publication.
+        let mut cur = self.state.load(Ordering::Acquire);
+        loop {
+            if cur & POISON_BIT != 0 {
+                drop(locks);
+                Self::poisoned_panic();
+            }
+            if cur & FROZEN_BIT != 0 {
+                break;
+            }
+            match self.state.compare_exchange_weak(
+                cur,
+                cur | FROZEN_BIT,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break,
+                Err(next) => cur = next,
+            }
+        }
+        drop(locks);
+    }
+
+    /// Clear frozen mode. Requires `&mut self`, statically proving zero borrows
+    /// or frozen slices exist. Panics if poisoned.
+    pub fn unfreeze(&mut self) {
+        #[cfg(not(disjoint_mut_loom))]
+        {
+            let st = self.state.get_mut();
+            if *st & POISON_BIT != 0 {
+                Self::poisoned_panic();
+            }
+            *st &= !FROZEN_BIT;
+        }
+        #[cfg(disjoint_mut_loom)]
+        {
+            let st = self.state.load(Ordering::Relaxed);
+            if st & POISON_BIT != 0 {
+                Self::poisoned_panic();
+            }
+            self.state.store(st & !FROZEN_BIT, Ordering::Relaxed);
+        }
+    }
+
     /// Report an overlap violation with diagnostic info.
     ///
     /// Takes the existing record's four fields SEPARATELY rather than as an
@@ -1919,6 +2048,14 @@ impl BorrowTracker {
     fn add<const IS_MUT: bool>(&self, bounds: &Bounds) -> BorrowId {
         let start = bounds.range.start;
         let end = bounds.range.end;
+        // Fast path for frozen immutable borrows: one Acquire load, zero locks,
+        // zero slot writes, zero drop work, zero site-probe traffic.
+        if !IS_MUT {
+            let st = self.state.load(Ordering::Acquire);
+            if st & (FROZEN_BIT | POISON_BIT) == FROZEN_BIT {
+                return BorrowId::EMPTY;
+            }
+        }
         #[cfg(feature = "__probe_usage")]
         crate::usage_probe::borrow(
             Location::caller(),
@@ -1935,8 +2072,12 @@ impl BorrowTracker {
             // An empty borrow touches no bytes, but a poisoned tracker must still
             // refuse EVERY later access (found by an adversarial review: this
             // early return used to skip the poison check in `add_slow`).
-            if self.state.load(Ordering::Acquire) & POISON_BIT != 0 {
+            let st = self.state.load(Ordering::Acquire);
+            if st & POISON_BIT != 0 {
                 Self::poisoned_panic();
+            }
+            if IS_MUT && st & FROZEN_BIT != 0 {
+                Self::frozen_mut_panic();
             }
             return BorrowId::EMPTY;
         }
@@ -2147,8 +2288,15 @@ impl BorrowTracker {
     ) -> BorrowId {
         #[cfg(feature = "__probe_wide")]
         wide_probe::N_SLOW.fetch_add(1, Ordering::Relaxed);
-        if self.state.load(Ordering::Acquire) & POISON_BIT != 0 {
+        let st = self.state.load(Ordering::Acquire);
+        if st & POISON_BIT != 0 {
             Self::poisoned_panic();
+        }
+        if st & FROZEN_BIT != 0 {
+            if IS_MUT {
+                Self::frozen_mut_panic();
+            }
+            return BorrowId::EMPTY;
         }
         if b0 == b1 {
             // Single block, but there is at least one live wide record, so the
@@ -2157,6 +2305,18 @@ impl BorrowTracker {
             let shard = &self.shards[si];
             shard.lock.lock();
             let g = ShardGuard(&shard.lock);
+            let st = self.state.load(Ordering::Acquire);
+            if st & POISON_BIT != 0 {
+                drop(g);
+                Self::poisoned_panic();
+            }
+            if st & FROZEN_BIT != 0 {
+                drop(g);
+                if IS_MUT {
+                    Self::frozen_mut_panic();
+                }
+                return BorrowId::EMPTY;
+            }
             // SAFETY: this shard's lock is held.
             let mut recs = unsafe { shard.recs.write() };
             let occ = shard.live_mask(recs.allocated);
@@ -2235,6 +2395,18 @@ impl BorrowTracker {
             self.shards[(s as usize) & (N_SHARDS - 1)].lock.lock();
         }
         // Check every held shard, plus the wide list.
+        let st = self.state.load(Ordering::Acquire);
+        if st & POISON_BIT != 0 {
+            Self::unlock_all(&self.shards, &set[..n]);
+            Self::poisoned_panic();
+        }
+        if st & FROZEN_BIT != 0 {
+            Self::unlock_all(&self.shards, &set[..n]);
+            if IS_MUT {
+                Self::frozen_mut_panic();
+            }
+            return BorrowId::EMPTY;
+        }
         let mut hit = None;
         for &s in &set[..n] {
             let shard = &self.shards[(s as usize) & (N_SHARDS - 1)];
@@ -2250,7 +2422,7 @@ impl BorrowTracker {
                 break;
             }
         }
-        if hit.is_none() && self.state.load(Ordering::Relaxed) & !POISON_BIT != 0 {
+        if hit.is_none() && self.state.load(Ordering::Relaxed) & WIDE_COUNT_MASK != 0 {
             // SAFETY: shard locks are held.
             hit = Self::find_wide::<IS_MUT>(&unsafe { self.wide.read() }, start, end);
         }
@@ -2369,6 +2541,25 @@ impl BorrowTracker {
         rows: usize,
         stride: usize,
     ) -> Option<BorrowId> {
+        // Check poisoned / frozen / live-wide state before row_stride / row-count
+        // limits so poisoned/frozen rect calls behave identically across trackers
+        // and frozen immutable rects take the lock-free fast path without needing
+        // `declare_row_stride` or `rows <= MAX_RECT_ROWS`.
+        let st = self.state.load(Ordering::Acquire);
+        if st != 0 {
+            if st & POISON_BIT != 0 {
+                Self::poisoned_panic();
+            }
+            if st & FROZEN_BIT != 0 {
+                if IS_MUT {
+                    Self::frozen_mut_panic();
+                }
+                return Some(BorrowId::EMPTY);
+            }
+            #[cfg(feature = "__probe_wide")]
+            wide_probe::N_RECT_DECLINED.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
         let s = self.row_stride;
         if s == 0 || s != stride || seg == 0 || seg > s || rows == 0 || rows > MAX_RECT_ROWS {
             #[cfg(feature = "__probe_wide")]
@@ -2377,15 +2568,6 @@ impl BorrowTracker {
         }
         let span = (rows - 1) * s + seg;
         let end = lo.checked_add(span)?;
-        // A live wide record or a poisoned tracker. The per-row fallback
-        // consults the wide list and panics on poison, so declining here is not
-        // a hole — it is the same answer, taken by the path that already knows
-        // how to give it.
-        if self.state.load(Ordering::Acquire) != 0 {
-            #[cfg(feature = "__probe_wide")]
-            wide_probe::N_RECT_DECLINED.fetch_add(1, Ordering::Relaxed);
-            return None;
-        }
         // Shard set: the hull's blocks. On a one-shard instance every block maps
         // to shard 0, so the block span cannot promote and is not consulted.
         let mut set = [0u16; MAX_SHARDS_PER_BORROW];
@@ -2436,8 +2618,18 @@ impl BorrowTracker {
         // `state` while holding EVERY shard, so a check made before this
         // thread's first acquire could be stale. Holding one of its shards is
         // enough to make this read authoritative.
-        if self.state.load(Ordering::Acquire) != 0 {
+        let st = self.state.load(Ordering::Acquire);
+        if st != 0 {
             Self::unlock_all(&self.shards, &set[..n]);
+            if st & POISON_BIT != 0 {
+                Self::poisoned_panic();
+            }
+            if st & FROZEN_BIT != 0 {
+                if IS_MUT {
+                    Self::frozen_mut_panic();
+                }
+                return Some(BorrowId::EMPTY);
+            }
             #[cfg(feature = "__probe_wide")]
             wide_probe::N_RECT_DECLINED.fetch_add(1, Ordering::Relaxed);
             return None;
@@ -2530,6 +2722,18 @@ impl BorrowTracker {
         }
         // From here every exit, including a panic, releases the locks.
         let locks = AllShardsLocked(active);
+        let st = self.state.load(Ordering::Acquire);
+        if st & POISON_BIT != 0 {
+            drop(locks);
+            Self::poisoned_panic();
+        }
+        if st & FROZEN_BIT != 0 {
+            drop(locks);
+            if IS_MUT {
+                Self::frozen_mut_panic();
+            }
+            return BorrowId::EMPTY;
+        }
         let mut hit = None;
         for shard in active {
             // SAFETY: every shard lock is held.

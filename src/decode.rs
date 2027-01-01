@@ -5104,6 +5104,17 @@ pub(crate) fn rav1d_decode_frame_exit(
         }
     }
 
+    if retval.is_ok() {
+        if let Some(data) = &f.sr_cur.p.data {
+            for comp in &data.data {
+                comp.dm().freeze();
+            }
+        }
+        if let Some(mvs) = &f.mvs {
+            mvs.freeze();
+        }
+    }
+
     let _ = mem::take(&mut f.refp);
     let _ = mem::take(&mut f.ref_mvs);
     let _ = mem::take(&mut f.cur);

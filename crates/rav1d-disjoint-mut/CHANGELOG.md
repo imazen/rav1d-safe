@@ -4,6 +4,14 @@ All notable changes to `rav1d-disjoint-mut` are documented in this file. Format 
 
 ## [Unreleased]
 
+### Added (0.5.0)
+- Added completion-gated read-only freeze mode: `DisjointMut::freeze(&self)`,
+  `DisjointMut::unfreeze(&mut self)`, `DisjointMut::is_frozen(&self)`, and
+  `DisjointMut::frozen_slice(&self)`. Once frozen with zero live mutable
+  borrows, immutable borrows (`index`, `slice_as`, `index_rect`,
+  `frozen_slice`) bypass shard locks and drop retires via a single `Acquire`
+  load while interior `&self` mutable borrows panic immediately.
+
 ### Changed (breaking, 0.5.0)
 - Migrated from `zerocopy` to `bytemuck 1.25`: `PlainData` now requires
   `Copy + bytemuck::AnyBitPattern`, immutable typed casts (`slice_as`,
