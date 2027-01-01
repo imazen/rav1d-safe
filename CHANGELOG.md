@@ -8,6 +8,12 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
 <!-- Breaking changes that will ship together in the next major (or minor for 0.x) release.
      Add items here as you discover them. Do NOT ship these piecemeal — batch them. -->
 
+## [0.5.8] - 2027-01-01
+
+### Fixed
+- Align `GrainBD::scaling` (`PaddedGrainScaling` with 64-byte leading and trailing zero padding) and default picture buffer allocations (`pic_size + 2 * RAV1D_PICTURE_ALIGNMENT`) with upstream `dav1d` padding layout for optional `--features asm` builds.
+- Bump `rav1d-disjoint-mut` dependency to `0.3.3`.
+
 ## [0.5.7] - 2026-05-26
 
 Memory-safety release. Supersedes 0.5.6 (yanked).

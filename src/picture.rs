@@ -150,7 +150,10 @@ unsafe extern "C" fn dav1d_default_picture_alloc(
     // SAFETY: Guaranteed by safety preconditions.
     let pool = unsafe { pool.as_ref() };
     let pool = pool.clone();
-    let pic_cap = pic_size + RAV1D_PICTURE_ALIGNMENT;
+    let pic_cap = match pic_size.checked_add(2 * RAV1D_PICTURE_ALIGNMENT) {
+        Some(v) => v,
+        None => return Dav1dResult(-(ENOMEM as c_int)),
+    };
     let buf = match pool.pop_init(pic_cap, 0) {
         Ok(buf) => buf,
         Err(_) => return Dav1dResult(-(ENOMEM as c_int)),
