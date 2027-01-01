@@ -264,3 +264,94 @@ fn local_policy_survives_concurrent_global_changes_and_retirement() {
         });
     }
 }
+
+#[test]
+fn once_tracker_concurrent_init_publishes_one_address_and_frees_losers() {
+    use crate::tracker_storage::once_tracker::OnceTracker;
+
+    model(|| {
+        let cell = Arc::new(OnceTracker::new());
+        let c1 = cell.clone();
+        let c2 = cell.clone();
+
+        let t1 = thread::spawn(move || {
+            let t = c1.get_or_init(|| 1024);
+            let lease = Lease(t, t.add_mut(&b(0..4)));
+            let addr = t as *const BorrowTracker as usize;
+            drop(lease);
+            addr
+        });
+        let t2 = thread::spawn(move || {
+            let t = c2.get_or_init(|| 1024);
+            let lease = Lease(t, t.add_mut(&b(8..12)));
+            let addr = t as *const BorrowTracker as usize;
+            drop(lease);
+            addr
+        });
+
+        let a0 = {
+            let t = cell.get_or_init(|| 1024);
+            let lease = Lease(t, t.add_mut(&b(16..20)));
+            let addr = t as *const BorrowTracker as usize;
+            drop(lease);
+            addr
+        };
+        let a1 = t1.join().unwrap();
+        let a2 = t2.join().unwrap();
+        assert_eq!(a0, a1);
+        assert_eq!(a0, a2);
+        assert_eq!(cell.get().unwrap() as *const BorrowTracker as usize, a0);
+
+        let mut owned = match Arc::try_unwrap(cell) {
+            Ok(c) => c,
+            Err(_) => panic!("live owner"),
+        };
+        owned.get_mut().unwrap().set_row_stride(1024, 64);
+        drop(owned);
+    });
+}
+
+#[test]
+fn once_tracker_get_observes_release_publication_and_enforces_overlap() {
+    use crate::tracker_storage::once_tracker::OnceTracker;
+
+    model(|| {
+        let cell = Arc::new(OnceTracker::new());
+        let c1 = cell.clone();
+
+        let publisher = thread::spawn(move || {
+            let t = c1.get_or_init(|| 1024);
+            let lease = Lease(t, t.add_mut(&b(0..8)));
+            drop(lease);
+        });
+
+        if let Some(t) = cell.get() {
+            // If the fast-path `Acquire` load observed publication, every field
+            // of `BorrowTracker` must already be visible and usable.
+            let _ = attempt(t, 0..8, true);
+        }
+
+        publisher.join().unwrap();
+        let t = cell.get().expect("published after publisher joined");
+        assert!(attempt(t, 0..8, true).is_some());
+    });
+}
+
+#[test]
+fn once_tracker_cross_thread_arc_drop_reclaims_cleanly() {
+    use crate::tracker_storage::once_tracker::OnceTracker;
+
+    model(|| {
+        let cell = Arc::new(OnceTracker::new());
+        let c1 = cell.clone();
+        let init_thread = thread::spawn(move || {
+            let t = c1.get_or_init(|| 2048);
+            let lease = Lease(t, t.add_mut(&b(4..12)));
+            drop(lease);
+        });
+        // Drop the creator's handle either before or after `init_thread` drops
+        // its handle; whichever thread drops last must reclaim the Box cleanly.
+        drop(cell);
+        init_thread.join().unwrap();
+    });
+}

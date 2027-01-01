@@ -296,7 +296,16 @@ impl<T: AsMutPtr> DisjointMut<T> {
     /// static BUFFER: DisjointMut<[u8; 64]> = DisjointMut::new([0; 64]);
     /// BUFFER.index_mut(0..4).copy_from_slice(b"data");
     /// ```
+    #[cfg(not(disjoint_mut_loom))]
     pub const fn new(value: T) -> Self {
+        Self {
+            tracker: TrackerStorage::new(),
+            inner: UnsafeCell::new(value),
+        }
+    }
+
+    #[cfg(disjoint_mut_loom)]
+    pub fn new(value: T) -> Self {
         Self {
             tracker: TrackerStorage::new(),
             inner: UnsafeCell::new(value),
