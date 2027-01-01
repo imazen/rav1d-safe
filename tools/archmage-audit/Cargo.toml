@@ -9,8 +9,8 @@ description = "Static analysis of archmage dispatch topology: call trees, featur
 # on any machine that fetches the repo.
 
 [dependencies]
-syn = { version = "2", features = ["full", "visit", "parsing"] }
+syn = { version = "3", features = ["full", "visit", "parsing"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = "1"
-walkdir = "2"
+walkdir = "3"
 serde_json = "1"
