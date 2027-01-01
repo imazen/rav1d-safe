@@ -3727,8 +3727,369 @@ unsafe fn v_filter_8tap_8bpc_direct_v3(
     }
 }
 
-/// Four horizontal rows feed each vertical output without a pooled mid buffer.
-/// Only the seven active source bytes in each of seven rows are borrowed.
+#[cfg(target_arch = "x86_64")]
+#[rite]
+fn load_h_win24(_t: Desktop64, src: &[u8], row_start: usize, active_bytes: usize) -> __m256i {
+    if row_start + 24 <= src.len() {
+        let lo = loadu_128!(<&[u8; 16]>::try_from(&src[row_start..row_start + 16]).unwrap());
+        let hi = loadu_128!(<&[u8; 16]>::try_from(&src[row_start + 8..row_start + 24]).unwrap());
+        _mm256_set_m128i(hi, lo)
+    } else {
+        let mut buf = [0u8; 24];
+        buf[..active_bytes].copy_from_slice(&src[row_start..row_start + active_bytes]);
+        let lo = loadu_128!(<&[u8; 16]>::try_from(&buf[..16]).unwrap());
+        let hi = loadu_128!(<&[u8; 16]>::try_from(&buf[8..24]).unwrap());
+        _mm256_set_m128i(hi, lo)
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[rite]
+fn load_h_win16(_t: Desktop64, src: &[u8], row_start: usize, active_bytes: usize) -> __m128i {
+    if row_start + 16 <= src.len() {
+        loadu_128!(<&[u8; 16]>::try_from(&src[row_start..row_start + 16]).unwrap())
+    } else {
+        let mut buf = [0u8; 16];
+        buf[..active_bytes].copy_from_slice(&src[row_start..row_start + active_bytes]);
+        loadu_128!(&buf)
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[rite]
+fn v_dot_16<const V_NT: usize>(
+    _t: Desktop64,
+    r: &[__m256i; 6],
+    vc: (__m256i, __m256i, __m256i),
+) -> (__m256i, __m256i) {
+    let mut sl = _mm256_add_epi32(
+        _mm256_madd_epi16(_mm256_unpacklo_epi16(r[0], r[1]), vc.0),
+        _mm256_madd_epi16(_mm256_unpacklo_epi16(r[2], r[3]), vc.1),
+    );
+    let mut sh = _mm256_add_epi32(
+        _mm256_madd_epi16(_mm256_unpackhi_epi16(r[0], r[1]), vc.0),
+        _mm256_madd_epi16(_mm256_unpackhi_epi16(r[2], r[3]), vc.1),
+    );
+    if V_NT > 4 {
+        sl = _mm256_add_epi32(
+            sl,
+            _mm256_madd_epi16(_mm256_unpacklo_epi16(r[4], r[5]), vc.2),
+        );
+        sh = _mm256_add_epi32(
+            sh,
+            _mm256_madd_epi16(_mm256_unpackhi_epi16(r[4], r[5]), vc.2),
+        );
+    }
+    (sl, sh)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[rite]
+fn v_dot_8<const V_NT: usize>(
+    _t: Desktop64,
+    r: &[__m128i; 6],
+    vc: (__m256i, __m256i, __m256i),
+) -> __m256i {
+    let p01 = _mm256_set_m128i(
+        _mm_unpackhi_epi16(r[0], r[1]),
+        _mm_unpacklo_epi16(r[0], r[1]),
+    );
+    let p23 = _mm256_set_m128i(
+        _mm_unpackhi_epi16(r[2], r[3]),
+        _mm_unpacklo_epi16(r[2], r[3]),
+    );
+    let mut s = _mm256_add_epi32(_mm256_madd_epi16(p01, vc.0), _mm256_madd_epi16(p23, vc.1));
+    if V_NT > 4 {
+        let p45 = _mm256_set_m128i(
+            _mm_unpackhi_epi16(r[4], r[5]),
+            _mm_unpacklo_epi16(r[4], r[5]),
+        );
+        s = _mm256_add_epi32(s, _mm256_madd_epi16(p45, vc.2));
+    }
+    s
+}
+
+#[cfg(target_arch = "x86_64")]
+#[rite]
+fn v_dot_4<const V_NT: usize>(
+    _t: Desktop64,
+    r: &[__m128i; 6],
+    vc: (__m128i, __m128i, __m128i),
+) -> __m128i {
+    let mut s = _mm_add_epi32(
+        _mm_madd_epi16(_mm_unpacklo_epi16(r[0], r[1]), vc.0),
+        _mm_madd_epi16(_mm_unpacklo_epi16(r[2], r[3]), vc.1),
+    );
+    if V_NT > 4 {
+        s = _mm_add_epi32(s, _mm_madd_epi16(_mm_unpacklo_epi16(r[4], r[5]), vc.2));
+    }
+    s
+}
+
+/// Register-ring fused H+V 8bpc MC kernel (AVX2) for `w % 4 == 0`,
+/// `H_NT ∈ {4, 6, 8}`, `V_NT ∈ {4, 6}`, supporting both `put` (`IS_PUT = true`,
+/// shift 10 → clamped `u8` with signed `dst_stride`) and `prep` (`IS_PUT = false`,
+/// shift 6 → `i16` with stride `w`).
+///
+/// Eliminates `take_mid_i16_135()` / intermediate L1 traffic and runs 256-bit
+/// AVX2 on both horizontal and vertical passes while strictly preserving signed
+/// `src_stride`, signed `dst_stride`, and active-tap source bounds.
+#[cfg(target_arch = "x86_64")]
+#[rite]
+#[allow(clippy::too_many_arguments)]
+fn fused_hv_ntap_8bpc_avx2<const H_NT: usize, const V_NT: usize, const IS_PUT: bool>(
+    token: Desktop64,
+    dst_u8: &mut [u8],
+    dst_base: usize,
+    dst_stride: isize,
+    dst_i16: &mut [i16],
+    src: &[u8],
+    src_base: usize,
+    src_stride: isize,
+    w: usize,
+    h: usize,
+    fh: &[i8; 8],
+    fv: &[i8; 8],
+) {
+    const { assert!(H_NT == 4 || H_NT == 6 || H_NT == 8) };
+    const { assert!(V_NT == 4 || V_NT == 6) };
+    let h_t0 = (8 - H_NT) / 2;
+    let v_t0 = (8 - V_NT) / 2;
+    let h_rnd = _mm256_set1_epi16(2);
+    let h_rnd128 = _mm_set1_epi16(2);
+
+    // 0-based byte-pair masks relative to the first active horizontal tap byte.
+    let m256 = (
+        _mm256_broadcastsi128_si256(loadu_128!(&HPAIR_MASKS[0])),
+        _mm256_broadcastsi128_si256(loadu_128!(&HPAIR_MASKS[2])),
+        _mm256_broadcastsi128_si256(loadu_128!(&HPAIR_MASKS[4])),
+        _mm256_broadcastsi128_si256(loadu_128!(&HPAIR_MASKS[6])),
+    );
+    let gi = |g: usize| {
+        let i = h_t0 + 2 * g;
+        if i + 1 < 8 { i } else { 6 }
+    };
+    let c256 = (
+        tap_pair16(token, fh, gi(0)),
+        tap_pair16(token, fh, gi(1)),
+        tap_pair16(token, fh, gi(2)),
+        tap_pair16(token, fh, gi(3)),
+    );
+    let m128 = (
+        _mm256_castsi256_si128(m256.0),
+        _mm256_castsi256_si128(m256.1),
+        _mm256_castsi256_si128(m256.2),
+        _mm256_castsi256_si128(m256.3),
+    );
+    let c128 = (
+        _mm256_castsi256_si128(c256.0),
+        _mm256_castsi256_si128(c256.1),
+        _mm256_castsi256_si128(c256.2),
+        _mm256_castsi256_si128(c256.3),
+    );
+
+    let vpair = |i: usize| -> i32 {
+        ((fv[i + 1] as i16 as u16 as u32) << 16 | (fv[i] as i16 as u16 as u32)) as i32
+    };
+    let vc256 = (
+        _mm256_set1_epi32(vpair(v_t0)),
+        _mm256_set1_epi32(vpair(v_t0 + 2)),
+        if V_NT > 4 {
+            _mm256_set1_epi32(vpair(v_t0 + 4))
+        } else {
+            _mm256_setzero_si256()
+        },
+    );
+    let vc128 = (
+        _mm256_castsi256_si128(vc256.0),
+        _mm256_castsi256_si128(vc256.1),
+        _mm256_castsi256_si128(vc256.2),
+    );
+
+    let v_rnd_val = if IS_PUT { 1i32 << 9 } else { 1i32 << 5 };
+    let vrnd256 = _mm256_set1_epi32(v_rnd_val);
+    let vrnd128 = _mm_set1_epi32(v_rnd_val);
+    let first_row_off = src_base as isize + (v_t0 as isize - 3) * src_stride + (h_t0 as isize - 3);
+    let mut col = 0usize;
+
+    // 16-column strips (256-bit AVX2 H + 256-bit AVX2 V)
+    while col + 16 <= w {
+        let active_bytes = 16 + H_NT - 1;
+        let load_h16 = |r: usize| -> __m256i {
+            let row_start = (first_row_off + r as isize * src_stride) as usize + col;
+            let s = load_h_win24(token, src, row_start, active_bytes);
+            _mm256_srai_epi16::<2>(_mm256_add_epi16(
+                h_pair_sum16::<H_NT>(token, s, m256, c256),
+                h_rnd,
+            ))
+        };
+
+        let mut win = [_mm256_setzero_si256(); 6];
+        for (i, slot) in win.iter_mut().enumerate().take(V_NT - 1) {
+            *slot = load_h16(i);
+        }
+
+        for y in 0..h {
+            win[V_NT - 1] = load_h16(y + V_NT - 1);
+            // In-lane layout cancellation: `win[r]` holds cols `[0..8 | 8..16]`
+            // across its two 128-bit lanes. `v_dot_16` unpacks each lane into
+            // `sum_lo = [0..4 | 8..12]` and `sum_hi = [4..8 | 12..16]` (i32);
+            // `_mm256_packs_epi32(rl, rh)` packs in-lane back to `[0..8 | 8..16]`
+            // (i16) in original column order with zero cross-lane permutes.
+            let (sum_lo, sum_hi) = v_dot_16::<V_NT>(token, &win, vc256);
+            for i in 0..V_NT - 1 {
+                win[i] = win[i + 1];
+            }
+
+            if IS_PUT {
+                let rl = _mm256_srai_epi32::<10>(_mm256_add_epi32(sum_lo, vrnd256));
+                let rh = _mm256_srai_epi32::<10>(_mm256_add_epi32(sum_hi, vrnd256));
+                let p8 = _mm256_packus_epi16(_mm256_packs_epi32(rl, rh), _mm256_setzero_si256());
+                let out16 = _mm_unpacklo_epi64(
+                    _mm256_castsi256_si128(p8),
+                    _mm256_extracti128_si256::<1>(p8),
+                );
+                let at = dst_base.wrapping_add_signed(y as isize * dst_stride) + col;
+                storeu_128!(
+                    <&mut [u8; 16]>::try_from(&mut dst_u8[at..at + 16]).unwrap(),
+                    out16
+                );
+            } else {
+                let rl = _mm256_srai_epi32::<6>(_mm256_add_epi32(sum_lo, vrnd256));
+                let rh = _mm256_srai_epi32::<6>(_mm256_add_epi32(sum_hi, vrnd256));
+                let at = y * w + col;
+                storeu_256!(
+                    <&mut [i16; 16]>::try_from(&mut dst_i16[at..at + 16]).unwrap(),
+                    _mm256_packs_epi32(rl, rh)
+                );
+            }
+        }
+        col += 16;
+    }
+
+    // 8-column and 4-column tail strips (128-bit H + 256/128-bit V)
+    for chunk in [8usize, 4usize] {
+        if col + chunk > w {
+            continue;
+        }
+        let active_bytes = chunk + H_NT - 1;
+        let load_h = |r: usize| -> __m128i {
+            let row_start = (first_row_off + r as isize * src_stride) as usize + col;
+            let s = load_h_win16(token, src, row_start, active_bytes);
+            _mm_srai_epi16::<2>(_mm_add_epi16(
+                h_pair_sum8::<H_NT>(token, s, m128, c128),
+                h_rnd128,
+            ))
+        };
+
+        let mut win = [_mm_setzero_si128(); 6];
+        for (i, slot) in win.iter_mut().enumerate().take(V_NT - 1) {
+            *slot = load_h(i);
+        }
+
+        for y in 0..h {
+            win[V_NT - 1] = load_h(y + V_NT - 1);
+            if chunk == 8 {
+                let sum = v_dot_8::<V_NT>(token, &win, vc256);
+                if IS_PUT {
+                    let sh = _mm256_srai_epi32::<10>(_mm256_add_epi32(sum, vrnd256));
+                    let p16 = _mm_packs_epi32(
+                        _mm256_castsi256_si128(sh),
+                        _mm256_extracti128_si256::<1>(sh),
+                    );
+                    let p8 = _mm_packus_epi16(p16, p16);
+                    let at = dst_base.wrapping_add_signed(y as isize * dst_stride) + col;
+                    crate::src::safe_simd::partial_simd::mm_storel_epi64::<[u8; 8]>(
+                        <&mut [u8; 8]>::try_from(&mut dst_u8[at..at + 8]).unwrap(),
+                        p8,
+                    );
+                } else {
+                    let sh = _mm256_srai_epi32::<6>(_mm256_add_epi32(sum, vrnd256));
+                    let p16 = _mm_packs_epi32(
+                        _mm256_castsi256_si128(sh),
+                        _mm256_extracti128_si256::<1>(sh),
+                    );
+                    let at = y * w + col;
+                    storeu_128!(
+                        <&mut [i16; 8]>::try_from(&mut dst_i16[at..at + 8]).unwrap(),
+                        p16
+                    );
+                }
+            } else {
+                let sum = v_dot_4::<V_NT>(token, &win, vc128);
+                if IS_PUT {
+                    let sh = _mm_srai_epi32::<10>(_mm_add_epi32(sum, vrnd128));
+                    let p8 = _mm_packus_epi16(_mm_packs_epi32(sh, sh), _mm_setzero_si128());
+                    let at = dst_base.wrapping_add_signed(y as isize * dst_stride) + col;
+                    dst_u8[at..at + 4]
+                        .copy_from_slice(&(_mm_cvtsi128_si32(p8) as u32).to_ne_bytes());
+                } else {
+                    let sh = _mm_srai_epi32::<6>(_mm_add_epi32(sum, vrnd128));
+                    let p16 = _mm_packs_epi32(sh, sh);
+                    let at = y * w + col;
+                    crate::src::safe_simd::partial_simd::mm_storel_epi64::<[i16; 4]>(
+                        <&mut [i16; 4]>::try_from(&mut dst_i16[at..at + 4]).unwrap(),
+                        p16,
+                    );
+                }
+            }
+            for i in 0..V_NT - 1 {
+                win[i] = win[i + 1];
+            }
+        }
+        col += chunk;
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[rite]
+#[allow(clippy::too_many_arguments)]
+fn try_fused_hv_8bpc_avx2<const IS_PUT: bool>(
+    token: Desktop64,
+    dst_u8: &mut [u8],
+    dst_base: usize,
+    dst_stride: isize,
+    dst_i16: &mut [i16],
+    src: &[u8],
+    src_base: usize,
+    src_stride: isize,
+    w: usize,
+    h: usize,
+    fh: &[i8; 8],
+    fv: &[i8; 8],
+) -> bool {
+    if w < 4 || (w & 3) != 0 {
+        return false;
+    }
+    let h_t0 = tap_base_8tap(fh);
+    let v_t0 = tap_base_8tap(fv);
+    // `V_NT == 8` (`v_t0 == 0`) intentionally stays on the `mid` staging path:
+    // an 8-row live YMM ring plus H/V filter vectors exceeds x86_64's 16 YMM
+    // registers and spills to the stack, negating the register-ring benefit.
+    match (h_t0, v_t0) {
+        (2, 2) => fused_hv_ntap_8bpc_avx2::<4, 4, IS_PUT>(
+            token, dst_u8, dst_base, dst_stride, dst_i16, src, src_base, src_stride, w, h, fh, fv,
+        ),
+        (1, 2) => fused_hv_ntap_8bpc_avx2::<6, 4, IS_PUT>(
+            token, dst_u8, dst_base, dst_stride, dst_i16, src, src_base, src_stride, w, h, fh, fv,
+        ),
+        (0, 2) => fused_hv_ntap_8bpc_avx2::<8, 4, IS_PUT>(
+            token, dst_u8, dst_base, dst_stride, dst_i16, src, src_base, src_stride, w, h, fh, fv,
+        ),
+        (2, 1) => fused_hv_ntap_8bpc_avx2::<4, 6, IS_PUT>(
+            token, dst_u8, dst_base, dst_stride, dst_i16, src, src_base, src_stride, w, h, fh, fv,
+        ),
+        (1, 1) => fused_hv_ntap_8bpc_avx2::<6, 6, IS_PUT>(
+            token, dst_u8, dst_base, dst_stride, dst_i16, src, src_base, src_stride, w, h, fh, fv,
+        ),
+        (0, 1) => fused_hv_ntap_8bpc_avx2::<8, 6, IS_PUT>(
+            token, dst_u8, dst_base, dst_stride, dst_i16, src, src_base, src_stride, w, h, fh, fv,
+        ),
+        _ => return false,
+    }
+    true
+}
+
 #[cfg(target_arch = "x86_64")]
 #[rite]
 fn fused_hv_4x4_8bpc<const SHIFT: i32>(
@@ -3834,17 +4195,20 @@ pub(crate) fn put_8tap_8bpc_avx2_impl_inner(
 
     match (fh, fv) {
         (Some(fh), Some(fv)) => {
-            if w == 4 && h == 4 && tap_base_8tap(fh) == 2 && tap_base_8tap(fv) == 2 {
-                let rows = fused_hv_4x4_8bpc::<10>(_token, &src, src_base, src_stride, fh, fv);
-                for (y, row) in rows.into_iter().enumerate() {
-                    let packed = _mm_packus_epi16(
-                        _mm_packs_epi32(row, _mm_setzero_si128()),
-                        _mm_setzero_si128(),
-                    );
-                    let at = dst_base.wrapping_add_signed(y as isize * dst_stride);
-                    dst[at..at + 4]
-                        .copy_from_slice(&(_mm_cvtsi128_si32(packed) as u32).to_ne_bytes());
-                }
+            if try_fused_hv_8bpc_avx2::<true>(
+                _token,
+                &mut dst[..],
+                dst_base,
+                dst_stride,
+                &mut [],
+                &src,
+                src_base,
+                src_stride,
+                w,
+                h,
+                fh,
+                fv,
+            ) {
                 return;
             }
             // Case 1: Both H and V filtering
@@ -4887,15 +5251,20 @@ pub(crate) fn prep_8tap_8bpc_avx2_impl_inner(
 
     match (fh, fv) {
         (Some(fh), Some(fv)) => {
-            if w == 4 && h == 4 && tap_base_8tap(fh) == 2 && tap_base_8tap(fv) == 2 {
-                let rows = fused_hv_4x4_8bpc::<6>(_token, &src, src_base, src_stride, fh, fv);
-                for (y, row) in rows.into_iter().enumerate() {
-                    let mut lanes = [0i32; 4];
-                    storeu_128!(&mut lanes, row);
-                    for (x, value) in lanes.into_iter().enumerate() {
-                        tmp[y * 4 + x] = value as i16;
-                    }
-                }
+            if try_fused_hv_8bpc_avx2::<false>(
+                _token,
+                &mut [],
+                0,
+                0,
+                &mut tmp[..],
+                &src,
+                src_base,
+                src_stride,
+                w,
+                h,
+                fh,
+                fv,
+            ) {
                 return;
             }
             // Case 1: Both H and V filtering
@@ -14319,31 +14688,78 @@ pub fn mct_scaled_dispatch<BD: BitDepth>(
 ///
 /// Computes sum(filter[i] * src[off+i] for i in 0..8) using widened i16 multiply.
 /// Avoids pmaddubsw saturation by widening to i16 first, then using pmaddwd.
+/// Load and transpose 8 warp filters (one 8-tap `i8` filter per column `x = 0..8`)
+/// into 4 `__m256i` tap-pair vectors `(c01, c23, c45, c67)` of 16 `i16` values:
+///   - low 128-bit lane: columns `x = 0..4` (`[f0[2k], f0[2k+1], ..., f3[2k], f3[2k+1]]`)
+///   - high 128-bit lane: columns `x = 4..8` (`[f4[2k], f4[2k+1], ..., f7[2k], f7[2k+1]]`)
 #[cfg(target_arch = "x86_64")]
 #[rite]
-fn warp_h_dot8(_t: Desktop64, src: &[u8], off: usize, filter: &[i8; 8]) -> i32 {
-    // Load 8 source bytes (low 64 bits) and zero-extend to i16
-    let s8 = loadu_64!(<&[u8; 8]>::try_from(&src[off..off + 8]).unwrap());
-    let s16 = _mm_unpacklo_epi8(s8, _mm_setzero_si128()); // zero-extend u8 → i16
+fn load_warp_filters_8x8(
+    _t: Desktop64,
+    t0: i32,
+    step: i32,
+) -> (__m256i, __m256i, __m256i, __m256i) {
+    use crate::src::tables::dav1d_mc_warp_filter;
 
-    // Load 8 filter coefficients and sign-extend i8 → i16
-    let f16 = _mm_cvtepi8_epi16(loadu_64!(filter));
+    if step == 0 {
+        let fidx = (64 + ((t0 + 512) >> 10)) as usize;
+        let f16 = _mm_cvtepi8_epi16(loadu_64!(&dav1d_mc_warp_filter[fidx]));
+        let c01 = _mm256_broadcastd_epi32(f16);
+        let c23 = _mm256_broadcastd_epi32(_mm_srli_si128::<4>(f16));
+        let c45 = _mm256_broadcastd_epi32(_mm_srli_si128::<8>(f16));
+        let c67 = _mm256_broadcastd_epi32(_mm_srli_si128::<12>(f16));
+        return (c01, c23, c45, c67);
+    }
 
-    // pmaddwd: multiply i16*i16 and add adjacent pairs → 4 i32 values (no saturation)
-    let prod = _mm_madd_epi16(s16, f16);
+    let f0 = &dav1d_mc_warp_filter[(64 + ((t0 + 512) >> 10)) as usize];
+    let f1 = &dav1d_mc_warp_filter[(64 + ((t0 + step + 512) >> 10)) as usize];
+    let f2 = &dav1d_mc_warp_filter[(64 + ((t0 + step * 2 + 512) >> 10)) as usize];
+    let f3 = &dav1d_mc_warp_filter[(64 + ((t0 + step * 3 + 512) >> 10)) as usize];
+    let f4 = &dav1d_mc_warp_filter[(64 + ((t0 + step * 4 + 512) >> 10)) as usize];
+    let f5 = &dav1d_mc_warp_filter[(64 + ((t0 + step * 5 + 512) >> 10)) as usize];
+    let f6 = &dav1d_mc_warp_filter[(64 + ((t0 + step * 6 + 512) >> 10)) as usize];
+    let f7 = &dav1d_mc_warp_filter[(64 + ((t0 + step * 7 + 512) >> 10)) as usize];
 
-    // Sum 4 i32 values: hadd twice → single i32 in lane 0
-    let sum1 = _mm_hadd_epi32(prod, prod);
-    let sum2 = _mm_hadd_epi32(sum1, sum1);
-    _mm_cvtsi128_si32(sum2)
+    // 8×8 transpose of 8 filter rows `f0..f7` (8 × i8 each) into 4 `__m256i`
+    // pair vectors (`c01`, `c23`, `c45`, `c67`), where lane `x ∈ 0..8` holds
+    // `[f_x[2k], f_x[2k+1]]` as packed `i16` pairs ready for `_mm256_madd_epi16`:
+    //   1. `a0..a3` pair row `i` with `i+4` in low/high 64-bit halves so the
+    //      final `_mm256_cvtepi8_epi16` splits cols `0..4` into lane 0 and
+    //      cols `4..8` into lane 1 automatically.
+    //   2. `unpack{lo,hi}_epi16` interleaves 2-tap pairs across rows `(0,1)`
+    //      and `(2,3)` (and `(4,5)`, `(6,7)` in the upper half).
+    //   3. `unpack{lo,hi}_epi32` completes 4-column blocks; `unpack{lo,hi}_epi64`
+    //      combines `0..4` with `4..8` for each tap pair `2k, 2k+1`.
+    let a0 = _mm_unpacklo_epi64(loadu_64!(f0), loadu_64!(f4));
+    let a1 = _mm_unpacklo_epi64(loadu_64!(f1), loadu_64!(f5));
+    let a2 = _mm_unpacklo_epi64(loadu_64!(f2), loadu_64!(f6));
+    let a3 = _mm_unpacklo_epi64(loadu_64!(f3), loadu_64!(f7));
+
+    let lo01 = _mm_unpacklo_epi16(a0, a1);
+    let lo23 = _mm_unpacklo_epi16(a2, a3);
+    let hi01 = _mm_unpackhi_epi16(a0, a1);
+    let hi23 = _mm_unpackhi_epi16(a2, a3);
+
+    let q01_lo = _mm_unpacklo_epi32(lo01, lo23);
+    let q01_hi = _mm_unpacklo_epi32(hi01, hi23);
+    let q45_lo = _mm_unpackhi_epi32(lo01, lo23);
+    let q45_hi = _mm_unpackhi_epi32(hi01, hi23);
+
+    let c01 = _mm256_cvtepi8_epi16(_mm_unpacklo_epi64(q01_lo, q01_hi));
+    let c23 = _mm256_cvtepi8_epi16(_mm_unpackhi_epi64(q01_lo, q01_hi));
+    let c45 = _mm256_cvtepi8_epi16(_mm_unpacklo_epi64(q45_lo, q45_hi));
+    let c67 = _mm256_cvtepi8_epi16(_mm_unpackhi_epi64(q45_lo, q45_hi));
+    (c01, c23, c45, c67)
 }
 
-/// Warp affine horizontal pass: 15 rows × 8 pixels → mid[15][8] as i16.
+/// Warp affine horizontal pass: 15 rows × 8 pixels → row-major `mid[15][8]` as i16.
+/// Computes all 8 pixels per row in parallel via 256-bit `vpmaddwd` (exact i32,
+/// immune to `vpmaddubsw` saturation on `[127, 2]` warp filter pairs).
 #[cfg(target_arch = "x86_64")]
 #[rite]
 fn warp_h_pass_8bpc(
-    _t: Desktop64,
-    mid: &mut [[i16; 15]; 8],
+    t: Desktop64,
+    mid: &mut [[i16; 8]; 15],
     src: &[u8],
     src_base: usize,
     src_stride: isize,
@@ -14351,102 +14767,138 @@ fn warp_h_pass_8bpc(
     beta: i32,
     mx: i32,
 ) {
-    use crate::src::tables::dav1d_mc_warp_filter;
+    // intermediate_bits = 4 for 8bpc: shift = 3, round = 4.
+    let round_h = _mm256_set1_epi32((1i32 << (7 - 4)) >> 1);
+    let shuf01 = _mm_setr_epi8(0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8);
+    let shuf23 = _mm_setr_epi8(2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10);
+    let shuf45 = _mm_setr_epi8(4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12);
+    let shuf67 = _mm_setr_epi8(6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14);
 
-    // intermediate_bits = 4 for 8bpc, shift = 3, round = 4
-    let round_h = (1i32 << (7 - 4)) >> 1;
-    let shift_h = 7 - 4;
-
-    for y in 0..15usize {
-        // Row start: src_base + (y - 3) * stride - 3
-        // The -3 column offset accounts for the 8-tap filter centering.
+    for (y, mid_row) in mid.iter_mut().enumerate() {
+        // Row start: src_base + (y - 3) * src_stride - 3 (15 bytes accessed: 0..15).
         let row_base = (src_base as isize + (y as isize - 3) * src_stride - 3) as usize;
-        let mut tmx = mx + (y as i32) * beta;
+        let s_lo = loadu_64!(<&[u8; 8]>::try_from(&src[row_base..row_base + 8]).unwrap());
+        let s_hi = loadu_64!(<&[u8; 8]>::try_from(&src[row_base + 7..row_base + 15]).unwrap());
+        let s0_14 = _mm_unpacklo_epi64(s_lo, _mm_srli_si128::<1>(s_hi));
 
-        for x in 0..8usize {
-            let fidx = (64 + ((tmx + 512) >> 10)) as usize;
-            tmx += alpha;
-            let filter = &dav1d_mc_warp_filter[fidx];
+        let pair01 = _mm256_cvtepu8_epi16(_mm_shuffle_epi8(s0_14, shuf01));
+        let pair23 = _mm256_cvtepu8_epi16(_mm_shuffle_epi8(s0_14, shuf23));
+        let pair45 = _mm256_cvtepu8_epi16(_mm_shuffle_epi8(s0_14, shuf45));
+        let pair67 = _mm256_cvtepu8_epi16(_mm_shuffle_epi8(s0_14, shuf67));
 
-            let off = row_base + x;
-            let dot = warp_h_dot8(_t, src, off, filter);
-            mid[x][y] = ((dot + round_h) >> shift_h) as i16;
-        }
+        let tmx = mx + (y as i32) * beta;
+        let (c01, c23, c45, c67) = load_warp_filters_8x8(t, tmx, alpha);
+
+        let acc = _mm256_add_epi32(
+            _mm256_add_epi32(
+                _mm256_madd_epi16(pair01, c01),
+                _mm256_madd_epi16(pair23, c23),
+            ),
+            _mm256_add_epi32(
+                _mm256_madd_epi16(pair45, c45),
+                _mm256_madd_epi16(pair67, c67),
+            ),
+        );
+        let shifted = _mm256_srai_epi32::<3>(_mm256_add_epi32(acc, round_h));
+        let row_i16 = _mm_packs_epi32(
+            _mm256_castsi256_si128(shifted),
+            _mm256_extracti128_si256::<1>(shifted),
+        );
+        storeu_128!(mid_row, row_i16);
     }
 }
 
 /// Warp affine vertical pass → pixel output (put variant, 8bpc).
+/// Compute 8 vertical warp 8-tap dot products (as 8 × i32 in `__m256i`) for output row `y`.
+#[cfg(target_arch = "x86_64")]
+#[rite]
+fn warp_v_row_8bpc(
+    t: Desktop64,
+    mid: &[[i16; 8]; 15],
+    y: usize,
+    gamma: i32,
+    delta: i32,
+    my: i32,
+) -> __m256i {
+    let tmy = my + (y as i32) * delta;
+    let (c01, c23, c45, c67) = load_warp_filters_8x8(t, tmy, gamma);
+
+    let r0 = loadu_128!(&mid[y]);
+    let r1 = loadu_128!(&mid[y + 1]);
+    let r2 = loadu_128!(&mid[y + 2]);
+    let r3 = loadu_128!(&mid[y + 3]);
+    let r4 = loadu_128!(&mid[y + 4]);
+    let r5 = loadu_128!(&mid[y + 5]);
+    let r6 = loadu_128!(&mid[y + 6]);
+    let r7 = loadu_128!(&mid[y + 7]);
+
+    let p01 = _mm256_set_m128i(_mm_unpackhi_epi16(r0, r1), _mm_unpacklo_epi16(r0, r1));
+    let p23 = _mm256_set_m128i(_mm_unpackhi_epi16(r2, r3), _mm_unpacklo_epi16(r2, r3));
+    let p45 = _mm256_set_m128i(_mm_unpackhi_epi16(r4, r5), _mm_unpacklo_epi16(r4, r5));
+    let p67 = _mm256_set_m128i(_mm_unpackhi_epi16(r6, r7), _mm_unpacklo_epi16(r6, r7));
+
+    _mm256_add_epi32(
+        _mm256_add_epi32(_mm256_madd_epi16(p01, c01), _mm256_madd_epi16(p23, c23)),
+        _mm256_add_epi32(_mm256_madd_epi16(p45, c45), _mm256_madd_epi16(p67, c67)),
+    )
+}
+
+/// Computes all 8 columns simultaneously per output row via 256-bit `vpmaddwd`.
 #[cfg(target_arch = "x86_64")]
 #[rite]
 fn warp_v_pass_8bpc_put(
-    _t: Desktop64,
+    t: Desktop64,
     dst: &mut [u8],
     dst_base: usize,
     dst_stride: isize,
-    mid: &[[i16; 15]; 8],
+    mid: &[[i16; 8]; 15],
     gamma: i32,
     delta: i32,
     my: i32,
 ) {
-    use crate::src::tables::dav1d_mc_warp_filter;
-
     // shift = 11, round = 1024
-    let round_v = (1i32 << (7 + 4)) >> 1;
-    let shift_v = 7 + 4;
+    let round_v = _mm256_set1_epi32((1i32 << (7 + 4)) >> 1);
 
     for y in 0..8usize {
         let dst_off = dst_base.wrapping_add_signed(y as isize * dst_stride);
-        let mut tmy = my + (y as i32) * delta;
-
-        for x in 0..8usize {
-            let fidx = (64 + ((tmy + 512) >> 10)) as usize;
-            tmy += gamma;
-            let filter = &dav1d_mc_warp_filter[fidx];
-
-            let s = loadu_128!(<&[i16; 8]>::try_from(&mid[x][y..y + 8]).unwrap());
-            let f16 = _mm_cvtepi8_epi16(loadu_64!(filter));
-            let prod = _mm_madd_epi16(s, f16);
-            let sum1 = _mm_hadd_epi32(prod, prod);
-            let sum = _mm_cvtsi128_si32(_mm_hadd_epi32(sum1, sum1));
-            dst[dst_off + x] = ((sum + round_v) >> shift_v).clamp(0, 255) as u8;
-        }
+        let acc = warp_v_row_8bpc(t, mid, y, gamma, delta, my);
+        let shifted = _mm256_srai_epi32::<11>(_mm256_add_epi32(acc, round_v));
+        let i16s = _mm_packs_epi32(
+            _mm256_castsi256_si128(shifted),
+            _mm256_extracti128_si256::<1>(shifted),
+        );
+        let u8s = _mm_packus_epi16(i16s, i16s);
+        let bytes = (_mm_cvtsi128_si64(u8s) as u64).to_le_bytes();
+        dst[dst_off..dst_off + 8].copy_from_slice(&bytes);
     }
 }
 
 /// Warp affine vertical pass → i16 tmp output (prep variant, 8bpc).
+/// Computes all 8 columns simultaneously per output row via 256-bit `vpmaddwd`.
 #[cfg(target_arch = "x86_64")]
 #[rite]
 fn warp_v_pass_8bpc_prep(
-    _t: Desktop64,
+    t: Desktop64,
     tmp: &mut [i16],
     tmp_stride: usize,
-    mid: &[[i16; 15]; 8],
+    mid: &[[i16; 8]; 15],
     gamma: i32,
     delta: i32,
     my: i32,
 ) {
-    use crate::src::tables::dav1d_mc_warp_filter;
-
     // shift = 7, round = 64
-    let round_v = (1i32 << 7) >> 1;
-    let shift_v = 7;
+    let round_v = _mm256_set1_epi32((1i32 << 7) >> 1);
 
     for y in 0..8usize {
-        let mut tmy = my + (y as i32) * delta;
-
-        for x in 0..8usize {
-            let fidx = (64 + ((tmy + 512) >> 10)) as usize;
-            tmy += gamma;
-            let filter = &dav1d_mc_warp_filter[fidx];
-
-            let s = loadu_128!(<&[i16; 8]>::try_from(&mid[x][y..y + 8]).unwrap());
-            let f16 = _mm_cvtepi8_epi16(loadu_64!(filter));
-            let prod = _mm_madd_epi16(s, f16);
-            let sum1 = _mm_hadd_epi32(prod, prod);
-            let sum = _mm_cvtsi128_si32(_mm_hadd_epi32(sum1, sum1));
-            // PREP_BIAS = 0 for 8bpc
-            tmp[y * tmp_stride + x] = ((sum + round_v) >> shift_v) as i16;
-        }
+        let acc = warp_v_row_8bpc(t, mid, y, gamma, delta, my);
+        let shifted = _mm256_srai_epi32::<7>(_mm256_add_epi32(acc, round_v));
+        let i16s = _mm_packs_epi32(
+            _mm256_castsi256_si128(shifted),
+            _mm256_extracti128_si256::<1>(shifted),
+        );
+        let dst_row =
+            <&mut [i16; 8]>::try_from(&mut tmp[y * tmp_stride..y * tmp_stride + 8]).unwrap();
+        storeu_128!(dst_row, i16s);
     }
 }
 
@@ -14465,7 +14917,7 @@ fn warp_affine_8x8_8bpc_avx2(
     mx: i32,
     my: i32,
 ) {
-    let mut mid = [[0i16; 15]; 8];
+    let mut mid = [[0i16; 8]; 15];
     warp_h_pass_8bpc(
         _t,
         &mut mid,
@@ -14502,7 +14954,7 @@ fn warp_affine_8x8t_8bpc_avx2(
     mx: i32,
     my: i32,
 ) {
-    let mut mid = [[0i16; 15]; 8];
+    let mut mid = [[0i16; 8]; 15];
     warp_h_pass_8bpc(
         _t,
         &mut mid,
@@ -15744,6 +16196,428 @@ mod four_tap_vertical_rows {
             }
         }
         assert!(cases > 0, "table must exercise four-tap vertical kernels");
+    }
+
+    #[arcane]
+    #[allow(clippy::too_many_arguments)]
+    fn try_fused_hv_test_put(
+        token: Desktop64,
+        dst_u8: &mut [u8],
+        dst_base: usize,
+        dst_stride: isize,
+        src: &[u8],
+        src_base: usize,
+        src_stride: isize,
+        w: usize,
+        h: usize,
+        fh: &[i8; 8],
+        fv: &[i8; 8],
+    ) -> bool {
+        try_fused_hv_8bpc_avx2::<true>(
+            token,
+            dst_u8,
+            dst_base,
+            dst_stride,
+            &mut [],
+            src,
+            src_base,
+            src_stride,
+            w,
+            h,
+            fh,
+            fv,
+        )
+    }
+
+    #[arcane]
+    #[allow(clippy::too_many_arguments)]
+    fn try_fused_hv_test_prep(
+        token: Desktop64,
+        dst_i16: &mut [i16],
+        src: &[u8],
+        src_base: usize,
+        src_stride: isize,
+        w: usize,
+        h: usize,
+        fh: &[i8; 8],
+        fv: &[i8; 8],
+    ) -> bool {
+        try_fused_hv_8bpc_avx2::<false>(
+            token,
+            &mut [],
+            0,
+            0,
+            dst_i16,
+            src,
+            src_base,
+            src_stride,
+            w,
+            h,
+            fh,
+            fv,
+        )
+    }
+
+    #[test]
+    fn fused_hv_all_tap_pairs_and_signed_strides() {
+        let _lock = crate::src::safe_simd::token_test_lock();
+        let Some(token) = crate::src::cpu::summon_avx2() else {
+            return;
+        };
+
+        // Pick one real AV1 subpel filter for each active tap base:
+        // t0=2 -> 4-tap, t0=1 -> 6-tap, t0=0 -> 8-tap.
+        let pick = |target_t0: usize| -> [i8; 8] {
+            for family in crate::src::tables::dav1d_mc_subpel_filters.iter() {
+                for f in family.iter() {
+                    if tap_base_8tap(f) == target_t0 && f.iter().any(|&c| c != 0) {
+                        return *f;
+                    }
+                }
+            }
+            panic!("missing filter for tap_base={target_t0}");
+        };
+        let h_filters = [pick(2), pick(1), pick(0)];
+        let v_filters = [pick(2), pick(1)];
+
+        const SRC_STRIDE: usize = 64;
+        const SRC_ROWS: usize = 24;
+        let mut src = vec![0u8; SRC_ROWS * SRC_STRIDE];
+        let mut seed = 0x517C_C1B7u32;
+        for b in &mut src {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            *b = (seed >> 24) as u8;
+        }
+
+        let scalar_hv = |src_base: usize,
+                         src_stride: isize,
+                         w: usize,
+                         h: usize,
+                         fh: &[i8; 8],
+                         fv: &[i8; 8]|
+         -> (Vec<u8>, Vec<i16>) {
+            let mut mid = vec![0i16; (h + 7) * w];
+            for y in 0..h + 7 {
+                let row_off = src_base as isize + (y as isize - 3) * src_stride;
+                for x in 0..w {
+                    let mut sum = 0i32;
+                    for k in 0..8 {
+                        let idx = (row_off + x as isize + k as isize - 3) as usize;
+                        sum += src[idx] as i32 * fh[k] as i32;
+                    }
+                    mid[y * w + x] = ((sum + 2) >> 2) as i16;
+                }
+            }
+            let mut exp_put = vec![0u8; h * w];
+            let mut exp_prep = vec![0i16; h * w];
+            for y in 0..h {
+                for x in 0..w {
+                    let mut sum = 0i32;
+                    for k in 0..8 {
+                        sum += mid[(y + k) * w + x] as i32 * fv[k] as i32;
+                    }
+                    exp_put[y * w + x] = ((sum + 512) >> 10).clamp(0, 255) as u8;
+                    exp_prep[y * w + x] = ((sum + 32) >> 6) as i16;
+                }
+            }
+            (exp_put, exp_prep)
+        };
+
+        // Cover all strip combinations: 4-only, 8-only, 8+4, 16-only, 16+4, 16+8+4.
+        for &w in &[4usize, 8, 12, 16, 20, 28] {
+            for &h in &[4usize, 8] {
+                let dst_abs_stride = w + 5;
+                for &neg_src in &[false, true] {
+                    let src_stride = if neg_src {
+                        -(SRC_STRIDE as isize)
+                    } else {
+                        SRC_STRIDE as isize
+                    };
+                    let src_row0 = if neg_src { 16 } else { 6 };
+                    let src_base = src_row0 * SRC_STRIDE + 8;
+
+                    for &neg_dst in &[false, true] {
+                        let dst_stride = if neg_dst {
+                            -(dst_abs_stride as isize)
+                        } else {
+                            dst_abs_stride as isize
+                        };
+                        let dst_base = if neg_dst {
+                            (h - 1) * dst_abs_stride + 2
+                        } else {
+                            2
+                        };
+
+                        for fh in &h_filters {
+                            for fv in &v_filters {
+                                let (exp_put, exp_prep) =
+                                    scalar_hv(src_base, src_stride, w, h, fh, fv);
+
+                                let mut dst_u8 = vec![0x5Au8; h * dst_abs_stride + 4];
+                                assert!(try_fused_hv_test_put(
+                                    token,
+                                    &mut dst_u8,
+                                    dst_base,
+                                    dst_stride,
+                                    &src,
+                                    src_base,
+                                    src_stride,
+                                    w,
+                                    h,
+                                    fh,
+                                    fv,
+                                ));
+                                for y in 0..h {
+                                    let row_off =
+                                        dst_base.wrapping_add_signed(y as isize * dst_stride);
+                                    assert_eq!(
+                                        &dst_u8[row_off..row_off + w],
+                                        &exp_put[y * w..(y + 1) * w],
+                                        "put mismatch w={w} h={h} neg_src={neg_src} neg_dst={neg_dst} fh={fh:?} fv={fv:?} y={y}"
+                                    );
+                                }
+
+                                let mut dst_i16 = vec![0x5A5Ai16; h * w];
+                                assert!(try_fused_hv_test_prep(
+                                    token,
+                                    &mut dst_i16,
+                                    &src,
+                                    src_base,
+                                    src_stride,
+                                    w,
+                                    h,
+                                    fh,
+                                    fv,
+                                ));
+                                assert_eq!(
+                                    dst_i16, exp_prep,
+                                    "prep mismatch w={w} h={h} neg_src={neg_src} neg_dst={neg_dst} fh={fh:?} fv={fv:?}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fused_hv_minimal_slice_padded_loads_and_unused_byte_independence() {
+        let _lock = crate::src::safe_simd::token_test_lock();
+        let Some(token) = crate::src::cpu::summon_avx2() else {
+            return;
+        };
+
+        let pick = |target_t0: usize| -> [i8; 8] {
+            for family in crate::src::tables::dav1d_mc_subpel_filters.iter() {
+                for f in family.iter() {
+                    if tap_base_8tap(f) == target_t0 && f.iter().any(|&c| c != 0) {
+                        return *f;
+                    }
+                }
+            }
+            panic!("missing filter for tap_base={target_t0}");
+        };
+        let h_filters = [pick(2), pick(1), pick(0)]; // 4-tap, 6-tap, 8-tap
+        let v_filters = [pick(2), pick(1)]; // 4-tap, 6-tap
+
+        // Exercise widths hitting load_h_win16 (4, 8) and load_h_win24 (16, 20, 28)
+        // on exact minimal slices where row_start + 16/24 > src.len() forces the
+        // padded-copy fallback arms, plus check lane independence when trailing
+        // unused bytes past active_bytes vary.
+        for &w in &[4usize, 8, 12, 16, 20, 28] {
+            for &h in &[2usize, 4] {
+                for fh in &h_filters {
+                    let h_t0 = tap_base_8tap(fh);
+                    let h_nt = 8 - 2 * h_t0;
+                    let row_active = w + h_nt - 1;
+                    let row_pitch = row_active; // tight: zero inter-row slack
+                    for fv in &v_filters {
+                        let v_t0 = tap_base_8tap(fv);
+                        let v_nt = 8 - 2 * v_t0;
+                        let total_rows = h + v_nt - 1;
+                        let min_len = total_rows * row_pitch;
+
+                        let mut seed = 0xA341_316Cu32
+                            ^ (w as u32)
+                            ^ ((h_nt as u32) << 8)
+                            ^ ((v_nt as u32) << 16);
+                        let mut tight = vec![0u8; min_len];
+                        for b in &mut tight {
+                            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                            *b = (seed >> 24) as u8;
+                        }
+
+                        // Compute reference scalar output from the tight active window.
+                        let scalar_tight = |src_slice: &[u8],
+                                            src_base: usize,
+                                            src_stride: isize|
+                         -> (Vec<u8>, Vec<i16>) {
+                            let mut mid = vec![0i16; total_rows * w];
+                            for r in 0..total_rows {
+                                let row_off = (src_base as isize
+                                    + (r as isize + v_t0 as isize - 3) * src_stride
+                                    + (h_t0 as isize - 3))
+                                    as usize;
+                                for x in 0..w {
+                                    let mut sum = 0i32;
+                                    for k in 0..h_nt {
+                                        sum +=
+                                            src_slice[row_off + x + k] as i32 * fh[h_t0 + k] as i32;
+                                    }
+                                    mid[r * w + x] = ((sum + 2) >> 2) as i16;
+                                }
+                            }
+                            let mut exp_put = vec![0u8; h * w];
+                            let mut exp_prep = vec![0i16; h * w];
+                            for y in 0..h {
+                                for x in 0..w {
+                                    let mut sum = 0i32;
+                                    for k in 0..v_nt {
+                                        sum += mid[(y + k) * w + x] as i32 * fv[v_t0 + k] as i32;
+                                    }
+                                    exp_put[y * w + x] = ((sum + 512) >> 10).clamp(0, 255) as u8;
+                                    exp_prep[y * w + x] = ((sum + 32) >> 6) as i16;
+                                }
+                            }
+                            (exp_put, exp_prep)
+                        };
+
+                        // Positive stride: row 0 active starts at index 0, final row
+                        // ends at exact `tight.len()`.
+                        let prefix_rows = 3 - v_t0;
+                        let prefix_cols = 3 - h_t0;
+                        let pos_stride = row_pitch as isize;
+                        let src_base_pos = prefix_rows * row_pitch + prefix_cols;
+                        // Ensure the last row genuinely hits the padded-copy branch (< 16 or < 24 bytes left).
+                        let last_row_start = (total_rows - 1) * row_pitch;
+                        assert_eq!(tight.len() - last_row_start, row_active);
+
+                        let (exp_put, exp_prep) = scalar_tight(&tight, src_base_pos, pos_stride);
+                        let mut dst_u8 = vec![0u8; h * w];
+                        assert!(try_fused_hv_test_put(
+                            token,
+                            &mut dst_u8,
+                            0,
+                            w as isize,
+                            &tight,
+                            src_base_pos,
+                            pos_stride,
+                            w,
+                            h,
+                            fh,
+                            fv,
+                        ));
+                        assert_eq!(
+                            dst_u8, exp_put,
+                            "tight pos put w={w} h={h} h_nt={h_nt} v_nt={v_nt}"
+                        );
+
+                        let mut dst_i16 = vec![0i16; h * w];
+                        assert!(try_fused_hv_test_prep(
+                            token,
+                            &mut dst_i16,
+                            &tight,
+                            src_base_pos,
+                            pos_stride,
+                            w,
+                            h,
+                            fh,
+                            fv,
+                        ));
+                        assert_eq!(
+                            dst_i16, exp_prep,
+                            "tight pos prep w={w} h={h} h_nt={h_nt} v_nt={v_nt}"
+                        );
+
+                        // Unused trailing-byte independence on fast 16/24-byte load arm:
+                        // append 24 sentinel bytes with distinct patterns and verify exact parity.
+                        for fill in [0x00u8, 0xFF, 0xA5] {
+                            let mut padded = tight.clone();
+                            padded.resize(tight.len() + 24, fill);
+                            let mut p_u8 = vec![0u8; h * w];
+                            assert!(try_fused_hv_test_put(
+                                token,
+                                &mut p_u8,
+                                0,
+                                w as isize,
+                                &padded,
+                                src_base_pos,
+                                pos_stride,
+                                w,
+                                h,
+                                fh,
+                                fv,
+                            ));
+                            assert_eq!(p_u8, exp_put, "unused-byte put sensitivity fill={fill:#x}");
+                            let mut p_i16 = vec![0i16; h * w];
+                            assert!(try_fused_hv_test_prep(
+                                token,
+                                &mut p_i16,
+                                &padded,
+                                src_base_pos,
+                                pos_stride,
+                                w,
+                                h,
+                                fh,
+                                fv,
+                            ));
+                            assert_eq!(
+                                p_i16, exp_prep,
+                                "unused-byte prep sensitivity fill={fill:#x}"
+                            );
+                        }
+
+                        // Negative stride: row 0 sits at the top of the tight buffer,
+                        // final row (r = total_rows - 1) sits at offset 0.
+                        let neg_stride = -(row_pitch as isize);
+                        let mut tight_neg = vec![0u8; min_len];
+                        for r in 0..total_rows {
+                            let dst_row = (total_rows - 1 - r) * row_pitch;
+                            let src_row = r * row_pitch;
+                            tight_neg[dst_row..dst_row + row_active]
+                                .copy_from_slice(&tight[src_row..src_row + row_active]);
+                        }
+                        let src_base_neg = (total_rows - 1 - prefix_rows) * row_pitch + prefix_cols;
+                        // Top logical row (r=0) ends right at tight_neg.len().
+                        let mut dst_u8 = vec![0u8; h * w];
+                        assert!(try_fused_hv_test_put(
+                            token,
+                            &mut dst_u8,
+                            0,
+                            w as isize,
+                            &tight_neg,
+                            src_base_neg,
+                            neg_stride,
+                            w,
+                            h,
+                            fh,
+                            fv,
+                        ));
+                        assert_eq!(
+                            dst_u8, exp_put,
+                            "tight neg put w={w} h={h} h_nt={h_nt} v_nt={v_nt}"
+                        );
+                        let mut dst_i16 = vec![0i16; h * w];
+                        assert!(try_fused_hv_test_prep(
+                            token,
+                            &mut dst_i16,
+                            &tight_neg,
+                            src_base_neg,
+                            neg_stride,
+                            w,
+                            h,
+                            fh,
+                            fv,
+                        ));
+                        assert_eq!(
+                            dst_i16, exp_prep,
+                            "tight neg prep w={w} h={h} h_nt={h_nt} v_nt={v_nt}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }
 
