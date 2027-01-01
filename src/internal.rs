@@ -19,7 +19,6 @@ use crate::include::dav1d::headers::Rav1dWarpedMotionParams;
 use crate::include::dav1d::picture::Rav1dPicAllocator;
 use crate::include::dav1d::picture::Rav1dPicture;
 use crate::src::align::Align16;
-use crate::src::align::Align64;
 use crate::src::align::AlignedVec64;
 use crate::src::align::ArrayDefault;
 use crate::src::cdef::Rav1dCdefDSPContext;
@@ -104,6 +103,7 @@ use std::ffi::c_int;
 use std::ffi::c_uint;
 use std::mem;
 use std::ops::Deref;
+use std::ops::DerefMut;
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::OnceLock;
@@ -257,6 +257,62 @@ pub(crate) struct Rav1dContextFrameThread {
 
 pub type GrainLut<Entry> = [[Entry; GRAIN_WIDTH]; GRAIN_HEIGHT + 1];
 
+/// Leading + trailing 64-byte padding around the 3 film-grain scaling LUTs (`[Y, U, V]`).
+///
+/// The x86 AVX2 `fgy_32x32xn` and `fguv_32x32xn` assembly kernels (8bpc and 16bpc)
+/// gather 1-byte entries with 4-byte `vpgatherdd` loads at both `[scaling + idx - 2]`
+/// (reading 2 bytes before `scaling[0]` when `idx == 0`) and `[scaling + idx + 0]`
+/// (reading 3 bytes past the last entry when `idx == SCALING_SIZE - 1`).
+/// SSE similarly reads `[scaling + idx - 1]`, and AVX-512 8bpc loads aligned
+/// 64-byte vectors (`mova [scaling + 64*k]`).
+///
+/// Wrapping the 3 LUTs in a single `#[repr(C, align(64))]` heap allocation with
+/// 64 bytes of initialized zero padding before `planes[0]` and 64 bytes after
+/// `planes[2]` keeps every gather strictly inside the allocation and every plane
+/// 64-byte aligned (both `[u8; 256]` and `[u8; 4096]` are multiples of 64 bytes)
+/// without materializing the tables on the stack.
+#[derive(Zeroable)]
+#[repr(C, align(64))]
+pub struct PaddedGrainScaling<S> {
+    _lead_pad: [u8; 64],
+    pub planes: [S; 3],
+    _trail_pad: [u8; 64],
+}
+
+impl<S> Deref for PaddedGrainScaling<S> {
+    type Target = [S; 3];
+
+    #[inline(always)]
+    fn deref(&self) -> &Self::Target {
+        &self.planes
+    }
+}
+
+impl<S> DerefMut for PaddedGrainScaling<S> {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.planes
+    }
+}
+
+#[cfg(feature = "bitdepth_8")]
+const _: () = {
+    type S8 = <BitDepth8 as BitDepth>::Scaling;
+    assert!(mem::align_of::<PaddedGrainScaling<S8>>() >= 64);
+    assert!(mem::offset_of!(PaddedGrainScaling<S8>, planes) == 64);
+    assert!(mem::size_of::<S8>() % 64 == 0);
+    assert!(mem::size_of::<PaddedGrainScaling<S8>>() >= 64 + 3 * mem::size_of::<S8>() + 64);
+};
+
+#[cfg(feature = "bitdepth_16")]
+const _: () = {
+    type S16 = <BitDepth16 as BitDepth>::Scaling;
+    assert!(mem::align_of::<PaddedGrainScaling<S16>>() >= 64);
+    assert!(mem::offset_of!(PaddedGrainScaling<S16>, planes) == 64);
+    assert!(mem::size_of::<S16>() % 64 == 0);
+    assert!(mem::size_of::<PaddedGrainScaling<S16>>() >= 64 + 3 * mem::size_of::<S16>() + 64);
+};
+
 pub struct GrainBD<BD: BitDepth> {
     /// Heap-allocated: this is ~36 KiB (8-bit) / ~72 KiB (16-bit) and lives
     /// inside [`TaskThreadDataDelayedFg`], which is built by value through the
@@ -266,7 +322,7 @@ pub struct GrainBD<BD: BitDepth> {
     /// Boxing per-element keeps the SIMD-required 16-byte alignment.
     pub grain_lut: Box<[Align16<GrainLut<BD::Entry>>; 3]>,
     // TODO(kkysen) can use `BD::SCALING_LEN` directly with `#![feature(generic_const_exprs)]` when stabilized
-    pub scaling: Box<[Align64<BD::Scaling>; 3]>,
+    pub scaling: Box<PaddedGrainScaling<BD::Scaling>>,
 }
 
 // Implemented manually since we don't require `BD: Default`.
@@ -279,10 +335,14 @@ impl<BD: BitDepth> Default for GrainBD<BD> {
                 .into_boxed_slice()
                 .try_into()
                 .unwrap_or_else(|_| unreachable!()),
-            scaling: vec![ArrayDefault::default(); 3]
-                .into_boxed_slice()
-                .try_into()
-                .unwrap_or_else(|_| unreachable!()),
+            // `try_zeroed_box` allocates zero-initialized directly on the heap
+            // with 64-byte alignment and no stack materialization.
+            scaling: bytemuck::allocation::try_zeroed_box::<PaddedGrainScaling<BD::Scaling>>()
+                .unwrap_or_else(|_| {
+                    std::alloc::handle_alloc_error(std::alloc::Layout::new::<
+                        PaddedGrainScaling<BD::Scaling>,
+                    >())
+                }),
         }
     }
 }

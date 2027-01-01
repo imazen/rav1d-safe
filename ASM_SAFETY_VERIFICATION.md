@@ -1,8 +1,13 @@
 # Proving memory safety of the `asm` feature's hand-written assembly
 
-Status: DESIGN (2026-07-19). Nothing here is implemented yet; this is the
-plan of record for making `asm` / `partial_asm` builds carry a machine-checked
-safety story instead of "trust dav1d's asm".
+Status: ACTIVE (updated 2027-01-01; original design 2026-07-19).
+Valgrind Memcheck gating for `--features asm` is now live in CI
+(`asm-valgrind` job, `just test-asm-valgrind`), paired with dav1d-aligned
+allocation padding for `GrainBD::scaling` (`PaddedGrainScaling`) and
+`default_picture_alloc_with_pool` (64-byte trailing padding).
+The declarative contract + BUMS symbolic-verification track is the plan of
+record for making `asm` / `partial_asm` builds carry a machine-checked safety
+story instead of "trust dav1d's asm".
 
 ## 1. Problem statement
 
@@ -48,32 +53,45 @@ How it works:
   is "safe *given* preconditions" and the preconditions are enforced by
   panic, not UB.
 
-Why it is not directly usable here — the honest read of its own
-`rav1d-playground/`:
+Why it was not initially usable, and what changed in BUMS's Dec 2026 rework
+(`scaspin/memory-safe-assembly@262facf`):
 
-- **Coverage**: 4 of ~60 kernel families verified (`ipred_reverse` 8/16bpc,
-  `z1/z2_upsample_edge`), all tiny edge-prep helpers; two required a
-  **hand-edited copy of the asm** (`edited-ipred.S`). Attempts at `cfl_ac`,
-  `pal_pred`, `w_avg`, `z1_filter_edge` are commented out.
-- **ISA model**: ~50 mnemonics, thin NEON coverage (no `tbl/ext/zip/umull/
-  sqrshrun/ld2-ld4`…), **no x86 decoder at all**. dav1d's `mc.S` alone is
-  132 KB of exactly that vocabulary. A hand-written ISA model is also a
-  soundness liability (cf. DJB's symexemu argument,
-  https://cr.yp.to/papers/symexemu-20260201.pdf).
-- **Region model**: linear buffers with symbolic length. Video kernels need
-  2-D strided regions where stride is a signed, symbolic runtime value —
-  the paper's own future-work item.
-- **Macro asm**: dav1d asm is macro-templated; the playground pipeline
-  compiles it and **disassembles the objects back to flat text** to feed the
-  engine, and that pipeline fails on several files (0-byte outputs for
-  `cdef_tmpl.S`, `mc_dotprod.S`).
-- **Verification in macro expansion** (release builds hard-error, debug
-  builds warn) does not scale to thousands of kernel×shape checks and makes
-  rustc runtime the verifier budget.
+- **Whole-crate parallel CLI (`bums-check`)**: verification moved out of
+  macro expansion into a standalone driver (`bums-check <crate-dir> --jobs N
+  --timeout SECS --mem-gb G --out results.tsv`) that checks each function in
+  its own bounded process with nonzero CI exit on `FAIL`/`ERROR`.
+- **Dual-ISA support**: BUMS now checks **both AArch64 (GNU syntax) and
+  x86-64 (AT&T syntax)** — with `x86/extract-asm.py` assembling dav1d NASM
+  sources to ELF, rewriting `.rodata` + PC32 relocations, and lowering
+  `JMP_TABLE` dispatches to `bums.jump_table`.
+- **Documented over-reads (`rejects` + `_padded` twin contracts)**: functions
+  that intentionally over-read into caller-allocated padding carry a `rejects`
+  exact contract (must fail; verifying is a regression) paired with a
+  `symbol = "..."` `<name>_padded` twin stating the required padding.
+- **Coverage on `playgrounds/rav1d-playground` (AArch64 NEON)**: jumped from
+  4 functions to **539 verified / 41 `rejected` / 9 `TIMEOUT` / 2 `FAIL`**
+  across 591 annotations (`asm-status.tsv`, plus `bugs/contract-audit/rav1d.md`
+  auditing every caller-side assumption). The 41 `rejected` contracts are 40
+  MC 8-tap filter over-reads (1–3 bytes into picture/emu_edge padding) and
+  `save_tmvs_neon` (8-byte `ld1` on 7-byte `mfmv_sign` — already fixed in
+  `rav1d-safe` via an 8-byte stack copy in `src/refmvs.rs`).
+- **Remaining gaps for `rav1d-safe`**:
+  1. x86-64 `rav1d` annotations are still embryonic (`pal_idx_finish` only so
+     far; AVX2/AVX-512 filmgrain/LR/MC/itx are not yet annotated in BUMS, and
+     `rav1d-safe`'s `crates/rav1d-asm` x86-64 kernels still rely on Valgrind
+     Memcheck today).
+  2. Negative picture strides (`stride < 0`) and mid-buffer pointers remain
+     under-approximated, and 9 complex kernels (`wiener_filter7`, `emu_edge`,
+     `msac_decode_hi_tok`, `load_tmvs`, `ipred_z{2,3}_fill1`) still hit the
+     300 s solver timeout.
+  3. Caller-side allocation padding (`Dav1dPicAllocator`, `PaddedGrainScaling`,
+     `ScratchEdgeBuf`) is outside BUMS's per-function scope and must be backed
+     by Rust-side invariants + Valgrind/guard-page tests.
 
-What CLAMS gets *right*, and what we keep: contracts co-located with the
-call site, derived from Rust types; preconditions that double as executable
-documentation and debug asserts; per-kernel granularity.
+What CLAMS/BUMS gets *right*, and what we adopt: `bums-check` as an offline
+per-symbol verifier (`just check-asm-bums`), `rejects` + `_padded` twin
+contracts to keep padding requirements explicit, and co-located preconditions
+that double as executable documentation and debug asserts.
 
 ## 3. The insight that makes video tractable: finite shape lattices
 
@@ -130,11 +148,28 @@ first precise, greppable documentation of what each kernel is allowed to
 touch, and they generate debug-build `debug_assert!`s at every dispatch
 call site (CLAMS-style precondition enforcement).
 
-### Layer 2 — enumerative bounds-shadowing validation (the CI gate)
+### Layer 2 — Valgrind Memcheck (live in CI) + enumerative guard-page validation
 
-A harness (extending the checkasm pattern rav1d already ships) that
-*empirically falsifies* contracts, deterministically, for every enumerated
-shape:
+**Live today (`asm-valgrind` CI job, `just test-asm-valgrind`):**
+`valgrind --vex-guest-max-insns=25 --error-exitcode=42 --leak-check=no` runs
+over the `--features asm` unit tests (including `fgy_and_fguv_scaling_extremes_*`
+targeting `scaling[-2]` and `scaling[MAX+3]`), `decode_md5_committed`,
+`safe_simd_crashes`, and `fuzz_regression` (all 124 committed fuzz repros).
+(`--vex-guest-max-insns=25` avoids LibVEX temporary-storage exhaustion on large
+unrolled AVX2 `itx_avx2.asm` blocks.)
+
+Caller-side padding invariants checked under this gate:
+1. `GrainBD::scaling`: `PaddedGrainScaling` provides 64-byte leading and
+   trailing zero-initialized padding around the three 64-byte-aligned LUTs in a
+   single heap allocation for AVX2/SSE gather instructions.
+2. `Rav1dPicAllocator::default_picture_alloc_with_pool`: reserves
+   `pic_size + 2 * RAV1D_PICTURE_ALIGNMENT` so a full 64 bytes of initialized
+   trailing padding remains after `align_offset + pic_size`, matching upstream
+   `dav1d`'s picture allocation contract.
+
+**Next extension — enumerative guard-page bounds-shadowing:**
+Extend the checkasm pattern rav1d already ships to *empirically falsify*
+contracts deterministically for every enumerated shape:
 
 1. **Guard-page placement**: allocate each declared region so its contract
    boundary lands exactly on a `PROT_NONE` page edge — one pass with the
@@ -174,21 +209,20 @@ picture-allocation padding invariant becomes a proven lemma, not a comment).
 It also covers hazards asm verification never sees: the `DisjointMut`
 aliasing discipline and the `FFISafe` shadow-arg conventions.
 
-**(b) Asm side, the research track**: per-kernel symbolic execution with
-shapes concrete (from the lattice) and pointers/strides symbolic, proving
-no access outside the contract regions + callee-saved restoration for
-*every* shape cell. Run in CI as a cached matrix (key: asm-object hash ×
-contract hash), never inside rustc. Backend options, in preference order:
+**(b) Asm side**: per-kernel symbolic execution proving no access outside the
+contract regions + callee-saved restoration. Run in CI as a cached matrix
+(key: asm-object hash × contract hash), never inside rustc. Backend options,
+in preference order:
 
-  1. an existing maintained lifter (angr/VEX or BINSEC) driven by a small
-     contract-compiler that emits the region constraints — sidesteps
-     writing an ISA model;
-  2. a Sail-derived executor (Islaris-style authoritative ARM semantics)
-     if lifter SIMD coverage falls short;
-  3. collaborating with the CLAMS authors — extending BUMS with strided
-     2-D regions + shape-enumeration mode + dense NEON coverage is
-     literally their stated future work, and rav1d is their own playground
-     target.
+  1. **`bums-check`** (already functional locally on AArch64 NEON with 539/591
+     `rav1d` symbols verified and 41 padding over-reads tracked via `rejects`,
+     and gaining x86-64 AT&T coverage via `extract-asm.py` — see
+     `just check-asm-bums`);
+  2. an existing maintained lifter (angr/VEX or BINSEC) driven by a small
+     contract-compiler for x86-64 AVX2/AVX-512 kernels ahead of BUMS x86
+     coverage;
+  3. a Sail-derived executor (Islaris-style authoritative ARM semantics)
+     if lifter SIMD coverage falls short.
 
 When (a) and (b) both hold for a kernel, the composed statement is a real
 proof: *Rust never calls outside the contract; the asm never strays inside
