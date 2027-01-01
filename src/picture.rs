@@ -162,7 +162,10 @@ impl Rav1dPicAllocator {
         };
         let pic_size = y_sz + 2 * uv_sz;
 
-        let pic_cap = pic_size + RAV1D_PICTURE_ALIGNMENT;
+        let pic_cap = match pic_size.checked_add(2 * RAV1D_PICTURE_ALIGNMENT) {
+            Some(v) => v,
+            None => return Dav1dResult(-ENOMEM.errno()),
+        };
         let buf = match pool.pop_init(pic_cap, 0) {
             Ok(buf) => buf,
             Err(_) => return Dav1dResult(-ENOMEM.errno()),

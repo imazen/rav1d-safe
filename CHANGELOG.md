@@ -6,6 +6,11 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
 
 ## [Unreleased]
 
+## [0.7.1] - 2027-01-01
+
+### Fixed
+- Align `GrainBD::scaling` (`PaddedGrainScaling` with 64-byte leading and trailing zero padding) and default picture buffer allocations (`pic_size + 2 * RAV1D_PICTURE_ALIGNMENT`) with upstream `dav1d` padding layout for optional `--features asm` builds.
+
 ## [0.7.0] - 2026-12-09
 
 ### Added

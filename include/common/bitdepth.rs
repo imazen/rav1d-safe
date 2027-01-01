@@ -186,7 +186,7 @@ pub trait BitDepth: Clone + Copy {
         + zerocopy::KnownLayout
         + zerocopy::Immutable;
 
-    type Scaling: AsRef<[u8]> + AsMut<[u8]> + ArrayDefault + Copy;
+    type Scaling: AsRef<[u8]> + AsMut<[u8]> + ArrayDefault + Copy + zerocopy::FromZeros;
     const SCALING_BITS: usize;
     const SCALING_SIZE: usize = 1 << Self::SCALING_BITS;
 
