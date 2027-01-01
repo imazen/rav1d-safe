@@ -7,7 +7,6 @@ use crate::include::dav1d::picture::{
 };
 use crate::src::safe_simd::mc::{warp8x8_dispatch, warp8x8t_dispatch};
 use crate::src::with_offset::WithOffset;
-use zerocopy::IntoBytes;
 
 const STRIDE: usize = 64;
 const ROWS: usize = 32;
@@ -205,7 +204,7 @@ fn check_high_depth_destination<BD: BitDepth>(bd: BD) {
     let pixel_size = core::mem::size_of::<BD::Pixel>();
     let make_plane = |pixels: &[BD::Pixel], stride: isize, workers| {
         let mut picture = Rav1dPictureDataComponent::from_parts(
-            Rav1dPictureDataComponentInner::from_slice_copy(pixels.as_bytes()),
+            Rav1dPictureDataComponentInner::from_slice_copy(bytemuck::cast_slice(pixels)),
             stride * pixel_size as isize,
         );
         picture.set_threading_policy(PictureThreading::new(workers, 4));
@@ -268,8 +267,8 @@ fn check_high_depth_destination<BD: BitDepth>(bd: BD) {
                     let expected_pixels = expected.dm().slice_as::<_, BD::Pixel>(..initial.len());
                     let actual_pixels = actual.dm().slice_as::<_, BD::Pixel>(..initial.len());
                     assert_eq!(
-                        actual_pixels.as_bytes(),
-                        expected_pixels.as_bytes(),
+                        bytemuck::cast_slice::<_, u8>(&actual_pixels),
+                        bytemuck::cast_slice::<_, u8>(&expected_pixels),
                         "max={max} source_sign={source_sign} pattern={pattern} workers={workers} abcd={abcd:?} mx={mx} my={my}"
                     );
                     comparisons += 1;
@@ -277,7 +276,10 @@ fn check_high_depth_destination<BD: BitDepth>(bd: BD) {
             }
             drop(held);
             let unchanged = source.dm().slice_as::<_, BD::Pixel>(..pixels.len());
-            assert_eq!(unchanged.as_bytes(), pixels.as_bytes());
+            assert_eq!(
+                bytemuck::cast_slice::<_, u8>(&unchanged),
+                bytemuck::cast_slice::<_, u8>(&pixels)
+            );
         }
     }
     assert_eq!(comparisons, 2 * 4 * 2 * 2);

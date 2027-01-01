@@ -2,7 +2,7 @@
 //! [`DisjointMut`](crate::src::disjoint_mut::DisjointMut) buffers.
 //!
 //! A [`DisjointMut`] element type must be [`PlainData`]
-//! (`Copy + zerocopy::FromBytes`): every bit pattern is a valid value, and there
+//! (`Copy + bytemuck::AnyBitPattern`): every bit pattern is a valid value, and there
 //! are no pointers or niches. A Rust `enum` is not -- an out-of-range
 //! discriminant is instant UB -- so enum-valued context arrays store one of the
 //! `*Byte` newtypes below instead and decode on read.
@@ -21,10 +21,22 @@ use crate::src::align::ArrayDefault;
 use crate::src::levels::BlockSize;
 use crate::src::levels::CompInterType;
 use crate::src::levels::TxfmSize;
-use zerocopy::FromBytes;
-use zerocopy::Immutable;
-use zerocopy::IntoBytes;
-use zerocopy::KnownLayout;
+use bytemuck::Pod;
+use bytemuck::Zeroable;
+
+/// Reinterpret the leading `size_of::<T>()` bytes of an aligned byte slice as `&T`.
+#[inline(always)]
+pub(crate) fn ref_from_prefix<T: bytemuck::AnyBitPattern>(bytes: &[u8]) -> &T {
+    bytemuck::from_bytes(&bytes[..core::mem::size_of::<T>()])
+}
+
+/// Reinterpret the leading `size_of::<T>()` bytes of an aligned byte slice as `&mut T`.
+#[inline(always)]
+pub(crate) fn mut_from_prefix<T: bytemuck::AnyBitPattern + bytemuck::NoUninit>(
+    bytes: &mut [u8],
+) -> &mut T {
+    bytemuck::from_bytes_mut(&mut bytes[..core::mem::size_of::<T>()])
+}
 
 macro_rules! plain_byte {
     (
@@ -35,9 +47,7 @@ macro_rules! plain_byte {
         encode: |$e:ident| $encode:expr $(,)?
     ) => {
         $(#[$meta])*
-        #[derive(
-            Clone, Copy, PartialEq, Eq, Debug, FromBytes, IntoBytes, KnownLayout, Immutable,
-        )]
+        #[derive(Clone, Copy, PartialEq, Eq, Debug, Pod, Zeroable)]
         #[repr(transparent)]
         pub struct $name(u8);
 

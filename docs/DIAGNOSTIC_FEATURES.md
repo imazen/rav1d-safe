@@ -49,7 +49,7 @@ benchmark drivers name has been removed; see [Removed 2026-10](#removed-2026-10)
 `__test_induce_worker_panic`.
 
 **rav1d-disjoint-mut (12).** Public: `default`, `std`, `aligned`, `pic-buf`,
-`instrument`, `untracked`. Internal: `__bench`, `__probe_count`,
+`instrument`, `untracked`, `forbid-untracked`. Internal: `__probe_count`,
 `__probe_wide`, `__probe_usage`, `__probe_sites`, `__probe_bounds`. The Loom
 model is selected by `--cfg disjoint_mut_loom` (not a feature) and runs the
 production tracker with 4 shards instead of 128.
@@ -177,9 +177,9 @@ python3 tools/fetch-benchmark-artifacts.py --manifest release/0.6.0/FEATURE_EVID
 
 ## Benchmark tooling
 
-Disjoint-mut's `__bench` enables Criterion 0.8.2 for the `lock_overhead`
-benchmark. Run `cargo bench -p rav1d-disjoint-mut --features __bench --bench
-lock_overhead` on Rust 1.86 or newer. It is optional so the crate and its const
-API tests retain Rust 1.85 support. It adds no library environment overrides.
+Disjoint-mut's `lock_overhead` benchmark uses `zenbench` in `[dev-dependencies]`
+(`cargo bench -p rav1d-disjoint-mut --bench lock_overhead`). The deprecated
+no-op `__bench` feature was removed in `0.5.0`; the library and its const API
+tests retain Rust 1.85 support.
 The decoder's current test/example/benchmark dependencies require Rust 1.93
 because of zenavif-parse 0.6.2; the library itself retains Rust 1.89 support.

@@ -24,11 +24,11 @@ use crate::src::plain::FilterModeByte;
 use crate::src::plain::TxfmSizeByte;
 use crate::src::refmvs::RefMvsCandidate;
 use crate::src::tables::TxfmInfo;
+use bytemuck::{Pod, Zeroable};
 use std::cmp;
 use std::cmp::Ordering;
 use std::ffi::c_int;
 use std::ffi::c_uint;
-use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
 /// Read one element of the LEFT neighbour context, exclusively.
 ///
@@ -54,7 +54,7 @@ macro_rules! lread {
     };
 }
 
-#[derive(Clone, Copy, Default, FromBytes, IntoBytes, KnownLayout, Immutable)]
+#[derive(Clone, Copy, Default, Pod, Zeroable)]
 #[repr(C)]
 pub struct BlockContext {
     pub mode: [u8; 32],

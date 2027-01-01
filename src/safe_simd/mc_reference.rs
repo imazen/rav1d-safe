@@ -104,8 +104,6 @@ mod tests {
     use crate::src::with_offset::WithOffset;
     #[cfg(not(use_untracked))]
     use std::panic::{AssertUnwindSafe, catch_unwind};
-    #[cfg(target_arch = "x86_64")]
-    use zerocopy::IntoBytes;
 
     // Asserts a tracker refusal; `untracked` has no tracker.
     #[cfg(not(use_untracked))]
@@ -158,7 +156,7 @@ mod tests {
             let bytes: Vec<u8> = if bits == 8 {
                 pixels.iter().map(|&x| x as u8).collect()
             } else {
-                pixels.as_bytes().to_vec()
+                bytemuck::cast_slice::<_, u8>(&pixels).to_vec()
             };
             for sign in [1, -1] {
                 let stride = sign * 64 * ps as isize;
@@ -210,10 +208,12 @@ mod tests {
                                 let (tight, tb) =
                                     read_guard::<BitDepth16>(src, 8, 8, [(3, 4), (3, 4)]);
                                 let (full, fb) = src.full_guard::<BitDepth16>();
-                                for (i, (data, base)) in
-                                    [(tight.as_bytes(), tb), (full.as_bytes(), fb)]
-                                        .into_iter()
-                                        .enumerate()
+                                for (i, (data, base)) in [
+                                    (bytemuck::cast_slice::<_, u8>(&tight), tb),
+                                    (bytemuck::cast_slice::<_, u8>(&full), fb),
+                                ]
+                                .into_iter()
+                                .enumerate()
                                 {
                                     let intermediate = if bits == 12 { 2 } else { 4 };
                                     super::super::warp_affine_8x8_16bpc_avx2(
@@ -362,9 +362,12 @@ mod tests {
             vec![0i16; w as usize * h as usize],
             vec![0; w as usize * h as usize],
         ];
-        for (i, (data, base)) in [(tight.as_bytes(), tb), (full.as_bytes(), fb)]
-            .into_iter()
-            .enumerate()
+        for (i, (data, base)) in [
+            (bytemuck::cast_slice::<_, u8>(&tight), tb),
+            (bytemuck::cast_slice::<_, u8>(&full), fb),
+        ]
+        .into_iter()
+        .enumerate()
         {
             let (hf, vf) = filter.hv();
             match BD::BPC {
@@ -426,12 +429,8 @@ mod tests {
                     }
                 }
                 BPC::BPC16 => {
-                    let data = zerocopy::Ref::into_ref(
-                        zerocopy::Ref::<_, [u16]>::from_bytes(data).unwrap(),
-                    );
-                    let dst = zerocopy::Ref::into_mut(
-                        zerocopy::Ref::<_, [u16]>::from_bytes(&mut put[i][..]).unwrap(),
-                    );
+                    let data: &[u16] = bytemuck::cast_slice(data);
+                    let dst: &mut [u16] = bytemuck::cast_slice_mut(&mut put[i][..]);
                     let max = bd.into_c();
                     if filter == Filter2d::Bilinear {
                         if let Some(wide) = crate::src::cpu::summon_avx512() {

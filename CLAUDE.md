@@ -190,7 +190,7 @@ This means: **every `#[allow(unsafe_code)]` in the codebase MUST be gated behind
    - Replace `unsafe { _mm_cvtsi32_si128(*(ptr as *const i32)) }` → `loadi32!(&slice[off..off+4])`
    - Remove ALL `unsafe {}` blocks — if intrinsics need unsafe, you're not in a `#[target_feature]` context (use `#[arcane]`/`#[rite]`)
 
-7. **When you don't know how something works, READ THE README/DOCS FIRST.** Do not guess. Do not add workarounds. Especially for archmage, zerocopy, safe_unaligned_simd.
+7. **When you don't know how something works, READ THE README/DOCS FIRST.** Do not guess. Do not add workarounds. Especially for archmage, bytemuck, safe_unaligned_simd.
 
 ## Quick Commands
 
@@ -423,7 +423,7 @@ fn process(token: Desktop64, dst: &mut [u8], src: &[u8], w: usize) {
 | `row_slice_u16(buf, off, len)` | Immutable `&[u16]` variant |
 | `row_slice_u16_mut(buf, off, len)` | Mutable `&mut [u16]` variant |
 | `idx(buf, i)` / `idx_mut(buf, i)` | Single element access |
-| `reinterpret_slice(src)` | Safe zerocopy type reinterpretation |
+| `reinterpret_slice(src)` | Safe bytemuck type reinterpretation |
 
 **Migration checklist for converting a SIMD function to safe:**
 1. Change fn signature: raw pointers → slices (`*mut u8` → `&mut [u8]`)
@@ -436,7 +436,7 @@ fn process(token: Desktop64, dst: &mut [u8], src: &[u8], w: usize) {
 
 **Unsafe reduction progress (safe_simd/):**
 - **itx.rs: ✅ FULLY SAFE when asm off** — all 85 #[arcane] fns converted from raw pointers to slices, 0 unsafe outside #[cfg(feature = "asm")] FFI wrappers
-- **filmgrain.rs: ✅ 0 allows** — all dispatch safe via zerocopy AsBytes/FromBytes
+- **filmgrain.rs: ✅ 0 allows** — all dispatch safe via bytemuck cast_slice/cast_slice_mut
 - **pixel_access.rs: ✅ 0 allows** — SliceExt trait + FlexSlice zero-cost wrapper
 - **itx_arm.rs: ✅ 0 allows** — all FFI correctly gated behind asm
 - **ipred.rs: ✅ 0 allows** — all 28 inner SIMD fns converted to safe slices

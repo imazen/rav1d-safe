@@ -1885,8 +1885,7 @@ fn cdef_filter_block_simd_16bpc(
         w,
         h,
         |bytes, offset, stride| {
-            let p_u16: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(&mut bytes[..])
-                .expect("bytes alignment/size mismatch for u16 reinterpretation");
+            let p_u16: &mut [u16] = bytemuck::cast_slice_mut(&mut bytes[..]);
 
             if pri_strength != 0 {
                 let pri_tap = 4 - (pri_strength >> bitdepth_min_8 & 1);
@@ -2097,8 +2096,7 @@ pub(super) fn cdef_filter_block_scalar_16bpc(
         w,
         h,
         |bytes, offset, stride| {
-            let p_u16: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(&mut bytes[..])
-                .expect("bytes alignment/size mismatch for u16 reinterpretation");
+            let p_u16: &mut [u16] = bytemuck::cast_slice_mut(&mut bytes[..]);
             let mut p = p_u16.flex_mut();
 
             if pri_strength != 0 {

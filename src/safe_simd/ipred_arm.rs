@@ -1043,7 +1043,6 @@ pub fn intra_pred_dispatch<BD: BitDepth>(
         return false;
     }
     use crate::include::common::bitdepth::BPC;
-    use zerocopy::IntoBytes;
 
     let w = width as usize;
     let h = height as usize;
@@ -1054,9 +1053,10 @@ pub fn intra_pred_dispatch<BD: BitDepth>(
     // Create tracked guard — ensures borrow tracker knows about this access
     let (mut dst_guard, _dst_base) = dst.strided_slice_mut::<BD>(w, h);
     // Get pointer from guard's slice (tracked, not from Pixels)
-    let dst_ptr: *mut DynPixel = dst_guard.as_mut_bytes().as_mut_ptr() as *mut DynPixel;
+    let dst_ptr: *mut DynPixel =
+        bytemuck::cast_slice_mut::<BD::Pixel, u8>(&mut *dst_guard).as_mut_ptr() as *mut DynPixel;
     // topleft is already a safe slice, get pointer for FFI
-    let topleft_ptr: *const DynPixel = topleft.as_bytes()
+    let topleft_ptr: *const DynPixel = bytemuck::cast_slice::<BD::Pixel, u8>(topleft)
         [topleft_off * std::mem::size_of::<BD::Pixel>()..]
         .as_ptr() as *const DynPixel;
 

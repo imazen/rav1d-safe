@@ -4941,7 +4941,6 @@ pub(crate) fn avg_dispatch_inner<BD: BitDepth>(
                 );
             }
             BPC::BPC16 => {
-                use zerocopy::FromBytes;
                 let stride_u16 = dst_stride_u / 2;
                 let start = dst_offset;
                 // narrow_guard_mut sizes the dst guard to (h-1)*stride + w (the
@@ -4950,7 +4949,7 @@ pub(crate) fn avg_dispatch_inner<BD: BitDepth>(
                 // exactly as the put/resize BPC16 branch below already does.
                 let byte_len = (h_u.saturating_sub(1) * stride_u16 + w_u) * 2;
                 let dst_u16: &mut [u16] =
-                    FromBytes::mut_from_bytes(&mut dst_bytes[start..start + byte_len]).unwrap();
+                    bytemuck::cast_slice_mut(&mut dst_bytes[start..start + byte_len]);
                 avg_16bpc_inner(
                     token,
                     dst_u16,
@@ -5068,7 +5067,6 @@ pub(crate) fn w_avg_dispatch_inner<BD: BitDepth>(
                 );
             }
             BPC::BPC16 => {
-                use zerocopy::FromBytes;
                 let stride_u16 = dst_stride_u / 2;
                 let start = dst_offset;
                 // narrow_guard_mut sizes the dst guard to (h-1)*stride + w (the
@@ -5077,7 +5075,7 @@ pub(crate) fn w_avg_dispatch_inner<BD: BitDepth>(
                 // exactly as the put/resize BPC16 branch below already does.
                 let byte_len = (h_u.saturating_sub(1) * stride_u16 + w_u) * 2;
                 let dst_u16: &mut [u16] =
-                    FromBytes::mut_from_bytes(&mut dst_bytes[start..start + byte_len]).unwrap();
+                    bytemuck::cast_slice_mut(&mut dst_bytes[start..start + byte_len]);
                 w_avg_16bpc_inner(
                     token,
                     dst_u16,
@@ -5198,7 +5196,6 @@ pub(crate) fn mask_dispatch_inner<BD: BitDepth>(
                 );
             }
             BPC::BPC16 => {
-                use zerocopy::FromBytes;
                 let stride_u16 = dst_stride_u / 2;
                 let start = dst_offset;
                 // narrow_guard_mut sizes the dst guard to (h-1)*stride + w (the
@@ -5207,7 +5204,7 @@ pub(crate) fn mask_dispatch_inner<BD: BitDepth>(
                 // exactly as the put/resize BPC16 branch below already does.
                 let byte_len = (h_u.saturating_sub(1) * stride_u16 + w_u) * 2;
                 let dst_u16: &mut [u16] =
-                    FromBytes::mut_from_bytes(&mut dst_bytes[start..start + byte_len]).unwrap();
+                    bytemuck::cast_slice_mut(&mut dst_bytes[start..start + byte_len]);
                 mask_16bpc_inner(
                     token,
                     dst_u16,
@@ -5302,7 +5299,7 @@ pub(crate) fn blend_dispatch_inner<BD: BitDepth>(
         match BD::BPC {
             BPC::BPC8 => {
                 let dst_slice = &mut dst_bytes[dst_offset..];
-                let tmp_bytes: &[u8] = zerocopy::IntoBytes::as_bytes(tmp.as_slice());
+                let tmp_bytes: &[u8] = bytemuck::cast_slice(tmp.as_slice());
                 for row in 0..h_u {
                     let dst_row = &mut dst_slice[row * dst_stride_u..][..w_u];
                     let tmp_row = &tmp_bytes[row * w_u..][..w_u];
@@ -5316,7 +5313,6 @@ pub(crate) fn blend_dispatch_inner<BD: BitDepth>(
                 }
             }
             BPC::BPC16 => {
-                use zerocopy::FromBytes;
                 let stride_u16 = dst_stride_u / 2;
                 let start = dst_offset;
                 // narrow_guard_mut sizes the dst guard to (h-1)*stride + w (the
@@ -5325,11 +5321,10 @@ pub(crate) fn blend_dispatch_inner<BD: BitDepth>(
                 // exactly as the put/resize BPC16 branch below already does.
                 let dst_byte_len = (h_u.saturating_sub(1) * stride_u16 + w_u) * 2;
                 let dst_u16: &mut [u16] =
-                    FromBytes::mut_from_bytes(&mut dst_bytes[start..start + dst_byte_len]).unwrap();
-                let tmp_bytes: &[u8] = zerocopy::IntoBytes::as_bytes(tmp.as_slice());
+                    bytemuck::cast_slice_mut(&mut dst_bytes[start..start + dst_byte_len]);
+                let tmp_bytes: &[u8] = bytemuck::cast_slice(tmp.as_slice());
                 let tmp_byte_len = w_u * h_u * 2;
-                let tmp_u16: &[u16] =
-                    FromBytes::ref_from_bytes(&tmp_bytes[..tmp_byte_len]).unwrap();
+                let tmp_u16: &[u16] = bytemuck::cast_slice(&tmp_bytes[..tmp_byte_len]);
                 for row in 0..h_u {
                     let dst_row = &mut dst_u16[row * stride_u16..][..w_u];
                     let tmp_row = &tmp_u16[row * w_u..][..w_u];
@@ -5417,7 +5412,7 @@ pub(crate) fn blend_dir_dispatch_inner<BD: BitDepth>(
         match (BD::BPC, is_h) {
             (BPC::BPC8, false) => {
                 let dst_slice = &mut dst_bytes[dst_offset..];
-                let tmp_bytes: &[u8] = zerocopy::IntoBytes::as_bytes(tmp.as_slice());
+                let tmp_bytes: &[u8] = bytemuck::cast_slice(tmp.as_slice());
                 let mask = &dav1d_obmc_masks[w_u..];
                 let dst_w = w_u * 3 >> 2;
                 for row in 0..h_u {
@@ -5433,7 +5428,7 @@ pub(crate) fn blend_dir_dispatch_inner<BD: BitDepth>(
             }
             (BPC::BPC8, true) => {
                 let dst_slice = &mut dst_bytes[dst_offset..];
-                let tmp_bytes: &[u8] = zerocopy::IntoBytes::as_bytes(tmp.as_slice());
+                let tmp_bytes: &[u8] = bytemuck::cast_slice(tmp.as_slice());
                 let mask = &dav1d_obmc_masks[h_u..];
                 let h_effective = h_u * 3 >> 2;
                 for row in 0..h_effective {
@@ -5448,7 +5443,6 @@ pub(crate) fn blend_dir_dispatch_inner<BD: BitDepth>(
                 }
             }
             (BPC::BPC16, false) => {
-                use zerocopy::FromBytes;
                 let stride_u16 = dst_stride_u / 2;
                 let start = dst_offset;
                 // narrow_guard_mut sizes the dst guard to (h-1)*stride + w (the
@@ -5457,11 +5451,10 @@ pub(crate) fn blend_dir_dispatch_inner<BD: BitDepth>(
                 // exactly as the put/resize BPC16 branch below already does.
                 let dst_byte_len = (h_u.saturating_sub(1) * stride_u16 + w_u) * 2;
                 let dst_u16: &mut [u16] =
-                    FromBytes::mut_from_bytes(&mut dst_bytes[start..start + dst_byte_len]).unwrap();
-                let tmp_bytes: &[u8] = zerocopy::IntoBytes::as_bytes(tmp.as_slice());
+                    bytemuck::cast_slice_mut(&mut dst_bytes[start..start + dst_byte_len]);
+                let tmp_bytes: &[u8] = bytemuck::cast_slice(tmp.as_slice());
                 let tmp_byte_len = w_u * h_u * 2;
-                let tmp_u16: &[u16] =
-                    FromBytes::ref_from_bytes(&tmp_bytes[..tmp_byte_len]).unwrap();
+                let tmp_u16: &[u16] = bytemuck::cast_slice(&tmp_bytes[..tmp_byte_len]);
                 let mask = &dav1d_obmc_masks[w_u..];
                 let dst_w = w_u * 3 >> 2;
                 for row in 0..h_u {
@@ -5476,7 +5469,6 @@ pub(crate) fn blend_dir_dispatch_inner<BD: BitDepth>(
                 }
             }
             (BPC::BPC16, true) => {
-                use zerocopy::FromBytes;
                 let stride_u16 = dst_stride_u / 2;
                 let start = dst_offset;
                 let mask = &dav1d_obmc_masks[h_u..];
@@ -5486,11 +5478,10 @@ pub(crate) fn blend_dir_dispatch_inner<BD: BitDepth>(
                 // drop the last row's stride padding and stay within the guard.
                 let dst_byte_len = (h_effective.saturating_sub(1) * stride_u16 + w_u) * 2;
                 let dst_u16: &mut [u16] =
-                    FromBytes::mut_from_bytes(&mut dst_bytes[start..start + dst_byte_len]).unwrap();
-                let tmp_bytes: &[u8] = zerocopy::IntoBytes::as_bytes(tmp.as_slice());
+                    bytemuck::cast_slice_mut(&mut dst_bytes[start..start + dst_byte_len]);
+                let tmp_bytes: &[u8] = bytemuck::cast_slice(tmp.as_slice());
                 let tmp_byte_len = w_u * h_effective * 2;
-                let tmp_u16: &[u16] =
-                    FromBytes::ref_from_bytes(&tmp_bytes[..tmp_byte_len]).unwrap();
+                let tmp_u16: &[u16] = bytemuck::cast_slice(&tmp_bytes[..tmp_byte_len]);
                 for row in 0..h_effective {
                     let dst_row = &mut dst_u16[row * stride_u16..][..w_u];
                     let tmp_row = &tmp_u16[row * w_u..][..w_u];
@@ -5694,7 +5685,6 @@ pub(crate) fn w_mask_dispatch_inner<BD: BitDepth>(
                 }
             }
             BPC::BPC16 => {
-                use zerocopy::FromBytes;
                 let stride_u16 = dst_stride_u / 2;
                 let start = dst_offset;
                 // narrow_guard_mut sizes the dst guard to (h-1)*stride + w (the
@@ -5703,7 +5693,7 @@ pub(crate) fn w_mask_dispatch_inner<BD: BitDepth>(
                 // exactly as the put/resize BPC16 branch below already does.
                 let byte_len = (h_u.saturating_sub(1) * stride_u16 + w_u) * 2;
                 let dst_u16: &mut [u16] =
-                    FromBytes::mut_from_bytes(&mut dst_bytes[start..start + byte_len]).unwrap();
+                    bytemuck::cast_slice_mut(&mut dst_bytes[start..start + byte_len]);
                 let bd_c = bd.into_c();
                 match layout {
                     Rav1dPixelLayoutSubSampled::I420 => w_mask_16bpc_inner(
@@ -5808,12 +5798,11 @@ pub(crate) fn mc_put_dispatch_inner<BD: BitDepth>(
     use Filter2d::*;
     #[cfg(use_asm)]
     {
-        use zerocopy::IntoBytes;
         #[allow(unsafe_code)]
         {
             let dst_ptr = unsafe { (dst_bytes.as_mut_ptr() as *mut DynPixel).add(dst_offset) };
             let (src_guard, _src_base) = src.full_guard::<BD>();
-            let src_ptr = src_guard.as_bytes().as_ptr() as *const DynPixel;
+            let src_ptr = bytemuck::cast_slice::<_, u8>(&src_guard).as_ptr() as *const DynPixel;
             let src_ptr = unsafe { src_ptr.add(_src_base * std::mem::size_of::<BD::Pixel>()) };
             let src_stride = src.stride();
             let bd_c = bd.into_c();
@@ -6100,9 +6089,8 @@ pub(crate) fn mc_put_dispatch_inner<BD: BitDepth>(
 
         match BD::BPC {
             BPC::BPC8 => {
-                use zerocopy::IntoBytes;
                 let dst_slice = &mut dst_bytes[dst_offset..];
-                let src_bytes = src_guard.as_bytes();
+                let src_bytes: &[u8] = bytemuck::cast_slice(&src_guard);
                 let dst_stride_u = dst_stride as usize;
                 let src_stride_i = src_stride_raw;
 
@@ -6140,8 +6128,7 @@ pub(crate) fn mc_put_dispatch_inner<BD: BitDepth>(
                 }
             }
             BPC::BPC16 => {
-                use zerocopy::{FromBytes, IntoBytes};
-                let src_bytes = src_guard.as_bytes();
+                let src_bytes: &[u8] = bytemuck::cast_slice(&src_guard);
                 let dst_stride_u16 = (dst_stride as usize) / 2;
                 let src_stride_i16 = src_stride_raw / 2;
                 let dst_start = dst_offset;
@@ -6151,11 +6138,10 @@ pub(crate) fn mc_put_dispatch_inner<BD: BitDepth>(
                 // row's stride padding. (The 8bpc branch uses an open-ended slice.)
                 let dst_byte_len = (h_u.saturating_sub(1) * dst_stride_u16 + w_u) * 2;
                 let dst_u16: &mut [u16] =
-                    FromBytes::mut_from_bytes(&mut dst_bytes[dst_start..dst_start + dst_byte_len])
-                        .unwrap();
+                    bytemuck::cast_slice_mut(&mut dst_bytes[dst_start..dst_start + dst_byte_len]);
 
                 if filter == Bilinear {
-                    let src_u16: &[u16] = FromBytes::ref_from_bytes(src_bytes).unwrap();
+                    let src_u16: &[u16] = bytemuck::cast_slice(src_bytes);
                     put_bilin_16bpc_inner(
                         token,
                         dst_u16,
@@ -6172,7 +6158,7 @@ pub(crate) fn mc_put_dispatch_inner<BD: BitDepth>(
                 } else {
                     // x86 contract: full u16 buffer + base offset (pixel units);
                     // the inner adds signed tap offsets, no sub-slicing needed.
-                    let src_u16: &[u16] = FromBytes::ref_from_bytes(src_bytes).unwrap();
+                    let src_u16: &[u16] = bytemuck::cast_slice(src_bytes);
                     put_8tap_16bpc_inner(
                         token,
                         dst_u16,
@@ -6218,9 +6204,8 @@ pub fn mct_prep_dispatch<BD: BitDepth>(
         #[allow(unsafe_code)]
         {
             let tmp_ptr = tmp[..(w * h) as usize].as_mut_ptr();
-            use zerocopy::IntoBytes;
             let (src_guard, _src_base) = src.full_guard::<BD>();
-            let src_ptr = src_guard.as_bytes().as_ptr() as *const DynPixel;
+            let src_ptr = bytemuck::cast_slice::<_, u8>(&src_guard).as_ptr() as *const DynPixel;
             let src_ptr = unsafe { src_ptr.add(_src_base * std::mem::size_of::<BD::Pixel>()) };
             let src_stride = src.stride();
             let bd_c = bd.into_c();
@@ -6309,8 +6294,7 @@ pub fn mct_prep_dispatch<BD: BitDepth>(
 
         match BD::BPC {
             BPC::BPC8 => {
-                use zerocopy::IntoBytes;
-                let src_bytes = src_guard.as_bytes();
+                let src_bytes: &[u8] = bytemuck::cast_slice(&src_guard);
                 let src_stride_i = src_stride_raw;
 
                 if filter == Bilinear {
@@ -6344,12 +6328,11 @@ pub fn mct_prep_dispatch<BD: BitDepth>(
                 }
             }
             BPC::BPC16 => {
-                use zerocopy::{FromBytes, IntoBytes};
-                let src_bytes = src_guard.as_bytes();
+                let src_bytes: &[u8] = bytemuck::cast_slice(&src_guard);
                 let src_stride_i16 = src_stride_raw / 2;
 
                 if filter == Bilinear {
-                    let src_u16: &[u16] = FromBytes::ref_from_bytes(src_bytes).unwrap();
+                    let src_u16: &[u16] = bytemuck::cast_slice(src_bytes);
                     prep_bilin_16bpc_inner(
                         token,
                         tmp_slice,
@@ -6365,7 +6348,7 @@ pub fn mct_prep_dispatch<BD: BitDepth>(
                 } else {
                     // x86 contract: full u16 buffer + base offset (pixel units);
                     // the inner adds signed tap offsets, no sub-slicing needed.
-                    let src_u16: &[u16] = FromBytes::ref_from_bytes(src_bytes).unwrap();
+                    let src_u16: &[u16] = bytemuck::cast_slice(src_bytes);
                     prep_8tap_16bpc_inner(
                         token,
                         tmp_slice,

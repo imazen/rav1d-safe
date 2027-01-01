@@ -75,12 +75,12 @@ use std::ops::Deref;
 use std::ops::DerefMut;
 
 /// 64-byte allocation unit, so every band row starts
-/// [`RAV1D_PICTURE_ALIGNMENT`]-aligned and `zerocopy`'s pixel reinterpretation
+/// [`RAV1D_PICTURE_ALIGNMENT`]-aligned and `bytemuck`'s pixel reinterpretation
 /// of a row can never fail on alignment.
 ///
 /// [`RAV1D_PICTURE_ALIGNMENT`]: crate::include::dav1d::picture::RAV1D_PICTURE_ALIGNMENT
 #[repr(C, align(64))]
-#[derive(Clone, Copy, zerocopy::FromBytes, zerocopy::IntoBytes, zerocopy::Immutable)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct Chunk([u8; 64]);
 
 const CHUNK: usize = 64;
@@ -213,7 +213,7 @@ impl ReconBand {
     #[inline(always)]
     pub(crate) fn row_bytes(&self, pl: usize, row: usize, len: usize) -> &[u8] {
         let stride = self.stride[pl];
-        let all: &[u8] = zerocopy::IntoBytes::as_bytes(&self.planes[pl][..]);
+        let all: &[u8] = bytemuck::cast_slice(&self.planes[pl][..]);
         &all[row * stride..][..len]
     }
 
@@ -238,7 +238,7 @@ impl ReconBand {
         let brow = row.checked_sub(row0).expect("recon band row out of range");
         let bcol = col.checked_sub(col0).expect("recon band col out of range");
         assert!(brow < self.rows[pl], "recon band row out of range");
-        let bytes: &mut [u8] = zerocopy::IntoBytes::as_mut_bytes(&mut self.planes[pl][..]);
+        let bytes: &mut [u8] = bytemuck::cast_slice_mut(&mut self.planes[pl][..]);
         Band {
             offset: (brow * stride) / pixel_size + bcol,
             bytes,
@@ -386,14 +386,14 @@ impl<BD: BitDepth> DstBlock<'_, BD> {
 fn px<BD: BitDepth>(bytes: &[u8], off: usize, len: usize) -> &[BD::Pixel] {
     let size = core::mem::size_of::<BD::Pixel>();
     let s = &bytes[off * size..][..len * size];
-    zerocopy::FromBytes::ref_from_bytes(s).expect("band row pixel reinterpretation")
+    bytemuck::cast_slice(s)
 }
 
 #[inline]
 fn px_mut<BD: BitDepth>(bytes: &mut [u8], off: usize, len: usize) -> &mut [BD::Pixel] {
     let size = core::mem::size_of::<BD::Pixel>();
     let s = &mut bytes[off * size..][..len * size];
-    zerocopy::FromBytes::mut_from_bytes(s).expect("band row pixel reinterpretation")
+    bytemuck::cast_slice_mut(s)
 }
 
 impl<'a> ReconDst<'a> {
@@ -791,7 +791,7 @@ impl<'a> ReconPlanes<'a> {
                 let brow = row - row0;
                 assert!(brow < b.rows[pl], "recon band row out of range");
                 ReconSrc::Own(BandRef {
-                    bytes: zerocopy::IntoBytes::as_bytes(&b.planes[pl][..]),
+                    bytes: bytemuck::cast_slice(&b.planes[pl][..]),
                     offset: (brow * stride) / core::mem::size_of::<BD::Pixel>() + (col - col0),
                     stride: stride as isize,
                 })
@@ -993,7 +993,7 @@ pub(crate) fn stitch_sbrow<BD: BitDepth>(f: &Rav1dFrameData, t: &mut Rav1dTaskCo
             let src = t.recon_band.row_bytes(pl, row, len);
             let off = (row0 + row) * dst_stride + col0;
             let mut dst = dst_planes[pl].slice_mut::<BD, _>((off.., ..cols));
-            zerocopy::IntoBytes::as_mut_bytes(&mut *dst).copy_from_slice(src);
+            bytemuck::cast_slice_mut::<BD::Pixel, u8>(&mut *dst).copy_from_slice(src);
         }
     }
     t.recon_band.disarm();

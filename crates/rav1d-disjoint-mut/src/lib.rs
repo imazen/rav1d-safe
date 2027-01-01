@@ -143,6 +143,8 @@ use tracker_storage::TrackerStorage;
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use bytemuck::AnyBitPattern;
+use bytemuck::NoUninit;
 use core::cell::UnsafeCell;
 use core::fmt;
 use core::fmt::Debug;
@@ -163,10 +165,6 @@ use core::ops::RangeToInclusive;
 use core::ptr;
 use core::ptr::NonNull;
 use core::ptr::addr_of_mut;
-use zerocopy::FromBytes;
-use zerocopy::Immutable;
-use zerocopy::IntoBytes;
-use zerocopy::KnownLayout;
 
 // =============================================================================
 // Core types
@@ -195,8 +193,8 @@ pub struct DisjointMut<T: ?Sized + AsMutPtr> {
 }
 
 /// Element types a [`DisjointMut`] may hold: `Copy` and
-/// [`zerocopy::FromBytes`], i.e. EVERY bit pattern is a valid value and there
-/// are no pointers, references or niches.
+/// [`bytemuck::AnyBitPattern`], i.e. EVERY bit pattern is a valid value and
+/// there are no pointers, references or niches.
 ///
 /// What this bound guarantees, and what it does not. A load through an
 /// overlapping or racing guard (the `untracked` feature) always yields a VALID
@@ -214,11 +212,15 @@ pub struct DisjointMut<T: ?Sized + AsMutPtr> {
 /// about today's compiler, not a language guarantee. Code that must stay robust
 /// should copy a value out of an overlapping guard before using it as an index.
 ///
-/// Exact edge cases: `MaybeUninit<T>` is `FromBytes` for every `T`, so
-/// `MaybeUninit<*mut u8>` satisfies this bound; safe code cannot read it
-/// without `unsafe`, so no pointer is ever readable through it.
-pub trait PlainData: Copy + zerocopy::FromBytes {}
-impl<T: Copy + zerocopy::FromBytes> PlainData for T {}
+/// `MaybeUninit<T>` implements `AnyBitPattern` only when `T: AnyBitPattern`,
+/// so `MaybeUninit<*mut u8>` / `MaybeUninit<&u8>` are rejected at compile time:
+///
+/// ```compile_fail,E0277
+/// fn require_plain<T: rav1d_disjoint_mut::PlainData>() {}
+/// require_plain::<core::mem::MaybeUninit<*mut u8>>();
+/// ```
+pub trait PlainData: Copy + AnyBitPattern {}
+impl<T: Copy + AnyBitPattern> PlainData for T {}
 
 /// SAFETY: If `T: Send`, then sending `DisjointMut<T>` across threads is safe.
 /// There is no non-`Sync` state that is left on another thread
@@ -432,21 +434,11 @@ pub struct DisjointMutGuard<'a, T: ?Sized + AsMutPtr, V: ?Sized> {
     pub(crate) probe: bounds_probe::Ticket,
 }
 
-/// The zerocopy slice cast's failure path, out of line.
+/// The byte-slice cast's failure path, out of line.
 ///
-/// `<[V]>::mut_from_bytes` reports *which* invariant failed in a `CastError`
-/// that is several words wide, and `.unwrap()` requires that value to be
-/// materialisable in the calling frame. In the release build of
-/// `mut_slice_as::<_, u16>` that alone buys the SUCCESS path a 112-byte stack
-/// frame plus ten callee-saved spill/reload pairs it never touches — verified
-/// in the disassembly, where the only writes into that frame are the stores
-/// that build the `CastError` on the cold branch.
-///
-/// The two things that can actually be wrong here are the byte length and the
-/// base alignment, and reporting those needs no wide value. **The predicate is
-/// unchanged** — `mut_from_bytes` still decides, and this only moves where the
-/// panic is built. A 10-bit-only cost, since at one byte per pixel the whole
-/// cast folds away.
+/// Moving the panic formatting out of line keeps the hot success path of
+/// `slice_as` / `mut_slice_as` free of panic-setup spills. The predicate is
+/// unchanged — `bytemuck::try_cast_slice{,_mut}` still decides.
 #[cold]
 #[inline(never)]
 #[track_caller]
@@ -463,22 +455,19 @@ fn cast_slice_failed<V>(bytes: usize, addr: usize) -> ! {
 
 impl<'a, T: AsMutPtr> DisjointMutGuard<'a, T, [u8]> {
     #[inline] // Inline to see alignment to potentially elide checks.
-    fn cast_slice<V: IntoBytes + FromBytes + KnownLayout>(self) -> DisjointMutGuard<'a, T, [V]> {
+    fn cast_slice<V: AnyBitPattern + NoUninit>(self) -> DisjointMutGuard<'a, T, [V]> {
         // We don't want to drop the old guard, because we aren't changing or
         // removing the borrow from parent here.
         let old_guard = ManuallyDrop::new(self);
         // SAFETY: the borrow is still registered (the old guard is in
         // `ManuallyDrop`, so nothing has retired it), which is what makes this
         // region exclusively ours. The reference does not outlive the cast: it
-        // is consumed by `mut_from_bytes` and only its address is kept.
+        // is consumed by `try_cast_slice_mut` and only its address is kept.
         let mut raw = old_guard.slice;
         let bytes: &mut [u8] = unsafe { raw.as_mut() };
-        // Both are pure reads of values already live, so LLVM sinks them into
-        // the cold arm; they exist only to give `cast_slice_failed` something
-        // to report without a `CastError` on the hot path's frame.
         let (n, addr) = (bytes.len(), bytes.as_ptr() as usize);
         DisjointMutGuard {
-            slice: match <[V]>::mut_from_bytes(bytes) {
+            slice: match bytemuck::try_cast_slice_mut::<u8, V>(bytes) {
                 Ok(v) => NonNull::from(v),
                 Err(_) => cast_slice_failed::<V>(n, addr),
             },
@@ -491,13 +480,13 @@ impl<'a, T: AsMutPtr> DisjointMutGuard<'a, T, [u8]> {
     }
 
     #[inline] // Inline to see alignment to potentially elide checks.
-    fn cast<V: IntoBytes + FromBytes + KnownLayout>(self) -> DisjointMutGuard<'a, T, V> {
+    fn cast<V: AnyBitPattern + NoUninit>(self) -> DisjointMutGuard<'a, T, V> {
         let old_guard = ManuallyDrop::new(self);
         // SAFETY: as in `cast_slice`.
         let mut raw = old_guard.slice;
         let bytes: &mut [u8] = unsafe { raw.as_mut() };
         DisjointMutGuard {
-            slice: NonNull::from(V::mut_from_bytes(bytes).unwrap()),
+            slice: NonNull::from(bytemuck::try_from_bytes_mut::<V>(bytes).unwrap()),
             phantom: PhantomData,
             parent: old_guard.parent,
             borrow_id: old_guard.borrow_id,
@@ -610,17 +599,15 @@ pub struct DisjointImmutGuard<'a, T: ?Sized + AsMutPtr, V: ?Sized> {
 
 impl<'a, T: AsMutPtr> DisjointImmutGuard<'a, T, [u8]> {
     #[inline]
-    fn cast_slice<V: FromBytes + KnownLayout + Immutable>(self) -> DisjointImmutGuard<'a, T, [V]> {
+    fn cast_slice<V: AnyBitPattern>(self) -> DisjointImmutGuard<'a, T, [V]> {
         let old_guard = ManuallyDrop::new(self);
         // SAFETY: the borrow is still registered (the old guard is in
         // `ManuallyDrop`), so no mutable borrow overlaps this region.
         let raw = old_guard.slice;
         let bytes: &[u8] = unsafe { raw.as_ref() };
-        // See `cast_slice_failed`: the `CastError` is what puts a 112-byte
-        // frame on this function's success path.
         let (n, addr) = (bytes.len(), bytes.as_ptr() as usize);
         DisjointImmutGuard {
-            slice: match <[V]>::ref_from_bytes(bytes) {
+            slice: match bytemuck::try_cast_slice::<u8, V>(bytes) {
                 Ok(v) => NonNull::from(v),
                 Err(_) => cast_slice_failed::<V>(n, addr),
             },
@@ -633,13 +620,13 @@ impl<'a, T: AsMutPtr> DisjointImmutGuard<'a, T, [u8]> {
     }
 
     #[inline]
-    fn cast<V: FromBytes + KnownLayout + Immutable>(self) -> DisjointImmutGuard<'a, T, V> {
+    fn cast<V: AnyBitPattern>(self) -> DisjointImmutGuard<'a, T, V> {
         let old_guard = ManuallyDrop::new(self);
         // SAFETY: as in `cast_slice`.
         let raw = old_guard.slice;
         let bytes: &[u8] = unsafe { raw.as_ref() };
         DisjointImmutGuard {
-            slice: NonNull::from(V::ref_from_bytes(bytes).unwrap()),
+            slice: NonNull::from(bytemuck::try_from_bytes::<V>(bytes).unwrap()),
             phantom: PhantomData,
             parent: old_guard.parent,
             borrow_id: old_guard.borrow_id,
@@ -1143,7 +1130,7 @@ impl<T: ?Sized + AsMutPtr> DisjointMut<T> {
 }
 
 // =============================================================================
-// Zerocopy cast methods (for u8 buffers → typed access)
+// Typed cast methods (for u8 buffers → typed access)
 // =============================================================================
 
 impl<T: AsMutPtr<Target = u8>> DisjointMut<T> {
@@ -1168,11 +1155,11 @@ impl<T: AsMutPtr<Target = u8>> DisjointMut<T> {
     /// under plain `#[inline]` LLVM declines to inline it: the release build
     /// grows an out-of-line `mut_slice_as::<_, u16>` whose HOT path is ~35
     /// aarch64 instructions, of which a 112-byte frame, ten callee-saved
-    /// spill/reload pairs and the call/ret are about half. The 112 bytes exist
-    /// only to hold the `CastError` the cold `.unwrap()` path would report,
-    /// which is why this attribute and `cast_slice_failed` are ONE change:
-    /// they are strongly super-additive, and either alone is small enough to be
-    /// mistaken for noise. Measured on 2aa00c5, v4k_8tile_10b t=1, paired
+    /// spill/reload pairs and the call/ret are about half. (Historical note:
+    /// the 112-byte frame existed to hold zerocopy's `CastError` on the cold
+    /// `.unwrap()` path; `bytemuck::PodCastError` is smaller, and we keep
+    /// `#[inline(always)]` + cold `cast_slice_failed` so the fast path stays
+    /// inlined.) Measured on 2aa00c5, v4k_8tile_10b t=1, paired
     /// per-round ratios vs that base, n=9, md5-identical, idle box:
     ///
     /// ```text
@@ -1191,7 +1178,7 @@ impl<T: AsMutPtr<Target = u8>> DisjointMut<T> {
     pub fn mut_slice_as<'a, I, V>(&'a self, index: I) -> DisjointMutGuard<'a, T, [V]>
     where
         I: SliceBounds,
-        V: IntoBytes + FromBytes + KnownLayout,
+        V: AnyBitPattern + NoUninit,
     {
         let slice = self.index_mut(index.mul(mem::size_of::<V>())).cast_slice();
         self.check_cast_slice_len(index, &slice);
@@ -1203,7 +1190,7 @@ impl<T: AsMutPtr<Target = u8>> DisjointMut<T> {
     #[track_caller]
     pub fn mut_element_as<'a, V>(&'a self, index: usize) -> DisjointMutGuard<'a, T, V>
     where
-        V: IntoBytes + FromBytes + KnownLayout,
+        V: AnyBitPattern + NoUninit,
     {
         self.index_mut(element_range(index).mul(mem::size_of::<V>()))
             .cast()
@@ -1219,7 +1206,7 @@ impl<T: AsMutPtr<Target = u8>> DisjointMut<T> {
     pub fn slice_as<'a, I, V>(&'a self, index: I) -> DisjointImmutGuard<'a, T, [V]>
     where
         I: SliceBounds,
-        V: FromBytes + KnownLayout + Immutable,
+        V: AnyBitPattern,
     {
         let slice = self.index(index.mul(mem::size_of::<V>())).cast_slice();
         self.check_cast_slice_len(index, &slice);
@@ -1231,7 +1218,7 @@ impl<T: AsMutPtr<Target = u8>> DisjointMut<T> {
     #[track_caller]
     pub fn element_as<'a, V>(&'a self, index: usize) -> DisjointImmutGuard<'a, T, V>
     where
-        V: FromBytes + KnownLayout + Immutable,
+        V: AnyBitPattern,
     {
         self.index(element_range(index).mul(mem::size_of::<V>()))
             .cast()
@@ -1883,7 +1870,7 @@ impl<T: ?Sized + AsMutPtr> DisjointMut<T> {
     /// PRIVATE, and it must stay private: it materialises `&[V]` over the
     /// buffer's bytes, which is only sound when every bit pattern is a valid
     /// `V`. The two public entry points establish that — one uses the buffer's
-    /// own element type, the other requires `zerocopy::FromBytes`.
+    /// own element type, the other requires `bytemuck::AnyBitPattern`.
     #[inline]
     #[track_caller]
     fn index_rect_inner<'a, V>(
@@ -1992,7 +1979,7 @@ impl<T: ?Sized + AsMutPtr> DisjointMut<T> {
         let end_asc = lo_asc.checked_add(span)?;
         let whole = self.as_mut_slice();
         // `whole.len()` counts `T::Target` elements, not bytes. `V` is either
-        // `T::Target` itself (`index_rect{,_mut}`) or a `zerocopy` type over a
+        // `T::Target` itself (`index_rect{,_mut}`) or a `bytemuck` type over a
         // `u8` buffer (`index_rect{,_mut}_as`), so `size_of::<V>()` is a
         // multiple of `size_of::<T::Target>()` and the conversion is exact.
         let len_v = whole
@@ -2018,7 +2005,7 @@ impl<T: ?Sized + AsMutPtr> DisjointMut<T> {
     /// rectangle's `V`-unit geometry into the tracker's coordinate system.
     ///
     /// **The tracker counts `T::Target` elements, never bytes.** `index` /
-    /// `index_mut` register a `Bounds` in `T::Target` elements (the `zerocopy`
+    /// `index_mut` register a `Bounds` in `T::Target` elements (the `bytemuck`
     /// entry points get there by multiplying their `V`-unit ranges by
     /// `size_of::<V>()` over a `u8` buffer, where the two coincide). A
     /// rectangle registered in any other unit is compared against those
@@ -2029,7 +2016,7 @@ impl<T: ?Sized + AsMutPtr> DisjointMut<T> {
     /// `T::Target = u8` (every decoder caller; the reason it never fired).
     ///
     /// Exact by construction: `V` is either `T::Target` itself (factor 1) or a
-    /// `zerocopy` type over a `u8` buffer (factor `size_of::<V>()`). The assert
+    /// `bytemuck` type over a `u8` buffer (factor `size_of::<V>()`). The assert
     /// pins that invariant for any future entry point.
     #[inline(always)]
     fn rect_unit<V>() -> usize {
@@ -2075,13 +2062,13 @@ impl<T: AsMutPtr<Target = u8>> DisjointMut<T> {
         stride: isize,
     ) -> Option<DisjointImmutRectGuard<'a, T, V>>
     where
-        V: FromBytes + KnownLayout + Immutable,
+        V: AnyBitPattern,
     {
         self.index_rect_inner::<V>(lo, seg, rows, stride)
     }
 
     /// [`Self::index_rect_as`], exclusively. `V` must additionally be
-    /// [`IntoBytes`] — writing through the guard writes `V`'s bytes back into
+    /// [`NoUninit`] — writing through the guard writes `V`'s bytes back into
     /// the `u8` buffer, which is the same soundness class as
     /// [`Self::mut_slice_as`].
     #[inline]
@@ -2094,7 +2081,7 @@ impl<T: AsMutPtr<Target = u8>> DisjointMut<T> {
         stride: isize,
     ) -> Option<DisjointMutRectGuard<'a, T, V>>
     where
-        V: FromBytes + IntoBytes + KnownLayout + Immutable,
+        V: AnyBitPattern + NoUninit,
     {
         self.index_rect_mut_inner::<V>(lo, seg, rows, stride)
     }

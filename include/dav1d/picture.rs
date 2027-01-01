@@ -548,7 +548,7 @@ pub fn with_pixel_guard_immut<BD: BitDepth, R>(
         result
     } else {
         let (guard, base) = pic.narrow_guard::<BD>(w, h);
-        let bytes = guard.as_bytes();
+        let bytes: &[u8] = bytemuck::cast_slice(&guard);
         let offset = base * pixel_size;
         let stride = pic.stride();
         f(bytes, offset, stride)
@@ -601,6 +601,8 @@ type ptrdiff_t = isize;
 #[cfg(use_c_ffi)]
 #[allow(non_camel_case_types)]
 type uintptr_t = usize;
+use bytemuck::Pod;
+use bytemuck::Zeroable;
 #[cfg(not(use_c_ffi))]
 use rav1d_disjoint_mut::PicBuf;
 use std::array;
@@ -612,10 +614,6 @@ use std::mem;
 #[cfg(use_c_ffi)]
 use std::ptr::NonNull;
 use std::sync::Arc;
-use zerocopy::FromBytes;
-use zerocopy::Immutable;
-use zerocopy::IntoBytes;
-use zerocopy::KnownLayout;
 
 pub(crate) const RAV1D_PICTURE_ALIGNMENT: usize = 64;
 pub const DAV1D_PICTURE_ALIGNMENT: usize = RAV1D_PICTURE_ALIGNMENT;
@@ -742,7 +740,7 @@ pub struct Dav1dPicture {
     pub allocator_data: Option<SendSyncNonNull<c_void>>,
 }
 
-#[derive(Clone, FromBytes, IntoBytes, KnownLayout, Immutable)]
+#[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C, align(64))]
 pub struct AlignedPixelChunk([u8; RAV1D_PICTURE_ALIGNMENT]);
 
@@ -849,7 +847,7 @@ impl Rav1dPictureDataComponentInner {
     /// `src/internal.rs` are `#[repr(C, align(64))]`, pinned by the
     /// `scratch_alignment` assertions there.
     pub fn wrap_buf<BD: BitDepth>(buf: &mut [BD::Pixel], stride: usize) -> Self {
-        let buf = IntoBytes::as_mut_bytes(buf);
+        let buf: &mut [u8] = bytemuck::cast_slice_mut(buf);
         let ptr = PicDataPtr::new(buf.as_mut_ptr()).unwrap();
         assert!(ptr.is_chunk_aligned());
         let len = buf.len();
@@ -1094,14 +1092,14 @@ impl Rav1dPictureDataComponent {
     /// this before lending `&self` to a consumer.
     #[cfg(not(use_c_ffi))]
     pub(crate) fn usable_pixels_mut<BD: BitDepth>(&mut self) -> &mut [BD::Pixel] {
-        zerocopy::FromBytes::mut_from_bytes(self.data.get_mut().as_usable_bytes_mut()).unwrap()
+        bytemuck::cast_slice_mut(self.data.get_mut().as_usable_bytes_mut())
     }
 
     /// Read the usable region as pixels — e.g. to feed a blend kernel directly
     /// instead of `copy_pixels_to`-ing back into a POD scratch array.
     #[cfg(not(use_c_ffi))]
     pub(crate) fn usable_pixels<BD: BitDepth>(&mut self) -> &[BD::Pixel] {
-        zerocopy::FromBytes::ref_from_bytes(self.data.get_mut().as_usable_bytes()).unwrap()
+        bytemuck::cast_slice(self.data.get_mut().as_usable_bytes())
     }
 
     /// Backing allocation size in bytes — the capacity bound for
@@ -1158,7 +1156,7 @@ impl Rav1dPictureDataComponent {
             if #[cfg(use_c_ffi)] {
                 Rav1dPictureDataComponentInner::wrap_buf::<BD>(buf, stride)
             } else {
-                let buf_bytes = IntoBytes::as_bytes(buf);
+                let buf_bytes: &[u8] = bytemuck::cast_slice(buf);
                 assert!(buf_bytes.len() % RAV1D_PICTURE_GUARANTEED_MULTIPLE == 0);
                 PicBuf::from_slice_copy(buf_bytes)
             }
@@ -1265,7 +1263,7 @@ impl Rav1dPictureDataComponent {
     #[cfg(any(use_asm, use_c_ffi))]
     #[allow(unsafe_code)]
     pub fn as_strided_mut_ptr<BD: BitDepth>(&self) -> *mut BD::Pixel {
-        // SAFETY: Transmutation is safe because we verify this with `zerocopy` in `Self::slice`.
+        // SAFETY: Transmutation is safe because we verify this with `bytemuck` in `Self::slice`.
         self.as_strided_byte_mut_ptr().cast()
     }
 
@@ -1520,7 +1518,6 @@ impl<'a> Rav1dPictureDataComponentOffset<'a> {
     )]
     #[cfg(all(target_arch = "x86_64", not(use_asm)))]
     fn cdef_block_mut<BD: BitDepth>(&self, w: usize, h: usize) -> BlockMut<'a, BD> {
-        use zerocopy::IntoBytes;
         if w != 0
             && w <= 8
             && h != 0
@@ -1547,7 +1544,7 @@ impl<'a> Rav1dPictureDataComponentOffset<'a> {
                 buf.resize(h * byte_stride, 0);
                 for r in 0..h {
                     buf[r * byte_stride..][..byte_stride]
-                        .copy_from_slice(guard.row_mut(r).as_bytes());
+                        .copy_from_slice(bytemuck::cast_slice(guard.row_mut(r)));
                 }
                 return BlockMut {
                     storage: BlockMutStorage::Retained { buf, guard },
@@ -1855,7 +1852,6 @@ impl<'a> Rav1dPictureDataComponentOffset<'a> {
         track_caller
     )]
     fn compact_read_fast<BD: BitDepth>(&self, w: usize, h: usize) -> (Vec<u8>, usize) {
-        use zerocopy::IntoBytes;
         let pixel_size = core::mem::size_of::<BD::Pixel>();
         let (start, total, _base, pxstride) = self.block_hull::<BD>(w, h);
         let abs_stride = pxstride.unsigned_abs();
@@ -1867,7 +1863,7 @@ impl<'a> Rav1dPictureDataComponentOffset<'a> {
             pxstride * pixel_size as isize,
         );
         let byte_stride = abs_stride * pixel_size;
-        (guard.as_bytes().to_vec(), byte_stride)
+        (bytemuck::cast_slice::<_, u8>(&guard).to_vec(), byte_stride)
     }
 
     /// Per-row path: each row guard covers exactly `w` pixels.
@@ -1880,7 +1876,6 @@ impl<'a> Rav1dPictureDataComponentOffset<'a> {
     )]
     pub fn compact_read_per_row<BD: BitDepth>(&self, w: usize, h: usize) -> (Vec<u8>, usize) {
         use crate::src::strided::Strided as _;
-        use zerocopy::IntoBytes;
         let pixel_size = core::mem::size_of::<BD::Pixel>();
         let byte_stride = w * pixel_size;
         let needed = h * byte_stride;
@@ -1926,7 +1921,7 @@ impl<'a> Rav1dPictureDataComponentOffset<'a> {
             {
                 for r in 0..band {
                     buf[(row0 + r) * byte_stride..][..byte_stride]
-                        .copy_from_slice(rect.row(r).as_bytes());
+                        .copy_from_slice(bytemuck::cast_slice(rect.row(r)));
                 }
             } else {
                 for r in 0..band {
@@ -1937,7 +1932,7 @@ impl<'a> Rav1dPictureDataComponentOffset<'a> {
                     };
                     let guard = self.data.slice::<BD, _>((row_off.., ..w));
                     buf[(row0 + r) * byte_stride..][..byte_stride]
-                        .copy_from_slice(&guard.as_bytes()[..byte_stride]);
+                        .copy_from_slice(&bytemuck::cast_slice::<_, u8>(&guard)[..byte_stride]);
                 }
             }
             row0 += band;
@@ -1969,14 +1964,13 @@ impl<'a> Rav1dPictureDataComponentOffset<'a> {
         track_caller
     )]
     fn compact_write_back_fast<BD: BitDepth>(&self, w: usize, h: usize, buf: &[u8]) {
-        use zerocopy::IntoBytes;
         let (start, total, _base, pxstride) = self.block_hull::<BD>(w, h);
         let mut guard = self.data.slice_mut::<BD, _>((start.., ..total));
         {
             let ps = mem::size_of::<BD::Pixel>();
             guard.probe_declare_rows(start * ps, w * ps, h, pxstride * ps as isize);
         }
-        let dst = guard.as_mut_bytes();
+        let dst: &mut [u8] = bytemuck::cast_slice_mut(&mut guard);
         let len = buf.len().min(dst.len());
         dst[..len].copy_from_slice(&buf[..len]);
     }
@@ -1988,7 +1982,6 @@ impl<'a> Rav1dPictureDataComponentOffset<'a> {
     )]
     pub fn compact_write_back_per_row<BD: BitDepth>(&self, w: usize, h: usize, buf: &[u8]) {
         use crate::src::strided::Strided as _;
-        use zerocopy::IntoBytes;
         let pixel_size = core::mem::size_of::<BD::Pixel>();
         let byte_stride = w * pixel_size;
         let pxstride = self.data.pixel_stride::<BD>();
@@ -2019,7 +2012,7 @@ impl<'a> Rav1dPictureDataComponentOffset<'a> {
                 .index_rect_mut_as::<BD::Pixel>(lo, w, band, pxstride)
             {
                 for r in 0..band {
-                    rect.row_mut(r).as_mut_bytes()[..byte_stride]
+                    bytemuck::cast_slice_mut::<_, u8>(rect.row_mut(r))[..byte_stride]
                         .copy_from_slice(&buf[(row0 + r) * byte_stride..][..byte_stride]);
                 }
             } else {
@@ -2030,7 +2023,7 @@ impl<'a> Rav1dPictureDataComponentOffset<'a> {
                         self.offset - (row0 + r) * abs_stride
                     };
                     let mut guard = self.data.slice_mut::<BD, _>((row_off.., ..w));
-                    guard.as_mut_bytes()[..byte_stride]
+                    bytemuck::cast_slice_mut::<_, u8>(&mut guard)[..byte_stride]
                         .copy_from_slice(&buf[(row0 + r) * byte_stride..][..byte_stride]);
                 }
             }
@@ -2071,7 +2064,6 @@ impl<'a> Rav1dPictureDataComponentOffset<'a> {
         pristine: &[u8],
     ) {
         use crate::src::strided::Strided as _;
-        use zerocopy::IntoBytes;
         let pixel_size = core::mem::size_of::<BD::Pixel>();
         let byte_stride = w * pixel_size;
         let pxstride = self.data.pixel_stride::<BD>();
@@ -2098,7 +2090,7 @@ impl<'a> Rav1dPictureDataComponentOffset<'a> {
             let mut guard = self
                 .data
                 .slice_mut::<BD, _>((row_off + first_px.., ..end_px - first_px));
-            guard.as_mut_bytes()[..(end_px - first_px) * pixel_size]
+            bytemuck::cast_slice_mut::<_, u8>(&mut guard)[..(end_px - first_px) * pixel_size]
                 .copy_from_slice(&work_row[first_px * pixel_size..end_px * pixel_size]);
         }
     }
@@ -2847,7 +2839,7 @@ impl<'a, BD: BitDepth> BlockMut<'a, BD> {
     #[inline]
     pub fn as_mut_bytes(&mut self) -> &mut [u8] {
         match &mut self.storage {
-            BlockMutStorage::Direct { guard } => guard.as_mut_bytes(),
+            BlockMutStorage::Direct { guard } => bytemuck::cast_slice_mut(guard),
             BlockMutStorage::Compact { buf } => buf.as_mut_slice(),
             #[cfg(all(target_arch = "x86_64", not(use_asm)))]
             BlockMutStorage::Retained { buf, .. } => buf.as_mut_slice(),
@@ -2861,12 +2853,9 @@ impl<BD: BitDepth> Drop for BlockMut<'_, BD> {
             BlockMutStorage::Direct { .. } => {}
             #[cfg(all(target_arch = "x86_64", not(use_asm)))]
             BlockMutStorage::Retained { buf, guard } => {
-                use zerocopy::IntoBytes;
                 let stride = self.w * core::mem::size_of::<BD::Pixel>();
                 for r in 0..self.h {
-                    guard
-                        .row_mut(r)
-                        .as_mut_bytes()
+                    bytemuck::cast_slice_mut::<_, u8>(guard.row_mut(r))
                         .copy_from_slice(&buf[r * stride..][..stride]);
                 }
                 recycle_compact_scratch(core::mem::take(buf));
@@ -2891,7 +2880,6 @@ mod retained_cdef_tests {
     use crate::include::common::bitdepth::{AsPrimitive, BitDepth8, BitDepth16};
     use crate::src::with_offset::WithOffset;
     use std::panic::{AssertUnwindSafe, catch_unwind};
-    use zerocopy::IntoBytes;
 
     #[test]
     fn retained_cdef_rows_preserve_gaps_and_write_back_at_every_depth() {
@@ -2923,7 +2911,7 @@ mod retained_cdef_tests {
             };
             let origin = (if negative { 12 } else { 2 }) * STRIDE + 5;
             let mut pic = Rav1dPictureDataComponent::from_parts(
-                Rav1dPictureDataComponentInner::from_slice_copy(pixels.as_bytes()),
+                Rav1dPictureDataComponentInner::from_slice_copy(bytemuck::cast_slice(&pixels)),
                 stride * ps as isize,
             );
             pic.set_threading_policy(PictureThreading::new(2, 4));
@@ -2935,8 +2923,7 @@ mod retained_cdef_tests {
             let gap = pic.index_mut::<BD>(gap_row + 9);
             let mut block = at.cdef_block_mut::<BD>(8, 8);
             assert!(matches!(&block.storage, BlockMutStorage::Compact { .. }));
-            let output: &mut [BD::Pixel] =
-                zerocopy::FromBytes::mut_from_bytes(block.as_mut_bytes()).unwrap();
+            let output: &mut [BD::Pixel] = bytemuck::cast_slice_mut(block.as_mut_bytes());
             for pixel in output {
                 *pixel = ((*pixel).as_::<i32>() ^ max).as_();
             }
@@ -2951,8 +2938,8 @@ mod retained_cdef_tests {
                 }
             }
             assert_eq!(
-                actual.as_bytes(),
-                expected.as_bytes(),
+                bytemuck::cast_slice::<_, u8>(&actual),
+                bytemuck::cast_slice::<_, u8>(&expected),
                 "declined negative={negative} max={max}"
             );
         }
@@ -2979,7 +2966,7 @@ mod retained_cdef_tests {
                     STRIDE as isize
                 };
                 let mut pic = Rav1dPictureDataComponent::from_parts(
-                    Rav1dPictureDataComponentInner::from_slice_copy(pixels.as_bytes()),
+                    Rav1dPictureDataComponentInner::from_slice_copy(bytemuck::cast_slice(&pixels)),
                     stride * ps as isize,
                 );
                 pic.set_threading_policy(PictureThreading::new(2, 4));
@@ -3001,8 +2988,7 @@ mod retained_cdef_tests {
                 assert_eq!(block.byte_stride(), (w * ps) as isize);
                 // The destination rows, however, stay exclusively reserved.
                 assert!(catch_unwind(AssertUnwindSafe(|| pic.index_mut::<BD>(origin))).is_err());
-                let output: &mut [BD::Pixel] =
-                    zerocopy::FromBytes::mut_from_bytes(block.as_mut_bytes()).unwrap();
+                let output: &mut [BD::Pixel] = bytemuck::cast_slice_mut(block.as_mut_bytes());
                 for r in 0..h {
                     let off = origin.wrapping_add_signed(r as isize * stride);
                     for x in 0..w {
@@ -3021,8 +3007,8 @@ mod retained_cdef_tests {
                     }
                 }
                 assert_eq!(
-                    actual.as_bytes(),
-                    expected.as_bytes(),
+                    bytemuck::cast_slice::<_, u8>(&actual),
+                    bytemuck::cast_slice::<_, u8>(&expected),
                     "{w}x{h} negative={negative} max={max}"
                 );
             }

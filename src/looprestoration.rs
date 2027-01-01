@@ -18,6 +18,10 @@ use crate::src::wrap_fn_ptr::wrap_fn_ptr;
 use bitflags::bitflags;
 #[allow(non_camel_case_types)]
 type ptrdiff_t = isize;
+use crate::src::plain::mut_from_prefix;
+use crate::src::plain::ref_from_prefix;
+use bytemuck::Pod;
+use bytemuck::Zeroable;
 use std::cmp;
 use std::ffi::c_int;
 use std::ffi::c_uint;
@@ -26,10 +30,6 @@ use std::mem;
 use std::ops::Add;
 #[cfg(use_asm)]
 use std::slice;
-use zerocopy::FromBytes;
-use zerocopy::Immutable;
-use zerocopy::IntoBytes;
-use zerocopy::KnownLayout;
 
 #[cfg(all(
     use_asm,
@@ -60,7 +60,7 @@ impl LrEdgeFlags {
     }
 }
 
-#[derive(FromBytes, IntoBytes, KnownLayout, Immutable)]
+#[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 pub struct LooprestorationParamsSgr {
     pub s0: u32,
@@ -69,16 +69,14 @@ pub struct LooprestorationParamsSgr {
     pub w1: i16,
 }
 
-/// This [`zerocopy`]-based "`union`" has the same layout
+/// This `bytemuck`-based "`union`" has the same layout
 /// as an actual `union` would, so it's safe to continue passing to asm,
 /// but it's otherwise safe to use from Rust.
-///
-/// [`zerocopy`]: ::zerocopy
 #[derive(Default)]
 #[repr(C)]
 #[repr(align(16))]
 pub struct LooprestorationParams {
-    /// [`Align16`] moved to [`Self`] because we can't `#[derive(`[`IntoBytes`]`)]` on it due to generics.
+    /// [`Align16`] moved to [`Self`] because we can't `#[derive(`[`Pod`]`)]` on it due to generics.
     ///
     /// [`Align16`]: crate::src::align::Align16
     pub filter: [[i16; 8]; 2],
@@ -93,9 +91,7 @@ impl LooprestorationParams {
         let _: () = assert!(
             mem::align_of::<LooprestorationParams>() >= mem::align_of::<LooprestorationParamsSgr>()
         );
-        FromBytes::ref_from_prefix(IntoBytes::as_bytes(&self.filter))
-            .unwrap()
-            .0
+        ref_from_prefix(bytemuck::bytes_of(&self.filter))
     }
 
     pub fn sgr_mut(&mut self) -> &mut LooprestorationParamsSgr {
@@ -106,9 +102,7 @@ impl LooprestorationParams {
         const _: () = assert!(
             mem::align_of::<LooprestorationParams>() >= mem::align_of::<LooprestorationParamsSgr>()
         );
-        FromBytes::mut_from_prefix(IntoBytes::as_mut_bytes(&mut self.filter))
-            .unwrap()
-            .0
+        mut_from_prefix(bytemuck::bytes_of_mut(&mut self.filter))
     }
 }
 
@@ -607,8 +601,7 @@ fn wiener_rust<BD: BitDepth>(
         w,
         h,
         |bytes, offset, stride| {
-            let pixels: &mut [BD::Pixel] =
-                FromBytes::mut_from_bytes(&mut bytes[..]).expect("bytes pixel reinterpretation");
+            let pixels: &mut [BD::Pixel] = bytemuck::cast_slice_mut(&mut bytes[..]);
             for j in 0..h {
                 let row_off = (offset as isize + j as isize * stride) as usize / pixel_size;
                 for i in 0..w {
@@ -1005,8 +998,7 @@ fn sgr_5x5_rust<BD: BitDepth>(
         w,
         h,
         |bytes, offset, stride| {
-            let pixels: &mut [BD::Pixel] =
-                FromBytes::mut_from_bytes(&mut bytes[..]).expect("bytes pixel reinterpretation");
+            let pixels: &mut [BD::Pixel] = bytemuck::cast_slice_mut(&mut bytes[..]);
             for j in 0..h {
                 let row_off = (offset as isize + j as isize * stride) as usize / pixel_size;
                 for i in 0..w {
@@ -1077,8 +1069,7 @@ fn sgr_3x3_rust<BD: BitDepth>(
         w,
         h,
         |bytes, offset, stride| {
-            let pixels: &mut [BD::Pixel] =
-                FromBytes::mut_from_bytes(&mut bytes[..]).expect("bytes pixel reinterpretation");
+            let pixels: &mut [BD::Pixel] = bytemuck::cast_slice_mut(&mut bytes[..]);
             for j in 0..h {
                 let row_off = (offset as isize + j as isize * stride) as usize / pixel_size;
                 for i in 0..w {
@@ -1152,8 +1143,7 @@ fn sgr_mix_rust<BD: BitDepth>(
         w,
         h,
         |bytes, offset, stride| {
-            let pixels: &mut [BD::Pixel] =
-                FromBytes::mut_from_bytes(&mut bytes[..]).expect("bytes pixel reinterpretation");
+            let pixels: &mut [BD::Pixel] = bytemuck::cast_slice_mut(&mut bytes[..]);
             for j in 0..h {
                 let row_off = (offset as isize + j as isize * stride) as usize / pixel_size;
                 for i in 0..w {
@@ -1174,7 +1164,7 @@ mod neon {
 
     use crate::include::common::bitdepth::bd_fn;
     use crate::src::align::Align16;
-    use aligned::Aligned;
+    use crate::src::align::Aligned;
     #[allow(non_camel_case_types)]
     type intptr_t = isize;
     use std::ptr;
@@ -1284,7 +1274,7 @@ mod neon {
         bd: BD,
     ) {
         let filter = &params.filter;
-        let mut mid = Aligned([0; 68 * 384]);
+        let mut mid = Aligned::new([0; 68 * 384]);
         let mid_stride = w as usize + 7 & !7;
         bd_fn!(wiener_filter_h::decl_fn, BD, wiener_filter_h, neon).call(
             &mut mid[2 * mid_stride..],
@@ -1487,9 +1477,9 @@ mod neon {
     ) {
         const STRIDE: usize = 384 + 16;
 
-        let mut sumsq_mem = Aligned([0; STRIDE * 68 + 8]);
+        let mut sumsq_mem = Aligned::new([0; STRIDE * 68 + 8]);
         let sumsq = &mut sumsq_mem[8..];
-        let mut sum_mem = Aligned([0; STRIDE * 68 + 16]);
+        let mut sum_mem = Aligned::new([0; STRIDE * 68 + 16]);
         let sum = &mut sum_mem[16..];
         sgr_box3_h::Fn::neon::<BD>().call::<BD>(
             &mut sumsq[2 * STRIDE..],
@@ -1592,9 +1582,9 @@ mod neon {
     ) {
         const STRIDE: usize = 384 + 16;
 
-        let mut sumsq_mem = Aligned([0; STRIDE * 68 + 8]);
+        let mut sumsq_mem = Aligned::new([0; STRIDE * 68 + 8]);
         let sumsq = &mut sumsq_mem[8..];
-        let mut sum_mem = Aligned([0; STRIDE * 68 + 16]);
+        let mut sum_mem = Aligned::new([0; STRIDE * 68 + 16]);
         let sum = &mut sum_mem[16..];
         sgr_box5_h::Fn::neon::<BD>().call::<BD>(
             &mut sumsq[2 * STRIDE..],
@@ -1738,7 +1728,7 @@ mod neon {
     ) {
         let w = w as c_int;
         let h = h as c_int;
-        let mut tmp = Aligned([0; 64 * 384]);
+        let mut tmp = Aligned::new([0; 64 * 384]);
         let sgr = params.sgr();
         rav1d_sgr_filter2_neon(&mut tmp, dst, left, lpf, w, h, sgr.s0, edges, bd);
         sgr_weighted1::Fn::neon::<BD>().call(dst, dst, &mut tmp, w, h, sgr.w0, bd);
@@ -1756,7 +1746,7 @@ mod neon {
     ) {
         let w = w as c_int;
         let h = h as c_int;
-        let mut tmp = Aligned([0; 64 * 384]);
+        let mut tmp = Aligned::new([0; 64 * 384]);
         let sgr = params.sgr();
         rav1d_sgr_filter1_neon(&mut tmp, dst, left, lpf, w, h, sgr.s1, edges, bd);
         sgr_weighted1::Fn::neon::<BD>().call(dst, dst, &mut tmp, w, h, sgr.w1, bd);
@@ -1774,8 +1764,8 @@ mod neon {
     ) {
         let w = w as c_int;
         let h = h as c_int;
-        let mut tmp1 = Aligned([0; 64 * 384]);
-        let mut tmp2 = Aligned([0; 64 * 384]);
+        let mut tmp1 = Aligned::new([0; 64 * 384]);
+        let mut tmp2 = Aligned::new([0; 64 * 384]);
         let sgr = params.sgr();
         rav1d_sgr_filter2_neon(&mut tmp1, dst, left, lpf, w, h, sgr.s0, edges, bd);
         rav1d_sgr_filter1_neon(&mut tmp2, dst, left, lpf, w, h, sgr.s1, edges, bd);
@@ -1790,7 +1780,7 @@ mod neon {
     use super::*;
 
     use crate::src::align::Align16;
-    use aligned::Aligned;
+    use crate::src::align::Aligned;
     use std::array;
     use std::ptr;
 
@@ -2168,8 +2158,8 @@ mod neon {
         w1: c_int,
         bd: BD,
     ) {
-        let mut tmp5: Align16<_> = Aligned([0; 2 * FILTER_OUT_STRIDE]);
-        let mut tmp3: Align16<_> = Aligned([0; 2 * FILTER_OUT_STRIDE]);
+        let mut tmp5: Align16<_> = Aligned::new([0; 2 * FILTER_OUT_STRIDE]);
+        let mut tmp3: Align16<_> = Aligned::new([0; 2 * FILTER_OUT_STRIDE]);
 
         sgr_finish_filter_2rows::Fn::neon2::<BD>()
             .call(&mut tmp5, *dst, a5_ptrs, b5_ptrs, w, h, bd);
@@ -2201,16 +2191,16 @@ mod neon {
 
         const BUF_STRIDE: usize = 384 + 16;
 
-        let mut sumsq_buf: Align16<_> = Aligned([0; BUF_STRIDE * 3 + 16]);
-        let mut sum_buf: Align16<_> = Aligned([0; BUF_STRIDE * 3 + 16]);
+        let mut sumsq_buf: Align16<_> = Aligned::new([0; BUF_STRIDE * 3 + 16]);
+        let mut sum_buf: Align16<_> = Aligned::new([0; BUF_STRIDE * 3 + 16]);
 
         let mut sumsq_ptrs;
         let mut sum_ptrs;
         let sumsq_rows = array::from_fn(|i| sumsq_buf[i * BUF_STRIDE..][..BUF_STRIDE].as_mut_ptr());
         let sum_rows = array::from_fn(|i| sum_buf[i * BUF_STRIDE..][..BUF_STRIDE].as_mut_ptr());
 
-        let mut a_buf: Align16<_> = Aligned([0; BUF_STRIDE * 3 + 16]);
-        let mut b_buf: Align16<_> = Aligned([0; BUF_STRIDE * 3 + 16]);
+        let mut a_buf: Align16<_> = Aligned::new([0; BUF_STRIDE * 3 + 16]);
+        let mut b_buf: Align16<_> = Aligned::new([0; BUF_STRIDE * 3 + 16]);
 
         let mut a_ptrs = array::from_fn(|i| a_buf[i * BUF_STRIDE..][..BUF_STRIDE].as_mut_ptr());
         let mut b_ptrs = array::from_fn(|i| b_buf[i * BUF_STRIDE..][..BUF_STRIDE].as_mut_ptr());
@@ -2481,8 +2471,8 @@ mod neon {
 
         const BUF_STRIDE: usize = 384 + 16;
 
-        let mut sumsq_buf: Align16<_> = Aligned([0; BUF_STRIDE * 5 + 16]);
-        let mut sum_buf: Align16<_> = Aligned([0; BUF_STRIDE * 5 + 16]);
+        let mut sumsq_buf: Align16<_> = Aligned::new([0; BUF_STRIDE * 5 + 16]);
+        let mut sum_buf: Align16<_> = Aligned::new([0; BUF_STRIDE * 5 + 16]);
 
         let mut sumsq_ptrs;
         let mut sum_ptrs;
@@ -2491,8 +2481,8 @@ mod neon {
         let sum_rows: [_; 5] =
             array::from_fn(|i| sum_buf[i * BUF_STRIDE..][..BUF_STRIDE].as_mut_ptr());
 
-        let mut a_buf: Align16<_> = Aligned([0; BUF_STRIDE * 2 + 16]);
-        let mut b_buf: Align16<_> = Aligned([0; BUF_STRIDE * 2 + 16]);
+        let mut a_buf: Align16<_> = Aligned::new([0; BUF_STRIDE * 2 + 16]);
+        let mut b_buf: Align16<_> = Aligned::new([0; BUF_STRIDE * 2 + 16]);
 
         let mut a_ptrs = array::from_fn(|i| a_buf[i * BUF_STRIDE..][..BUF_STRIDE].as_mut_ptr());
         let mut b_ptrs = array::from_fn(|i| b_buf[i * BUF_STRIDE..][..BUF_STRIDE].as_mut_ptr());
@@ -2898,30 +2888,30 @@ mod neon {
 
         const BUF_STRIDE: usize = 384 + 16;
 
-        let mut sumsq5_buf: Align16<_> = Aligned([0; BUF_STRIDE * 5 + 16]);
-        let mut sum5_buf: Align16<_> = Aligned([0; BUF_STRIDE * 5 + 16]);
+        let mut sumsq5_buf: Align16<_> = Aligned::new([0; BUF_STRIDE * 5 + 16]);
+        let mut sum5_buf: Align16<_> = Aligned::new([0; BUF_STRIDE * 5 + 16]);
 
         let sumsq5_rows: [_; 5] =
             array::from_fn(|i| sumsq5_buf[i * BUF_STRIDE..][..BUF_STRIDE].as_mut_ptr());
         let sum5_rows: [_; 5] =
             array::from_fn(|i| sum5_buf[i * BUF_STRIDE..][..BUF_STRIDE].as_mut_ptr());
 
-        let mut sumsq3_buf: Align16<_> = Aligned([0; BUF_STRIDE * 3 + 16]);
-        let mut sum3_buf: Align16<_> = Aligned([0; BUF_STRIDE * 3 + 16]);
+        let mut sumsq3_buf: Align16<_> = Aligned::new([0; BUF_STRIDE * 3 + 16]);
+        let mut sum3_buf: Align16<_> = Aligned::new([0; BUF_STRIDE * 3 + 16]);
 
         let sumsq3_rows: [_; 3] =
             array::from_fn(|i| sumsq3_buf[i * BUF_STRIDE..][..BUF_STRIDE].as_mut_ptr());
         let sum3_rows: [_; 3] =
             array::from_fn(|i| sum3_buf[i * BUF_STRIDE..][..BUF_STRIDE].as_mut_ptr());
 
-        let mut a5_buf: Align16<_> = Aligned([0; BUF_STRIDE * 2 + 16]);
-        let mut b5_buf: Align16<_> = Aligned([0; BUF_STRIDE * 2 + 16]);
+        let mut a5_buf: Align16<_> = Aligned::new([0; BUF_STRIDE * 2 + 16]);
+        let mut b5_buf: Align16<_> = Aligned::new([0; BUF_STRIDE * 2 + 16]);
 
         let mut a5_ptrs = array::from_fn(|i| a5_buf[i * BUF_STRIDE..][..BUF_STRIDE].as_mut_ptr());
         let mut b5_ptrs = array::from_fn(|i| b5_buf[i * BUF_STRIDE..][..BUF_STRIDE].as_mut_ptr());
 
-        let mut a3_buf: Align16<_> = Aligned([0; BUF_STRIDE * 4 + 16]);
-        let mut b3_buf: Align16<_> = Aligned([0; BUF_STRIDE * 4 + 16]);
+        let mut a3_buf: Align16<_> = Aligned::new([0; BUF_STRIDE * 4 + 16]);
+        let mut b3_buf: Align16<_> = Aligned::new([0; BUF_STRIDE * 4 + 16]);
 
         let mut a3_ptrs = array::from_fn(|i| a3_buf[i * BUF_STRIDE..][..BUF_STRIDE].as_mut_ptr());
         let mut b3_ptrs = array::from_fn(|i| b3_buf[i * BUF_STRIDE..][..BUF_STRIDE].as_mut_ptr());

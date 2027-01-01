@@ -265,13 +265,14 @@ fn zerocopy_oob_cast_panics() {
 fn assert_plain<T: PlainData>() {}
 
 #[test]
-fn plaindata_admits_maybe_uninit_of_pointers() {
-    // Documented claim: "no pointers, references or niches". zerocopy makes
-    // MaybeUninit<T>: FromBytes for EVERY T, and MaybeUninit<T>: Copy for T: Copy.
-    assert_plain::<MaybeUninit<&'static u8>>();
-    assert_plain::<MaybeUninit<*mut u8>>();
-    assert_plain::<MaybeUninit<fn()>>();
-    let dm = DisjointMut::new(vec![MaybeUninit::<&'static u8>::uninit(); 4]);
+fn plaindata_admits_maybe_uninit_of_plain_data() {
+    // Documented claim: "no pointers, references or niches". bytemuck's
+    // AnyBitPattern only covers MaybeUninit<T> where T: AnyBitPattern, so
+    // MaybeUninit<*mut u8>, MaybeUninit<&'static u8>, and MaybeUninit<fn()>
+    // are rejected at compile time while MaybeUninit of plain bytes/ints works.
+    assert_plain::<MaybeUninit<u8>>();
+    assert_plain::<MaybeUninit<[u16; 4]>>();
+    let dm = DisjointMut::new(vec![MaybeUninit::<u8>::uninit(); 4]);
     let _g = dm.index(0..4); // reading MaybeUninit is fine; assume_init is unsafe
 }
 

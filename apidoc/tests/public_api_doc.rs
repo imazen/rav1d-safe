@@ -9,5 +9,7 @@ fn public_api_surface_docs_are_current() {
     zenutils_apidoc::ApiDoc::new()
         .workspace_dir("..")
         .crates(["rav1d-safe", "rav1d-disjoint-mut"])
+        .exclude_features("rav1d-safe", ["forbid-unsafe"])
+        .exclude_features("rav1d-disjoint-mut", ["forbid-untracked"])
         .run();
 }

@@ -6,6 +6,10 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
 
 ## [Unreleased]
 
+### Changed
+- Migrate `rav1d-safe` and `rav1d-disjoint-mut` (`0.5.0`) from `zerocopy` to `bytemuck 1.25` (eliminates `syn v2` from default dependencies) and replace external `aligned` (`as-slice`, `stable_deref_trait`) with in-crate `rav1d_disjoint_mut::align::Aligned<A, T>` and `A4`..`A64`.
+- Remove `parking_lot`, `strum`, and `cfg-if` from default dependencies and gate `pastey` behind `asm` / `partial_asm`; replace `spin` in `rav1d-disjoint-mut` with `OnceLock` (`std`) and a lock-free atomic `OnceTracker` (`no_std`).
+
 ### Breaking changes (enqueued for next breaking release / 0.9.0)
 - `Error` (already `#[non_exhaustive]` since `0.8.0`): replace the `Error::Other(...)` string reports for resource-limit refusals (`Settings::frame_size_limit` / `ERANGE` and `Settings::max_picture_bytes` / `EPICLIMIT`) with dedicated typed `Error` limit variant(s) so callers can match limit rejections directly instead of inspecting error strings.
 

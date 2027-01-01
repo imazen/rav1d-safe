@@ -6,7 +6,6 @@ use crate::include::dav1d::picture::{Rav1dPictureDataComponent, Rav1dPictureData
 use crate::src::levels::Filter2d;
 use crate::src::with_offset::WithOffset;
 use archmage::SimdToken;
-use zerocopy::IntoBytes;
 
 #[test]
 fn interpolation_reads_leave_unrelated_reconstruction_rows_available() {
@@ -56,7 +55,7 @@ fn check_depth<BD: BitDepth>(bd: BD, full_range: bool, negative: bool) {
         STRIDE as isize
     };
     let picture = Rav1dPictureDataComponent::from_parts(
-        Rav1dPictureDataComponentInner::from_slice_copy(pixels.as_bytes()),
+        Rav1dPictureDataComponentInner::from_slice_copy(bytemuck::cast_slice(&pixels)),
         source_stride * pixel_size as isize,
     );
     let origin_row = if negative { ROWS - 5 } else { 4 };
@@ -98,7 +97,7 @@ fn check_depth<BD: BitDepth>(bd: BD, full_range: bool, negative: bool) {
                     let output = Rav1dPictureDataComponent::wrap_buf::<BD>(&mut expected, w);
                     assert!(super::mc_put_dispatch_inner::<BD>(
                         filter,
-                        put.as_mut_bytes(),
+                        bytemuck::cast_slice_mut(&mut put),
                         0,
                         (w * pixel_size) as isize,
                         source,
@@ -157,8 +156,8 @@ fn check_depth<BD: BitDepth>(bd: BD, full_range: bool, negative: bool) {
                     }
                     let actual = output.dm().slice_as::<_, BD::Pixel>(..w * h);
                     assert_eq!(
-                        put.as_bytes(),
-                        actual.as_bytes(),
+                        bytemuck::cast_slice::<_, u8>(&put),
+                        bytemuck::cast_slice::<_, u8>(&actual),
                         "put {w}x{h} filter={filter_id} {mx},{my} max={max} full_range={full_range} negative={negative}"
                     );
                     assert_eq!(

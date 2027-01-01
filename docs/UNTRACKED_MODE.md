@@ -33,7 +33,7 @@ model; this mode accepts that. What bounds the *consequence*:
 1. **Out-of-bounds is not reachable.** `get_mut` bounds-checks against the
    owner's live length, which is not part of the contested bytes. Pinned by
    `crates/rav1d-disjoint-mut/tests/untracked_mode.rs`.
-2. **Every element is `PlainData`** (`Copy + zerocopy::FromBytes`): all bit
+2. **Every element is `PlainData`** (`Copy + bytemuck::AnyBitPattern`): all bit
    patterns valid, no references, no niches. This is a compile-time bound on
    `AsMutPtr::Target`, in every build, so a racing or aliased *load* yields a
    valid value of the element type -- never an invalid enum, a forged niche or a

@@ -7,7 +7,6 @@ use crate::include::dav1d::picture::{
 };
 use crate::src::levels::Filter2d;
 use crate::src::with_offset::WithOffset;
-use zerocopy::IntoBytes;
 
 #[test]
 fn mc_put_matches_original_scalar_with_signed_destination_rows() {
@@ -48,7 +47,7 @@ fn check<BD: BitDepth>(bd: BD) {
     let pixel_size = core::mem::size_of::<BD::Pixel>();
     let plane = |pixels: &[BD::Pixel], sign: isize, workers| {
         let mut picture = Rav1dPictureDataComponent::from_parts(
-            Rav1dPictureDataComponentInner::from_slice_copy(pixels.as_bytes()),
+            Rav1dPictureDataComponentInner::from_slice_copy(bytemuck::cast_slice(pixels)),
             sign * STRIDE as isize * pixel_size as isize,
         );
         picture.set_threading_policy(PictureThreading::new(workers, 4));
@@ -92,10 +91,12 @@ fn check<BD: BitDepth>(bd: BD) {
                                 filter, actual_at, src, w as i32, h as i32, mx as i32, my as i32,
                                 bd,
                             ));
-                            let expected_bytes =
-                                expected.dm().slice_as::<_, u8>(..initial.as_bytes().len());
-                            let actual_bytes =
-                                actual.dm().slice_as::<_, u8>(..initial.as_bytes().len());
+                            let expected_bytes = expected
+                                .dm()
+                                .slice_as::<_, u8>(..bytemuck::cast_slice::<_, u8>(&initial).len());
+                            let actual_bytes = actual
+                                .dm()
+                                .slice_as::<_, u8>(..bytemuck::cast_slice::<_, u8>(&initial).len());
                             assert_eq!(
                                 &*actual_bytes,
                                 &*expected_bytes,

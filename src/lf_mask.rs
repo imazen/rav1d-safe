@@ -6,6 +6,7 @@ use crate::include::dav1d::headers::Rav1dLoopfilterModeRefDeltas;
 use crate::include::dav1d::headers::Rav1dPixelLayout;
 use crate::include::dav1d::headers::Rav1dRestorationType;
 use crate::src::align::Align16;
+use crate::src::align::Aligned;
 use crate::src::align::ArrayDefault;
 use crate::src::ctx::CaseSet;
 use crate::src::internal::Bxy;
@@ -14,7 +15,6 @@ use crate::src::levels::SegmentId;
 use crate::src::levels::TxfmSize;
 use crate::src::relaxed_atomic::RelaxedAtomic;
 use crate::src::tables::dav1d_txfm_dimensions;
-use aligned::Aligned;
 use std::cell::RefCell;
 use std::sync::atomic::AtomicU8;
 use std::sync::atomic::Ordering::Relaxed;
@@ -159,7 +159,7 @@ thread_local! {
     /// `w4` x `h4` grid), so the array only needs to be initialized once
     /// per thread instead of zeroed for every block.
     static MASK_EDGES_TXA: RefCell<Align16<[[[[u8; 32]; 32]; 2]; 2]>> =
-        const { RefCell::new(Aligned([[[[0u8; 32]; 32]; 2]; 2])) };
+        const { RefCell::new(Aligned::new([[[[0u8; 32]; 32]; 2]; 2])) };
 }
 
 #[inline]

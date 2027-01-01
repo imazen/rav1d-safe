@@ -90,8 +90,8 @@ fn oob_other_containers() {
     assert!(panics(|| drop(dm.index(100))));
     assert!(panics(|| drop(dm.index_mut(0..101))));
     // aligned
-    use rav1d_disjoint_mut::align::{Align64, AlignedVec64};
-    let dm: DisjointMut<Align64<[u8; 32]>> = DisjointMut::new(aligned::Aligned([0u8; 32]));
+    use rav1d_disjoint_mut::align::{Align64, Aligned, AlignedVec64};
+    let dm: DisjointMut<Align64<[u8; 32]>> = DisjointMut::new(Aligned::new([0u8; 32]));
     assert!(panics(|| drop(dm.index(32))));
     let mut av = AlignedVec64::<u8>::new();
     av.resize(10, 0);

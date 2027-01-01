@@ -31,8 +31,7 @@ pins to its documented sources.
 
 The supported safety matrix must be stated explicitly. This review targets the
 sharded tracker with `std` both enabled and disabled, and the production
-`aligned` and `pic-buf` adapters and the zerocopy cast API (unconditional
-since the `zerocopy` feature was removed in 2026-10). Decoder `unchecked`, C callbacks,
+`aligned` and `pic-buf` adapters and the `bytemuck` typed cast API (unconditional). Decoder `unchecked`, C callbacks,
 assembly, experimental trackers, and every probe configuration do not inherit
 a universal proof from those checks. Selecting `dangerously_unchecked` requires
 the caller to supply the exclusion proof that the runtime normally provides.

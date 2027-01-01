@@ -4,8 +4,23 @@ All notable changes to `rav1d-disjoint-mut` are documented in this file. Format 
 
 ## [Unreleased]
 
-### QUEUED BREAKING CHANGES
-- Remove deprecated no-op `__bench` feature in `0.5.0`.
+### Changed (breaking, 0.5.0)
+- Migrated from `zerocopy` to `bytemuck 1.25`: `PlainData` now requires
+  `Copy + bytemuck::AnyBitPattern`, immutable typed casts (`slice_as`,
+  `element_as`, `index_rect_as`) require `bytemuck::AnyBitPattern`, and mutable
+  typed casts (`mut_slice_as`, `mut_element_as`, `index_rect_mut_as`) require
+  `bytemuck::AnyBitPattern + bytemuck::NoUninit`. `MaybeUninit<T>` is now only
+  accepted as `PlainData` when `T: AnyBitPattern` (rejecting `MaybeUninit<*mut u8>`
+  and other pointer-bearing types at compile time).
+- Replaced the external `aligned` (`as-slice`, `stable_deref_trait`) dependency
+  with in-crate `align::Aligned<A, T>` and `align::{A4, A8, A16, A32, A64}`
+  markers (`Align4`..`Align64` type aliases preserved). Migration: construct
+  values with `Aligned::new(x)` instead of tuple syntax `aligned::Aligned(x)`;
+  external `aligned::Aligned` values are no longer accepted.
+
+### Removed (breaking, 0.5.0)
+- Removed the deprecated no-op `__bench` feature (benchmarks use `zenbench`
+  in `[dev-dependencies]`).
 
 ## [0.4.2] - 2026-12-31
 

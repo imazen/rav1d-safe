@@ -1592,7 +1592,6 @@ mod row_tests {
     use crate::src::align::ArrayDefault;
     #[cfg(target_arch = "aarch64")]
     use crate::src::safe_simd::filmgrain_arm::{fguv_32x32xn_dispatch, fgy_32x32xn_dispatch};
-    use zerocopy::IntoBytes;
 
     fn check<BD: BitDepth>(bd: BD) {
         let _tokens = crate::src::safe_simd::token_test_lock();
@@ -1670,8 +1669,8 @@ mod row_tests {
                     dst.copy_pixels_to::<BD>(&mut actual);
                     reference.copy_pixels_to::<BD>(&mut expected);
                     assert_eq!(
-                        actual.as_bytes(),
-                        expected.as_bytes(),
+                        bytemuck::cast_slice::<_, u8>(&actual),
+                        bytemuck::cast_slice::<_, u8>(&expected),
                         "luma {pw} flags={flags}"
                     );
 
@@ -1732,8 +1731,8 @@ mod row_tests {
                         dst.copy_pixels_to::<BD>(&mut actual);
                         reference.copy_pixels_to::<BD>(&mut expected);
                         assert_eq!(
-                            actual.as_bytes(),
-                            expected.as_bytes(),
+                            bytemuck::cast_slice::<_, u8>(&actual),
+                            bytemuck::cast_slice::<_, u8>(&expected),
                             "chroma {pw} flags={flags} sx={sx} sy={sy}"
                         );
                     }

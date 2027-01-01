@@ -1081,10 +1081,9 @@ impl<'a, 'b, BD: BitDepth> LfBlock<'a, 'b, BD> {
     fn filter_run(&mut self, params: &[(u8, u8, u8, c_int)], wd: c_int, bd: BD) {
         #[cfg(all(target_arch = "aarch64", not(use_asm)))]
         {
-            use zerocopy::IntoBytes as _;
             if crate::src::safe_simd::loopfilter_arm::lf_compact_run_neon(
                 BD::BPC,
-                self.scratch.buf.as_mut_bytes(),
+                bytemuck::cast_slice_mut(&mut self.scratch.buf),
                 self.base,
                 self.is_v,
                 4 * params.len(),
@@ -1110,11 +1109,10 @@ impl<'a, 'b, BD: BitDepth> LfBlock<'a, 'b, BD> {
     fn changed_span(&self, row: usize) -> Option<(usize, usize)> {
         #[cfg(all(target_arch = "aarch64", not(use_asm)))]
         {
-            use zerocopy::IntoBytes as _;
             if let Some(span) = crate::src::safe_simd::loopfilter_arm::lf_diff_span(
                 BD::BPC,
-                self.scratch.buf.as_bytes(),
-                self.scratch.pristine.as_bytes(),
+                bytemuck::cast_slice(&self.scratch.buf),
+                bytemuck::cast_slice(&self.scratch.pristine),
                 row,
                 self.w,
             ) {
@@ -2107,10 +2105,9 @@ mod neon_parity {
             }
 
             let mut simd = buf;
-            use zerocopy::IntoBytes as _;
             let ok = crate::src::safe_simd::loopfilter_arm::lf_compact_run_neon(
                 BD::BPC,
-                simd.as_mut_bytes(),
+                bytemuck::cast_slice_mut(&mut simd),
                 base,
                 is_v,
                 4 * groups,
@@ -2188,7 +2185,6 @@ mod neon_parity {
     /// `w` — a looser answer would widen a mutable guard onto a merely-read
     /// tap, which is the zenavif#30 conflict.
     fn diff_span_cell<BD: BitDepth>(bd: BD) {
-        use zerocopy::IntoBytes as _;
         let _guard = crate::src::safe_simd::token_test_lock();
         let bd_max: u16 = bd.bitdepth_max().into();
         let mut rng = Rng(0xDEAD_BEEF_1234_5678 ^ bd_max as u64);
@@ -2219,8 +2215,8 @@ mod neon_parity {
                 .map(|first| (first, a.iter().zip(b).rposition(|(x, y)| x != y).unwrap()));
             let got = crate::src::safe_simd::loopfilter_arm::lf_diff_span(
                 BD::BPC,
-                work.as_bytes(),
-                pristine.as_bytes(),
+                bytemuck::cast_slice(&work),
+                bytemuck::cast_slice(&pristine),
                 row,
                 w,
             )

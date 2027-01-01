@@ -2508,25 +2508,20 @@ struct PictureGrainRows<'a, BD> {
 impl<BD, P> GrainRows<P> for PictureGrainRows<'_, BD>
 where
     BD: BitDepth,
-    P: zerocopy::FromBytes + zerocopy::IntoBytes + zerocopy::Immutable + zerocopy::KnownLayout,
+    P: bytemuck::Pod,
 {
     #[inline]
     fn with_row(&mut self, y: usize, x: usize, w: usize, f: impl FnOnce(&mut [P], &[P], &[P])) {
-        use zerocopy::{FromBytes, IntoBytes};
         let dst = self.dst + y as isize * self.dst.pixel_stride::<BD>() + x;
         let src = self.src + y as isize * self.src.pixel_stride::<BD>() + x;
         let mut dst = dst.slice_mut::<BD>(w);
         let src = src.slice::<BD>(w);
-        let dst = FromBytes::mut_from_bytes(dst.as_mut_bytes()).unwrap();
-        let src = FromBytes::ref_from_bytes(src.as_bytes()).unwrap();
+        let dst: &mut [P] = bytemuck::cast_slice_mut(&mut *dst);
+        let src: &[P] = bytemuck::cast_slice(&*src);
         if let Some((luma, sx, sy)) = self.luma {
             let row = luma + (y << sy) as isize * luma.pixel_stride::<BD>() + (x << sx);
             let luma = row.slice::<BD>(w << sx);
-            f(
-                dst,
-                src,
-                FromBytes::ref_from_bytes(luma.as_bytes()).unwrap(),
-            );
+            f(dst, src, bytemuck::cast_slice(&*luma));
         } else {
             f(dst, src, &[]);
         }
@@ -2544,14 +2539,13 @@ pub fn generate_grain_y_dispatch<BD: BitDepth>(
     let Some(_token) = crate::src::cpu::summon_avx2() else {
         return false;
     };
-    use zerocopy::{FromBytes, IntoBytes};
     match BD::BPC {
         BPC::BPC8 => {
-            let buf: &mut GrainLut<i8> = FromBytes::mut_from_bytes(buf.as_mut_bytes()).unwrap();
+            let buf: &mut GrainLut<i8> = bytemuck::from_bytes_mut(bytemuck::bytes_of_mut(buf));
             generate_grain_y_inner_8bpc(buf, data);
         }
         BPC::BPC16 => {
-            let buf: &mut GrainLut<i16> = FromBytes::mut_from_bytes(buf.as_mut_bytes()).unwrap();
+            let buf: &mut GrainLut<i16> = bytemuck::from_bytes_mut(bytemuck::bytes_of_mut(buf));
             let bitdepth = if bd.into_c() >= 4095 { 12 } else { 10 };
             generate_grain_y_inner_16bpc(buf, data, bitdepth);
         }
@@ -2578,16 +2572,15 @@ pub(crate) fn generate_grain_uv_dispatch<BD: BitDepth>(
         Rav1dPixelLayoutSubSampled::I422 => (true, false),
         Rav1dPixelLayoutSubSampled::I444 => (false, false),
     };
-    use zerocopy::{FromBytes, IntoBytes};
     match BD::BPC {
         BPC::BPC8 => {
-            let buf: &mut GrainLut<i8> = FromBytes::mut_from_bytes(buf.as_mut_bytes()).unwrap();
-            let buf_y: &GrainLut<i8> = FromBytes::ref_from_bytes(buf_y.as_bytes()).unwrap();
+            let buf: &mut GrainLut<i8> = bytemuck::from_bytes_mut(bytemuck::bytes_of_mut(buf));
+            let buf_y: &GrainLut<i8> = bytemuck::from_bytes(bytemuck::bytes_of(buf_y));
             generate_grain_uv_inner_8bpc(buf, buf_y, data, is_uv, is_subx, is_suby);
         }
         BPC::BPC16 => {
-            let buf: &mut GrainLut<i16> = FromBytes::mut_from_bytes(buf.as_mut_bytes()).unwrap();
-            let buf_y: &GrainLut<i16> = FromBytes::ref_from_bytes(buf_y.as_bytes()).unwrap();
+            let buf: &mut GrainLut<i16> = bytemuck::from_bytes_mut(bytemuck::bytes_of_mut(buf));
+            let buf_y: &GrainLut<i16> = bytemuck::from_bytes(bytemuck::bytes_of(buf_y));
             let bitdepth = if bd.into_c() >= 4095 { 12 } else { 10 };
             generate_grain_uv_inner_16bpc(buf, buf_y, data, is_uv, is_subx, is_suby, bitdepth);
         }
@@ -2609,7 +2602,6 @@ pub fn fgy_32x32xn_dispatch<BD: BitDepth>(
     row_num: usize,
     bd: BD,
 ) -> bool {
-    use zerocopy::{FromBytes, IntoBytes};
     let Some(token) = crate::src::cpu::summon_avx2() else {
         return false;
     };
@@ -2624,12 +2616,12 @@ pub fn fgy_32x32xn_dispatch<BD: BitDepth>(
         luma: None,
         bd: std::marker::PhantomData,
     };
-    let grain_lut_bytes: &[u8] = grain_lut.as_bytes();
+    let grain_lut_bytes: &[u8] = bytemuck::bytes_of(grain_lut);
 
     match BD::BPC {
         BPC::BPC8 => {
             let grain_lut_8: &[[i8; GRAIN_WIDTH]; GRAIN_HEIGHT + 1] =
-                FromBytes::ref_from_bytes(grain_lut_bytes).expect("grain_lut reinterpret to i8");
+                bytemuck::from_bytes(grain_lut_bytes);
             fgy_inner_8bpc(
                 token,
                 &mut rows_io,
@@ -2643,7 +2635,7 @@ pub fn fgy_32x32xn_dispatch<BD: BitDepth>(
         }
         BPC::BPC16 => {
             let grain_lut_16: &[[i16; GRAIN_WIDTH]; GRAIN_HEIGHT + 1] =
-                FromBytes::ref_from_bytes(grain_lut_bytes).expect("grain_lut reinterpret to i16");
+                bytemuck::from_bytes(grain_lut_bytes);
             fgy_inner_16bpc(
                 token,
                 &mut rows_io,
@@ -2678,7 +2670,6 @@ pub(crate) fn fguv_32x32xn_dispatch<BD: BitDepth>(
     is_id: bool,
     bd: BD,
 ) -> bool {
-    use zerocopy::{FromBytes, IntoBytes};
     let Some(token) = crate::src::cpu::summon_avx2() else {
         return false;
     };
@@ -2702,12 +2693,12 @@ pub(crate) fn fguv_32x32xn_dispatch<BD: BitDepth>(
         luma: Some((luma_row, is_sx as usize, ss_y)),
         bd: std::marker::PhantomData,
     };
-    let grain_lut_bytes: &[u8] = grain_lut.as_bytes();
+    let grain_lut_bytes: &[u8] = bytemuck::bytes_of(grain_lut);
 
     match BD::BPC {
         BPC::BPC8 => {
             let grain_lut_8: &[[i8; GRAIN_WIDTH]; GRAIN_HEIGHT + 1] =
-                FromBytes::ref_from_bytes(grain_lut_bytes).expect("grain_lut reinterpret to i8");
+                bytemuck::from_bytes(grain_lut_bytes);
             fguv_inner_safe_8bpc(
                 token,
                 &mut rows_io,
@@ -2725,7 +2716,7 @@ pub(crate) fn fguv_32x32xn_dispatch<BD: BitDepth>(
         }
         BPC::BPC16 => {
             let grain_lut_16: &[[i16; GRAIN_WIDTH]; GRAIN_HEIGHT + 1] =
-                FromBytes::ref_from_bytes(grain_lut_bytes).expect("grain_lut reinterpret to i16");
+                bytemuck::from_bytes(grain_lut_bytes);
             fguv_inner_safe_16bpc(
                 token,
                 &mut rows_io,

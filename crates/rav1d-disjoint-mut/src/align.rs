@@ -1,18 +1,15 @@
 //! Aligned newtypes and aligned Vec for SIMD-friendly data layout.
 //!
-//! Thin wrappers around [`struct@aligned::Aligned`] and an in-crate aligned buffer that
-//! integrate with [`DisjointMut`](crate::DisjointMut) via [`ExternalAsMutPtr`]
-//! and [`Resizable`].
-//!
-//! The wrapper types preserve the same public API as the previous custom
-//! implementations: `Align{4,8,16,32,64}<T>` for stack alignment and
-//! `AlignedVec64<T>` for heap-allocated aligned buffers.
+//! Self-contained `#[repr(C)]` alignment wrappers (`Aligned<A, T>`,
+//! `Align{4,8,16,32,64}<T>`) and an in-crate 64-byte-aligned heap buffer
+//! (`AlignedVec64<T>`) that integrate with [`DisjointMut`](crate::DisjointMut)
+//! via [`ExternalAsMutPtr`] and [`Resizable`].
 
 use crate::ExternalAsMutPtr;
 use crate::Resizable;
 use crate::TryResizable;
 use crate::aligned_buf::AlignedBuf;
-use aligned::Aligned;
+use core::fmt;
 use core::ops::{Deref, DerefMut};
 
 // =============================================================================
@@ -55,75 +52,155 @@ impl_ArrayDefault!(i32);
 impl_ArrayDefault!(u16);
 
 // =============================================================================
-// Align wrappers — use aligned::Aligned for the actual alignment guarantee
+// Alignment markers and Aligned<A, T> wrapper
 // =============================================================================
 
-/// Const-compatible accessor for the inner value of an [`struct@Aligned`] wrapper.
+/// 4-byte alignment marker.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(align(4))]
+pub struct A4;
+
+/// 8-byte alignment marker.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(align(8))]
+pub struct A8;
+
+/// 16-byte alignment marker.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(align(16))]
+pub struct A16;
+
+/// 32-byte alignment marker.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(align(32))]
+pub struct A32;
+
+/// 64-byte alignment marker.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(align(64))]
+pub struct A64;
+
+/// A wrapper enforcing at least `align_of::<A>()` alignment on `T`.
 ///
-/// [`struct@Aligned`] is `#[repr(C)]` with layout `{ _alignment: [A; 0], value: T }`.
-/// Since `[A; 0]` is zero-sized, the pointer to the struct equals the pointer
-/// to `value`. This function uses `transmute` to access the inner `T` in
-/// `const` contexts where `Deref` is not available.
-///
-/// # Safety
-///
-/// This relies on the documented `#[repr(C)]` layout of [`struct@aligned::Aligned`].
-/// The `[A; 0]` field has zero size and the same alignment as `A`, so
-/// `&Aligned<A, T>` and `&T` share the same address.
+/// `#[repr(C)]` with a zero-sized `[A; 0]` prefix ensures the wrapper has
+/// alignment `max(align_of::<A>(), align_of::<T>())` and that `value` starts at
+/// byte offset `0`.
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(C)]
+pub struct Aligned<A, T: ?Sized> {
+    _align: [A; 0],
+    value: T,
+}
+
+impl<A, T> Aligned<A, T> {
+    /// Wrap `value` with alignment at least `align_of::<A>()`.
+    #[inline(always)]
+    pub const fn new(value: T) -> Self {
+        Self { _align: [], value }
+    }
+
+    /// Consume the wrapper and return the inner value.
+    #[inline(always)]
+    pub fn into_inner(self) -> T {
+        self.value
+    }
+}
+
+impl<A, T: ?Sized> Aligned<A, T> {
+    /// Borrow the inner value in `const` or runtime contexts.
+    #[inline(always)]
+    pub const fn inner(&self) -> &T {
+        &self.value
+    }
+
+    /// Mutably borrow the inner value in `const` or runtime contexts.
+    #[inline(always)]
+    pub const fn inner_mut(&mut self) -> &mut T {
+        &mut self.value
+    }
+}
+
+impl<A, T: ?Sized> Deref for Aligned<A, T> {
+    type Target = T;
+
+    #[inline(always)]
+    fn deref(&self) -> &T {
+        &self.value
+    }
+}
+
+impl<A, T: ?Sized> DerefMut for Aligned<A, T> {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.value
+    }
+}
+
+impl<A, T: ?Sized> AsRef<T> for Aligned<A, T> {
+    #[inline(always)]
+    fn as_ref(&self) -> &T {
+        &self.value
+    }
+}
+
+impl<A, T: ?Sized> AsMut<T> for Aligned<A, T> {
+    #[inline(always)]
+    fn as_mut(&mut self) -> &mut T {
+        &mut self.value
+    }
+}
+
+impl<A, T: ?Sized + fmt::Debug> fmt::Debug for Aligned<A, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.value.fmt(f)
+    }
+}
+
+/// Const-compatible accessor for the inner value of an [`Aligned`] wrapper.
+#[inline(always)]
 pub const fn aligned_inner<A, T: ?Sized>(aligned: &Aligned<A, T>) -> &T {
-    // SAFETY: Aligned<A, T> is repr(C) with [A; 0] (ZST) followed by T.
-    // The address of the struct is the address of T.
-    unsafe { &*(aligned as *const Aligned<A, T> as *const T) }
+    &aligned.value
 }
 
-macro_rules! def_align {
-    ($align:literal, $align_ty:ident, $name:ident) => {
-        /// Aligned newtype wrapper. Enforces at least
-        #[doc = concat!(stringify!($align), "-byte")]
-        /// alignment.
-        ///
-        /// This is a type alias for [`struct@aligned::Aligned`] with the corresponding
-        /// alignment marker.
-        pub type $name<T> = aligned::Aligned<aligned::$align_ty, T>;
+/// 4-byte aligned wrapper.
+pub type Align4<T> = Aligned<A4, T>;
+/// 8-byte aligned wrapper.
+pub type Align8<T> = Aligned<A8, T>;
+/// 16-byte aligned wrapper.
+pub type Align16<T> = Aligned<A16, T>;
+/// 32-byte aligned wrapper.
+pub type Align32<T> = Aligned<A32, T>;
+/// 64-byte aligned wrapper.
+pub type Align64<T> = Aligned<A64, T>;
 
-        /// SAFETY: `Aligned<$align_ty, [V; N]>` is `#[repr(C)]` with alignment `$align_ty`.
-        /// A pointer to the struct has the same address as the first element of the
-        /// inner `[V; N]`, so `ptr.cast::<V>()` is valid.
-        /// We never create any references — just a direct pointer cast.
-        ///
-        /// `as_mut_slice` is overridden to avoid creating `&Aligned<_, [V; N]>`,
-        /// which would be a SharedReadOnly tag covering the inline data — UB
-        /// under Stacked Borrows when concurrent mutable guards exist.
-        unsafe impl<V: crate::PlainData, const N: usize> ExternalAsMutPtr
-            for aligned::Aligned<aligned::$align_ty, [V; N]>
-        {
-            type Target = V;
+/// SAFETY: `Aligned<A, [V; N]>` is `#[repr(C)]` with `[A; 0]` at offset 0 and
+/// `value: [V; N]` at offset 0. `addr_of_mut!((*ptr).value)` stays strictly in
+/// raw-pointer provenance without creating `&Aligned<A, [V; N]>`, avoiding the
+/// Stacked Borrows SharedReadOnly retag over inline elements when concurrent
+/// mutable guards exist.
+unsafe impl<A, V: crate::PlainData, const N: usize> ExternalAsMutPtr for Aligned<A, [V; N]> {
+    type Target = V;
 
-            unsafe fn as_mut_ptr(ptr: *mut Self) -> *mut V {
-                ptr.cast()
-            }
+    unsafe fn as_mut_ptr(ptr: *mut Self) -> *mut V {
+        // SAFETY: caller guarantees `ptr` points to a live `Aligned<A, [V; N]>`.
+        unsafe { core::ptr::addr_of_mut!((*ptr).value).cast::<V>() }
+    }
 
-            unsafe fn as_mut_slice(ptr: *mut Self) -> *mut [V] {
-                core::ptr::slice_from_raw_parts_mut(ptr.cast::<V>(), N)
-            }
+    unsafe fn as_mut_slice(ptr: *mut Self) -> *mut [V] {
+        // SAFETY: caller guarantees `ptr` points to a live `Aligned<A, [V; N]>`.
+        let base = unsafe { core::ptr::addr_of_mut!((*ptr).value).cast::<V>() };
+        core::ptr::slice_from_raw_parts_mut(base, N)
+    }
 
-            fn len(&self) -> usize {
-                N
-            }
-        }
-    };
+    fn len(&self) -> usize {
+        N
+    }
 }
-
-def_align!(4, A4, Align4);
-def_align!(8, A8, Align8);
-def_align!(16, A16, Align16);
-def_align!(32, A32, Align32);
-def_align!(64, A64, Align64);
 
 // ArrayDefault for Aligned — allows Default to work for arrays with N > 32.
-impl<A, T: ArrayDefault> ArrayDefault for aligned::Aligned<A, T> {
+impl<A, T: ArrayDefault> ArrayDefault for Aligned<A, T> {
     fn default() -> Self {
-        aligned::Aligned(T::default())
+        Aligned::new(T::default())
     }
 }
 
@@ -248,25 +325,24 @@ mod tests {
         assert_eq!(core::mem::align_of::<Align16<[u8; 3]>>(), 16);
         assert_eq!(core::mem::align_of::<Align32<[u8; 3]>>(), 32);
         assert_eq!(core::mem::align_of::<Align64<[u8; 3]>>(), 64);
+        assert_eq!(core::mem::offset_of!(Align4<[u8; 3]>, value), 0);
+        assert_eq!(core::mem::offset_of!(Align64<[u8; 3]>, value), 0);
     }
 
     #[test]
     fn align_constructor_and_deref() {
-        use aligned::Aligned;
-
-        let x: Align16<[u16; 4]> = Aligned([1u16, 2, 3, 4]);
+        let x: Align16<[u16; 4]> = Aligned::new([1u16, 2, 3, 4]);
         assert_eq!(x[2], 3);
+        assert_eq!(aligned_inner(&x)[2], 3);
 
-        let mut y: Align32<[u8; 8]> = Aligned([0u8; 8]);
+        let mut y: Align32<[u8; 8]> = Aligned::new([0u8; 8]);
         y[5] = 42;
         assert_eq!(y[5], 42);
     }
 
     #[test]
     fn align_copy() {
-        use aligned::Aligned;
-
-        let x: Align16<[u8; 3]> = Aligned([1u8, 2, 3]);
+        let x: Align16<[u8; 3]> = Aligned::new([1u8, 2, 3]);
         let y = x;
         let _ = x; // still valid (Copy)
         assert_eq!(y[0], 1);
@@ -285,8 +361,6 @@ mod tests {
 
     #[test]
     fn align_in_repr_c_struct() {
-        use aligned::Aligned;
-
         #[repr(C)]
         struct Foo {
             a: Align4<[u16; 2]>,
@@ -294,17 +368,15 @@ mod tests {
         }
 
         let f = Foo {
-            a: Aligned([100u16, 200]),
-            b: Aligned([0u8; 32]),
+            a: Aligned::new([100u16, 200]),
+            b: Aligned::new([0u8; 32]),
         };
         assert_eq!(f.a[1], 200);
     }
 
     #[test]
     fn align_disjoint_mut() {
-        use aligned::Aligned;
-
-        let dm = DisjointMut::new(Aligned::<aligned::A16, _>([0u8; 64]));
+        let dm = DisjointMut::new(Aligned::<A16, _>::new([0u8; 64]));
         dm.index_mut(0..32).fill(1);
         dm.index_mut(32..64).fill(2);
         assert!(dm.index(0..32).iter().all(|&x| x == 1));
@@ -350,12 +422,9 @@ mod tests {
     }
 
     #[test]
-    fn deref_to_inner() {
-        use aligned::Aligned;
-
-        let x: Align64<[u8; 4]> = Aligned([1, 2, 3, 4]);
-        // Access through Deref (no .0 or pattern destructure needed)
-        let inner: &[u8; 4] = &x;
-        assert_eq!(*inner, [1, 2, 3, 4]);
+    fn aligned_inner_matches_deref() {
+        let x: Align64<[u8; 4]> = Aligned::new([1, 2, 3, 4]);
+        assert_eq!(aligned_inner(&x), &*x);
+        assert_eq!(aligned_inner(&x).as_ptr(), x.as_ptr());
     }
 }

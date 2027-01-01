@@ -44,7 +44,7 @@ Guards act as locks — the borrow is tracked for the guard's lifetime and relea
 
 ### Element types must be `PlainData`
 
-All container element types must be `PlainData` (`Copy + zerocopy::FromBytes`):
+All container element types must be `PlainData` (`Copy + bytemuck::AnyBitPattern`):
 every bit pattern is a valid value, with no references or niches. This excludes
 element destructors and invalid-value UB (enums, `bool`, `NonZero*`); store such
 values as plain bytes and decode on read. It does not permit torn reads or data
@@ -190,11 +190,10 @@ The primary API is `index()` / `index_mut()`, which return tracked guards. Prefe
 | `untracked` | no | Remove overlap tracking from every instance; bounds checks stay on. Opt-in, UB on overlap by design. See above. |
 | `forbid-untracked` | no | Overrides `untracked` so runtime overlap tracking stays enabled even under Cargo feature unification. |
 
-The zerocopy cast API on guards (`cast_slice`, `mut_slice_as`, ...) is always
-available; zerocopy is a required dependency and the former `zerocopy` feature
-was removed. Features prefixed `__` (`__bench`, `__probe_*`) are internal
-measurement tools, outside the supported API; see the repository's
-`docs/DIAGNOSTIC_FEATURES.md`.
+The typed cast API on guards (`slice_as`, `mut_slice_as`, `element_as`, ...) is
+always available; `bytemuck` is a required dependency. Features prefixed `__`
+(`__probe_*`) are internal measurement tools, outside the supported API; see
+the repository's `docs/DIAGNOSTIC_FEATURES.md`.
 
 ## `no_std` support
 

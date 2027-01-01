@@ -59,39 +59,39 @@ const DST_LEN: usize = 64 * MAX_RESTORATION_WIDTH;
 /// the box arrays', and `selfguided` fills `dst` before the apply pass
 /// reads it), so each array is initialized once per thread instead of
 /// being re-zeroed for every restoration unit.
-#[derive(zerocopy::FromZeros)]
+#[derive(bytemuck::Zeroable)]
 struct WienerScratch8 {
     tmp: [u8; TMP_LEN],
     hor: [u16; TMP_LEN],
 }
 
-#[derive(zerocopy::FromZeros)]
+#[derive(bytemuck::Zeroable)]
 struct WienerScratch16 {
     tmp: [u16; TMP_LEN],
     hor: [i32; TMP_LEN],
 }
 
-#[derive(zerocopy::FromZeros)]
+#[derive(bytemuck::Zeroable)]
 struct SgrScratch8 {
     tmp: [u8; TMP_LEN],
     dst0: [i16; DST_LEN],
     dst1: [i16; DST_LEN],
 }
 
-#[derive(zerocopy::FromZeros)]
+#[derive(bytemuck::Zeroable)]
 struct SgrScratch16 {
     tmp: [u16; TMP_LEN],
     dst0: [i32; DST_LEN],
     dst1: [i32; DST_LEN],
 }
 
-#[derive(zerocopy::FromZeros)]
+#[derive(bytemuck::Zeroable)]
 struct SgScratch8 {
     sumsq: [i32; BOX_LEN],
     sum: [i16; BOX_LEN],
 }
 
-#[derive(zerocopy::FromZeros)]
+#[derive(bytemuck::Zeroable)]
 struct SgScratch16 {
     sumsq: [i64; BOX_LEN],
     sum: [i32; BOX_LEN],
@@ -117,9 +117,9 @@ struct BoxTmp16 {
 /// real stack, against ~0.63 MiB the decoder itself needs. Now a thread that never
 /// restores a frame pays nothing, and the arrays are zero-allocated (lazily paged) once
 /// per decoding thread. Access costs one extra pointer load per restoration unit.
-struct LazyScratch<T: zerocopy::FromZeros>(RefCell<Option<Box<T>>>);
+struct LazyScratch<T: bytemuck::Zeroable>(RefCell<Option<Box<T>>>);
 
-impl<T: zerocopy::FromZeros> LazyScratch<T> {
+impl<T: bytemuck::Zeroable> LazyScratch<T> {
     const fn new() -> Self {
         Self(RefCell::new(None))
     }
@@ -131,12 +131,13 @@ trait WithScratch<T> {
     fn with_borrow_mut<R>(&'static self, f: impl FnOnce(&mut T) -> R) -> R;
 }
 
-impl<T: zerocopy::FromZeros> WithScratch<T> for std::thread::LocalKey<LazyScratch<T>> {
+impl<T: bytemuck::Zeroable> WithScratch<T> for std::thread::LocalKey<LazyScratch<T>> {
     fn with_borrow_mut<R>(&'static self, f: impl FnOnce(&mut T) -> R) -> R {
         self.with(|cell| {
             let mut slot = cell.0.borrow_mut();
             let scratch = slot.get_or_insert_with(|| {
-                T::new_box_zeroed().expect("allocating loop-restoration scratch")
+                bytemuck::allocation::try_zeroed_box::<T>()
+                    .expect("allocating loop-restoration scratch")
             });
             f(scratch)
         })
@@ -839,8 +840,7 @@ fn wiener_filter7_16bpc_avx512_body(
         w,
         h,
         |bytes, offset, stride| {
-            let p_u16: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(&mut bytes[..])
-                .expect("bytes alignment/size mismatch for u16 reinterpretation");
+            let p_u16: &mut [u16] = bytemuck::cast_slice_mut(&mut bytes[..]);
             for j in 0..h {
                 let row_off = (offset as isize + j as isize * stride) as usize / 2;
                 let mut i = 0usize;
@@ -1108,8 +1108,7 @@ fn wiener_filter7_16bpc_avx2_body(
         w,
         h,
         |bytes, offset, stride| {
-            let p_u16: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(&mut bytes[..])
-                .expect("bytes alignment/size mismatch for u16 reinterpretation");
+            let p_u16: &mut [u16] = bytemuck::cast_slice_mut(&mut bytes[..]);
             for j in 0..h {
                 let row_off = (offset as isize + j as isize * stride) as usize / 2;
                 let mut i = 0usize;
@@ -5904,8 +5903,7 @@ fn sgr_5x5_16bpc_avx2_inner(
             w,
             h,
             |bytes, offset, stride| {
-                let p_u16: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(&mut bytes[..])
-                    .expect("bytes alignment/size mismatch for u16 reinterpretation");
+                let p_u16: &mut [u16] = bytemuck::cast_slice_mut(&mut bytes[..]);
                 if let Some(token) = summon_avx2() {
                     sgr_apply_16bpc(
                         token,
@@ -5975,8 +5973,7 @@ fn sgr_3x3_16bpc_avx2_inner(
             w,
             h,
             |bytes, offset, stride| {
-                let p_u16: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(&mut bytes[..])
-                    .expect("bytes alignment/size mismatch for u16 reinterpretation");
+                let p_u16: &mut [u16] = bytemuck::cast_slice_mut(&mut bytes[..]);
                 if let Some(token) = summon_avx2() {
                     sgr_apply_16bpc(
                         token,
@@ -6053,8 +6050,7 @@ fn sgr_mix_16bpc_avx2_inner(
             w,
             h,
             |bytes, offset, stride| {
-                let p_u16: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(&mut bytes[..])
-                    .expect("bytes alignment/size mismatch for u16 reinterpretation");
+                let p_u16: &mut [u16] = bytemuck::cast_slice_mut(&mut bytes[..]);
                 if let Some(token) = summon_avx2() {
                     sgr_apply_mix_16bpc(
                         token,

@@ -14,7 +14,6 @@ use core::arch::wasm32::*;
 use crate::include::common::bitdepth::BitDepth;
 use crate::src::levels::TxfmSize;
 use crate::src::safe_simd::pixel_access::{wasm_loadi32, wasm_storei32};
-use zerocopy::IntoBytes;
 
 use crate::src::levels::DCT_DCT;
 
@@ -782,9 +781,8 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
 
     match BD::BPC {
         BPC::BPC8 => {
-            // Reinterpret coeff as &mut [i16] via zerocopy
-            let coeff_i16: &mut [i16] = zerocopy::FromBytes::mut_from_bytes(coeff.as_mut_bytes())
-                .expect("coeff alignment/size mismatch for i16 reinterpretation");
+            // Reinterpret coeff as &mut [i16] via bytemuck
+            let coeff_i16: &mut [i16] = bytemuck::cast_slice_mut(coeff);
 
             // Tile-threading-safe block view: contiguous when threading is
             // off, a compact per-row copy when it is on. See
@@ -809,8 +807,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
             }
         }
         BPC::BPC16 => {
-            let coeff_i32: &mut [i32] = zerocopy::FromBytes::mut_from_bytes(coeff.as_mut_bytes())
-                .expect("coeff alignment/size mismatch for i32 reinterpretation");
+            let coeff_i32: &mut [i32] = bytemuck::cast_slice_mut(coeff);
 
             // Tile-threading-safe block view: contiguous when threading is
             // off, a compact per-row copy when it is on. See
@@ -820,8 +817,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
             // Same hull narrowing as the 8bpc arm, in bytes before the u16
             // reinterpretation: `(h-1)*stride + w*2`.
             let dst_bytes: &mut [u8] = &mut block.as_mut_bytes()[..(h - 1) * byte_stride_u + w * 2];
-            let dst_u16: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(dst_bytes)
-                .expect("dst alignment/size mismatch for u16 reinterpretation");
+            let dst_u16: &mut [u16] = bytemuck::cast_slice_mut(dst_bytes);
             let stride_u16 = byte_stride_u / 2;
 
             match txfm {

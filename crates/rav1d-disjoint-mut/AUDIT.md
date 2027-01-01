@@ -278,8 +278,8 @@ self`, so at most one `&mut [V]` is live at a time; `row` returns `&[V]` tied
 to `&self`; neither guard implements `Deref`, so no reference wider than one
 row exists (the March-2026 defect). The base is `NonNull`, so moving the
 guard into `drop` carries no protector (#477). `V` validity: `index_rect`
-uses `T::Target` (every bit pattern valid), `_as` requires `FromBytes`
-(`IntoBytes` too for mutation). ∎
+uses `T::Target` (every bit pattern valid), `_as` requires `AnyBitPattern`
+(`NoUninit` too for mutation). ∎
 
 `set_parallelism`, `set_tile_concurrency`, `declare_row_stride` and the block
 shift they feed are locality knobs: Lemma 1 needs only per-instance
