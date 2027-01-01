@@ -243,75 +243,7 @@ const _: () = assert!(RECT_SHIFT + SLOTS as u32 <= u16::BITS);
 /// `4 * groups` along one), and the CDEF/MC strided helpers are at most 8-16.
 const MAX_RECT_ROWS: usize = 64;
 
-/// `(rows, seg)` of the rectangle whose hull is `[h0, h1)` on stride `s`.
-///
-/// **Exact, and the inverse of the encoding.** A rectangle stores
-/// `h1 - h0 = (rows - 1) * s + seg` with `1 <= seg <= s`, so
-/// `h1 - h0 - 1 = (rows - 1) * s + (seg - 1)` with `0 <= seg - 1 < s`: the
-/// division recovers `rows - 1` uniquely, and `seg` follows. That bijection is
-/// the whole reason a rectangle record needs no storage beyond the two words a
-/// plain interval already uses.
-///
-/// `seg <= s` is enforced at registration ([`BorrowTracker::add_rect`] declines
-/// otherwise), and `s > 0` because a record is only marked as a rectangle when
-/// the instance has a declared stride.
-#[inline(always)]
-fn rect_decode(h0: usize, h1: usize, s: usize) -> (usize, usize) {
-    debug_assert!(h1 > h0);
-    let span = h1 - h0;
-    // A resize drops the stride hint (`BorrowTracker::reprovision`) but not the records of
-    // borrows whose guards were leaked (`mem::forget`). Such a record has no stride to be
-    // decoded with, so it is exactly its hull: one row of `span` bytes. Dividing by the
-    // zeroed stride used to panic here while every shard lock was held (audit finding A-03).
-    if s == 0 {
-        return (1, span);
-    }
-    let rows = (span - 1) / s + 1;
-    (rows, span - (rows - 1) * s)
-}
-
-/// The first row segment of the rectangle hulled by `[h0, h1)` on stride `s`
-/// that intersects `[a, b)`, or `None` when the rectangle and the interval are
-/// genuinely disjoint.
-///
-/// This is the test that makes a rectangle record EXACT rather than a hull: the
-/// inter-row gaps are not part of the record, so a probe that only touches them
-/// gets `None`. It reserves nothing and rounds nothing — the returned interval
-/// is one real row segment.
-#[cold]
-#[inline(never)]
-fn rect_hit_range(h0: usize, h1: usize, s: usize, a: usize, b: usize) -> Option<(usize, usize)> {
-    if s == 0 {
-        // Stale record with no stride (see `rect_decode`): its hull is its footprint.
-        return if a < h1 && h0 < b {
-            Some((h0, h1))
-        } else {
-            None
-        };
-    }
-    let (rows, seg) = rect_decode(h0, h1, s);
-    // Clip the probe to the hull first: outside it there is nothing to find, and
-    // inside it the first candidate row is a division away.
-    let lo = if a > h0 { a } else { h0 };
-    let hi = if b < h1 { b } else { h1 };
-    if lo >= hi {
-        return None;
-    }
-    let mut r = (lo - h0) / s;
-    while r < rows {
-        let rs = h0 + r * s;
-        if rs >= hi {
-            break;
-        }
-        // `rs + seg` cannot overflow: it is at most `h1`, which the caller
-        // already holds as a valid buffer offset.
-        if lo < rs + seg {
-            return Some((rs, rs + seg));
-        }
-        r += 1;
-    }
-    None
-}
+use crate::footprint::{rect_decode, rect_hit_range, rect_hull};
 
 /// The registration site handed to `alloc`.
 ///
@@ -1271,6 +1203,62 @@ impl Debug for BorrowId {
                 write!(f, ")")
             }
         }
+    }
+}
+
+#[cfg(kani)]
+mod kani_borrow_id_proofs {
+    use super::*;
+
+    /// `BorrowId::narrow1` round-trips every valid `(shard, slot)` pair cleanly.
+    #[kani::proof]
+    fn kani_borrow_id_narrow1_roundtrip() {
+        let shard: usize = kani::any();
+        let slot: u8 = kani::any();
+        kani::assume(shard < N_SHARDS);
+        kani::assume((slot as usize) < SLOTS);
+        let id = BorrowId::narrow1(shard, slot);
+        assert_eq!(id.kind(), KIND_NARROW);
+        assert_eq!(id.pairs(), 1);
+        assert_eq!(id.pair(0, N_SHARDS - 1), (shard, slot));
+        assert!(!id.is_empty());
+    }
+
+    /// `BorrowId::from_pairs` round-trips every valid `1..=MAX_SHARDS_PER_BORROW`
+    /// set of `(shard, slot)` pairs without bit collision across pairs, count, or kind.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn kani_borrow_id_from_pairs_roundtrip() {
+        let n: usize = kani::any();
+        kani::assume(n >= 1 && n <= MAX_SHARDS_PER_BORROW);
+        let mut shards = [0u16; MAX_SHARDS_PER_BORROW];
+        let mut slots = [0u8; MAX_SHARDS_PER_BORROW];
+        for i in 0..n {
+            let sh: u16 = kani::any();
+            let sl: u8 = kani::any();
+            kani::assume((sh as usize) < N_SHARDS);
+            kani::assume((sl as usize) < SLOTS);
+            shards[i] = sh;
+            slots[i] = sl;
+        }
+        let id = BorrowId::from_pairs(&shards[..n], &slots[..n]);
+        assert_eq!(id.kind(), KIND_NARROW);
+        assert_eq!(id.pairs(), n);
+        for i in 0..n {
+            let (sh, sl) = id.pair(i, N_SHARDS - 1);
+            assert_eq!(sh, shards[i] as usize);
+            assert_eq!(sl, slots[i]);
+        }
+    }
+
+    /// `BorrowId::wide` round-trips every 16-bit wide index without colliding with kind bits.
+    #[kani::proof]
+    fn kani_borrow_id_wide_roundtrip() {
+        let idx: u16 = kani::any();
+        let id = BorrowId::wide(idx);
+        assert_eq!(id.kind(), KIND_WIDE);
+        assert_eq!(id.wide_idx(), idx as usize);
+        assert!(!id.is_empty());
     }
 }
 
@@ -2566,8 +2554,10 @@ impl BorrowTracker {
             wide_probe::N_RECT_DECLINED.fetch_add(1, Ordering::Relaxed);
             return None;
         }
-        let span = (rows - 1) * s + seg;
-        let end = lo.checked_add(span)?;
+        let (h0, end) = rect_hull(lo, seg, rows, s)?;
+        debug_assert_eq!(h0, lo);
+        #[cfg(any(feature = "__probe_sites", feature = "__probe_usage"))]
+        let span = end - h0;
         // Shard set: the hull's blocks. On a one-shard instance every block maps
         // to shard 0, so the block span cannot promote and is not consulted.
         let mut set = [0u16; MAX_SHARDS_PER_BORROW];

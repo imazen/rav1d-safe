@@ -137,6 +137,7 @@ pub mod site_probe;
 #[cfg(feature = "__probe_bounds")]
 pub mod bounds_probe;
 
+mod footprint;
 mod tracker_storage;
 use tracker_storage::TrackerStorage;
 
@@ -1969,15 +1970,13 @@ impl<T: ?Sized + AsMutPtr> DisjointMut<T> {
         rows: usize,
         stride: isize,
     ) -> Option<DisjointImmutRectGuard<'a, T, V>> {
-        let (lo_asc, astride, base) = self.rect_geometry::<V>(lo, seg, rows, stride)?;
-        let unit = Self::rect_unit::<V>();
+        let (fp, base) = self.rect_geometry::<V>(lo, seg, rows, stride)?;
         let borrow_id = match self.tracker() {
-            Some(tracker) => tracker.add_rect_immut(
-                lo_asc * unit,
-                seg * unit,
-                rows,
-                astride.checked_mul(unit)?,
-            )?,
+            Some(tracker) => {
+                let unit = Self::rect_unit::<V>();
+                let (lo_t, seg_t, rows_t, astride_t) = footprint::rect_to_tracker_coords(fp, unit)?;
+                tracker.add_rect_immut(lo_t, seg_t, rows_t, astride_t)?
+            }
             None => checked::BorrowId::UNCHECKED,
         };
         let parent = if borrow_id.is_empty() {
@@ -2012,11 +2011,12 @@ impl<T: ?Sized + AsMutPtr> DisjointMut<T> {
         rows: usize,
         stride: isize,
     ) -> Option<DisjointMutRectGuard<'a, T, V>> {
-        let (lo_asc, astride, base) = self.rect_geometry::<V>(lo, seg, rows, stride)?;
-        let unit = Self::rect_unit::<V>();
+        let (fp, base) = self.rect_geometry::<V>(lo, seg, rows, stride)?;
         let borrow_id = match self.tracker() {
             Some(tracker) => {
-                tracker.add_rect_mut(lo_asc * unit, seg * unit, rows, astride.checked_mul(unit)?)?
+                let unit = Self::rect_unit::<V>();
+                let (lo_t, seg_t, rows_t, astride_t) = footprint::rect_to_tracker_coords(fp, unit)?;
+                tracker.add_rect_mut(lo_t, seg_t, rows_t, astride_t)?
             }
             None => checked::BorrowId::UNCHECKED,
         };
@@ -2036,13 +2036,12 @@ impl<T: ?Sized + AsMutPtr> DisjointMut<T> {
     /// mutable constructors so the two can never disagree about what is
     /// representable.
     ///
-    /// Returns `(lo_asc, astride, base)` — the ASCENDING hull's first element,
-    /// the absolute stride, and a pointer to ROW 0's first element (which for a
-    /// negative stride is the highest-address row). `None` is a REFUSAL: a
-    /// zero-sized element, an empty rectangle, rows that would overlap each
-    /// other (`|stride| < seg`, which includes `stride == 0`), an arithmetic
-    /// overflow, a rectangle running past the end of the buffer, or a base
-    /// pointer misaligned for `V`.
+    /// Returns `(footprint, base)` — the normalized ascending [`footprint::RectFootprint`]
+    /// and a pointer to ROW 0's first element (which for a negative stride is
+    /// the highest-address row). `None` is a REFUSAL: a zero-sized element, an
+    /// empty rectangle, rows that would overlap each other (`|stride| < seg`,
+    /// which includes `stride == 0`), an arithmetic overflow, a rectangle running
+    /// past the end of the buffer, or a base pointer misaligned for `V`.
     #[inline]
     fn rect_geometry<V>(
         &self,
@@ -2050,48 +2049,25 @@ impl<T: ?Sized + AsMutPtr> DisjointMut<T> {
         seg: usize,
         rows: usize,
         stride: isize,
-    ) -> Option<(usize, usize, NonNull<V>)> {
-        let esz = mem::size_of::<V>();
-        if esz == 0 || seg == 0 || rows == 0 {
-            return None;
-        }
-        let astride = stride.unsigned_abs();
-        // Rows must not overlap each other, and a zero stride would make every
-        // row the same bytes.
-        if astride < seg {
-            return None;
-        }
-        // The ASCENDING hull, in elements: for a negative stride, row 0 is the
-        // last row in address order.
-        let lo_asc = if stride >= 0 {
-            lo
-        } else {
-            lo.checked_sub((rows - 1).checked_mul(astride)?)?
-        };
-        let span = (rows - 1).checked_mul(astride)?.checked_add(seg)?;
-        let end_asc = lo_asc.checked_add(span)?;
+    ) -> Option<(footprint::RectFootprint, NonNull<V>)> {
         let whole = self.as_mut_slice();
-        // `whole.len()` counts `T::Target` elements, not bytes. `V` is either
-        // `T::Target` itself (`index_rect{,_mut}`) or a `bytemuck` type over a
-        // `u8` buffer (`index_rect{,_mut}_as`), so `size_of::<V>()` is a
-        // multiple of `size_of::<T::Target>()` and the conversion is exact.
-        let len_v = whole
-            .len()
-            .checked_mul(mem::size_of::<<T as AsMutPtr>::Target>())?
-            / esz;
-        if end_asc > len_v {
-            return None;
-        }
+        let fp = footprint::normalize_rect::<V, <T as AsMutPtr>::Target>(
+            lo,
+            seg,
+            rows,
+            stride,
+            whole.len(),
+        )?;
         let base_ptr = whole as *mut <T as AsMutPtr>::Target;
         if (base_ptr as usize) % mem::align_of::<V>() != 0 {
             return None;
         }
         // SAFETY: `base_ptr` is the live allocation's pointer and is aligned for
-        // `V` (checked above); `lo` is a row start inside `[lo_asc, end_asc)`
-        // and `end_asc <= len_v`, so the offset is in bounds for the
+        // `V` (checked above); `lo` is a row start inside `[fp.lo_asc, fp.end_asc)`
+        // and `fp.end_asc <= len_v`, so the offset is in bounds for the
         // allocation. No reference is created here — see the guard types.
         let base = unsafe { NonNull::new_unchecked((base_ptr as *mut V).add(lo)) };
-        Some((lo_asc, astride, base))
+        Some((fp, base))
     }
 
     /// `T::Target` elements per `V` element — the factor that converts a
@@ -2113,13 +2089,11 @@ impl<T: ?Sized + AsMutPtr> DisjointMut<T> {
     /// pins that invariant for any future entry point.
     #[inline(always)]
     fn rect_unit<V>() -> usize {
-        let esz = mem::size_of::<V>();
-        let tsz = mem::size_of::<<T as AsMutPtr>::Target>();
-        assert!(
-            tsz != 0 && esz % tsz == 0,
-            "rectangle element type must be a whole number of buffer elements"
-        );
-        esz / tsz
+        footprint::rect_unit_checked(
+            mem::size_of::<V>(),
+            mem::size_of::<<T as AsMutPtr>::Target>(),
+        )
+        .expect("rectangle element type must be a whole number of buffer elements")
     }
 
     /// [`Self::index_rect`], exclusively.
@@ -2891,6 +2865,30 @@ fn test_range_to_inclusive_mul() {
     // ..=0 with by=4: element 0 → bytes 0..=3
     let r = (..=0usize).mul(4);
     assert_eq!(r.end, 3);
+}
+
+#[test]
+fn test_unchecked_one_row_rect_as_isize_min_pitch() {
+    // A 1-row rectangle never adds its stride, so an unchecked cast whose unused
+    // pitch (`isize::MIN`) would overflow tracker coordinate scaling still succeeds.
+    #[repr(align(2))]
+    struct Aligned2([u8; 2]);
+    let mut buf = Aligned2([0x34, 0x12]);
+    let dm = unsafe { DisjointMut::dangerously_unchecked(&mut buf.0[..]) };
+    let r = dm
+        .index_rect_as::<u16>(0, 1, 1, isize::MIN)
+        .expect("unchecked 1-row cast with isize::MIN pitch must succeed");
+    assert_eq!(r.row(0), &[u16::from_ne_bytes([0x34, 0x12])]);
+    drop(r);
+
+    let mut w = dm
+        .index_rect_mut_as::<u16>(0, 1, 1, isize::MIN)
+        .expect("unchecked 1-row mut cast with isize::MIN pitch must succeed");
+    w.row_mut(0)[0] = 0x5678;
+    drop(w);
+
+    let r2 = dm.index_rect_as::<u16>(0, 1, 1, isize::MIN).unwrap();
+    assert_eq!(r2.row(0), &[0x5678]);
 }
 
 // NOTE: Tests for aligned/aligned-vec integration are in align.rs

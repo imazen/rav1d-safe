@@ -1,0 +1,10 @@
+[workspace]
+
+[package]
+name = "rav1d-disjoint-mut-creusot-proofs"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+creusot-std = "=0.16.0"

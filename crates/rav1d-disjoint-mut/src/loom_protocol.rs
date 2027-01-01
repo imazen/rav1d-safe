@@ -621,6 +621,119 @@ fn freeze_publishes_to_concurrent_reader_without_join() {
 }
 
 #[test]
+fn freeze_three_thread_writer_freezer_reader_handoff() {
+    // Distinct writer, freezer, and pre-spawned reader threads. A Relaxed
+    // admission flag BEFORE the payload write supplies no synchronization;
+    // retirement -> Acquire scan -> AcqRel freeze -> Acquire is_frozen() is the
+    // sole happens-before edge. Tracks observed 3-way writer handoffs outside
+    // Loom so this test can never pass vacuously.
+    let writer_handoffs = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let handoffs_ref = writer_handoffs.clone();
+
+    model(move || {
+        let t = Arc::new(BorrowTracker::new(32 * 4096));
+        let data = Arc::new(UnsafeCell::new(0u32));
+        let admitted = Arc::new(loom::sync::atomic::AtomicBool::new(false));
+
+        let (tr, dr, ar) = (t.clone(), data.clone(), admitted.clone());
+        let reader = thread::spawn(move || {
+            if tr.is_frozen() {
+                let v = dr.with(|p| unsafe { *p });
+                let saw_admitted = ar.load(Ordering::Relaxed);
+                Some((saw_admitted, v))
+            } else {
+                None
+            }
+        });
+
+        let (tw, dw, aw) = (t.clone(), data.clone(), admitted.clone());
+        let writer = thread::spawn(move || {
+            if let Some(g) = attempt_mut_or_frozen(&tw, 0..16) {
+                aw.store(true, Ordering::Relaxed);
+                dw.with_mut(|p| unsafe { *p = 99 });
+                drop(g);
+                true
+            } else {
+                false
+            }
+        });
+
+        let tf = t.clone();
+        let freezer = thread::spawn(move || attempt_freeze(&tf));
+
+        let writer_admitted = writer.join().unwrap();
+        let freeze_ok = freezer.join().unwrap();
+        let reader_obs = reader.join().unwrap();
+
+        if let Some((saw_admitted, v)) = reader_obs {
+            assert!(freeze_ok, "reader saw frozen without a successful freeze");
+            if writer_admitted {
+                assert_eq!((saw_admitted, v), (true, 99));
+                handoffs_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            } else {
+                assert_eq!((saw_admitted, v), (false, 0));
+            }
+        }
+    });
+
+    assert!(
+        writer_handoffs.load(std::sync::atomic::Ordering::Relaxed) > 0,
+        "three-thread writer -> freezer -> reader handoff was never exercised"
+    );
+}
+
+#[test]
+fn freeze_three_thread_preregistered_narrow_retire_handoff() {
+    // Narrower 3-thread witness: the writer's single-shard slot is already live
+    // before spawning, so retirement uses the lock-free `KIND_NARROW1` Release
+    // store rather than taking a shard lock. Freezer polls once and publishes;
+    // pre-spawned reader reads on `is_frozen()` without any thread join.
+    let observed = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let observed_ref = observed.clone();
+
+    model(move || {
+        let t = Arc::new(BorrowTracker::new(32 * 4096));
+        let data = Arc::new(UnsafeCell::new(0u32));
+        let id = t.add_mut(&b(0..16));
+        assert_eq!(id.0 & KIND_MASK, KIND_NARROW);
+        assert_eq!((id.0 >> KIND_BITS) & N_MASK, 0);
+
+        let (tw, dw) = (t.clone(), data.clone());
+        let writer = thread::spawn(move || {
+            dw.with_mut(|p| unsafe { *p = 77 });
+            tw.remove(id);
+        });
+
+        let tf = t.clone();
+        let freezer = thread::spawn(move || attempt_freeze(&tf));
+
+        let (tr, dr) = (t.clone(), data.clone());
+        let reader = thread::spawn(move || {
+            if tr.is_frozen() {
+                Some(dr.with(|p| unsafe { *p }))
+            } else {
+                None
+            }
+        });
+
+        writer.join().unwrap();
+        let freeze_ok = freezer.join().unwrap();
+        let reader_obs = reader.join().unwrap();
+
+        if let Some(v) = reader_obs {
+            assert!(freeze_ok);
+            assert_eq!(v, 77);
+            observed_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
+
+    assert!(
+        observed.load(std::sync::atomic::Ordering::Relaxed) > 0,
+        "preregistered narrow retire -> freeze -> read handoff was never observed"
+    );
+}
+
+#[test]
 fn freeze_rejected_while_wide_writer_retires() {
     model(|| {
         set_parallelism(2);
