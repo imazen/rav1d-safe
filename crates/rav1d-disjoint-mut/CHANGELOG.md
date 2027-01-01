@@ -4,31 +4,40 @@ All notable changes to `rav1d-disjoint-mut` are documented in this file. Format 
 
 ## [Unreleased]
 
-### Added (0.5.0)
+## [0.5.0] - 2027-01-01
+
+### Added
 - Added completion-gated read-only freeze mode: `DisjointMut::freeze(&self)`,
   `DisjointMut::unfreeze(&mut self)`, `DisjointMut::is_frozen(&self)`, and
   `DisjointMut::frozen_slice(&self)`. Once frozen with zero live mutable
   borrows, immutable borrows (`index`, `slice_as`, `index_rect`,
   `frozen_slice`) bypass shard locks and drop retires via a single `Acquire`
-  load while interior `&self` mutable borrows panic immediately.
+  load while interior `&self` mutable borrows panic immediately (#563).
+- Added layered formal verification in CI (excluded from the published crate;
+  MSRV 1.85 preserved): 11 in-crate Kani (CBMC) geometry and `BorrowId`
+  harnesses, standalone Verus (Z3) 64-bit footprint and freeze-protocol proofs
+  (44 verified), standalone Creusot (Why3/Z3) weak-memory `Release`/`Acquire`
+  handoff proof, and non-vacuous 3-thread Loom freeze handoff tests (#568).
 
-### Changed (breaking, 0.5.0)
+### Changed (breaking)
 - Migrated from `zerocopy` to `bytemuck 1.25`: `PlainData` now requires
   `Copy + bytemuck::AnyBitPattern`, immutable typed casts (`slice_as`,
   `element_as`, `index_rect_as`) require `bytemuck::AnyBitPattern`, and mutable
   typed casts (`mut_slice_as`, `mut_element_as`, `index_rect_mut_as`) require
   `bytemuck::AnyBitPattern + bytemuck::NoUninit`. `MaybeUninit<T>` is now only
   accepted as `PlainData` when `T: AnyBitPattern` (rejecting `MaybeUninit<*mut u8>`
-  and other pointer-bearing types at compile time).
+  and other pointer-bearing types at compile time) (#562).
 - Replaced the external `aligned` (`as-slice`, `stable_deref_trait`) dependency
   with in-crate `align::Aligned<A, T>` and `align::{A4, A8, A16, A32, A64}`
   markers (`Align4`..`Align64` type aliases preserved). Migration: construct
   values with `Aligned::new(x)` instead of tuple syntax `aligned::Aligned(x)`;
-  external `aligned::Aligned` values are no longer accepted.
+  external `aligned::Aligned` values are no longer accepted (#562).
+- Replaced `spin::Once` with `std::sync::OnceLock` (`std`) and a lock-free
+  atomic `OnceTracker` (`no_std + alloc`), removing `spin` from dependencies (#560).
 
-### Removed (breaking, 0.5.0)
+### Removed (breaking)
 - Removed the deprecated no-op `__bench` feature (benchmarks use `zenbench`
-  in `[dev-dependencies]`).
+  in `[dev-dependencies]`) (#562).
 
 ## [0.4.2] - 2026-12-31
 
