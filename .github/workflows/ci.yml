@@ -102,6 +102,40 @@ jobs:
         env:
           MIRIFLAGS: ${{ matrix.flags }}
 
+  asm-valgrind:
+    name: ASM memory safety (Valgrind, x86_64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install NASM and Valgrind
+        run: sudo apt-get update && sudo apt-get install -y nasm valgrind
+      - name: Build --features asm test binaries
+        run: >
+          cargo test --no-default-features --features "asm,bitdepth_8,bitdepth_16"
+          --profile release-thin --lib --test decode_md5_committed
+          --test safe_simd_crashes --test fuzz_regression --no-run
+      - name: Run --features asm tests under Valgrind Memcheck
+        # `--vex-guest-max-insns=25` avoids LibVEX temporary-storage exhaustion
+        # on large unrolled AVX2 `itx_avx2.asm` basic blocks.
+        run: |
+          set -euo pipefail
+          mapfile -t bins < <(
+            cargo test --no-default-features --features "asm,bitdepth_8,bitdepth_16" \
+              --profile release-thin --lib --test decode_md5_committed \
+              --test safe_simd_crashes --test fuzz_regression \
+              --no-run --message-format=json \
+            | python3 -c 'import sys,json; [print(o["executable"]) for l in sys.stdin if l.startswith("{") for o in [json.loads(l)] if o.get("executable") and o.get("profile",{}).get("test")]'
+          )
+          test "${#bins[@]}" -gt 0
+          for bin in "${bins[@]}"; do
+            echo "=== valgrind: $bin ==="
+            valgrind --vex-guest-max-insns=25 --error-exitcode=42 --leak-check=no --num-callers=12 \
+              "$bin" --test-threads=1
+          done
+
   # ==========================================================================
   # Primary build + test matrix
   # ==========================================================================

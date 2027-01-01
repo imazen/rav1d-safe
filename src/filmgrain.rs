@@ -1756,3 +1756,206 @@ mod row_tests {
         check(BitDepth16::new(4095));
     }
 }
+
+/// Regression tests targeting film-grain `scaling` LUT boundary gathers.
+///
+/// The x86 AVX2 `fgy_32x32xn` and `fguv_32x32xn` kernels (8bpc and 16bpc)
+/// gather 1-byte entries using 4-byte `vpgatherdd` at both `[scaling + idx - 2]`
+/// (reads 2 bytes before `scaling[0]` when `idx == 0`) and `[scaling + idx + 0]`
+/// (reads 3 bytes past `scaling[SCALING_SIZE - 1]` when `idx == max`).
+///
+/// Exercising both `grain.scaling[0]` and `grain.scaling[2]` from a freshly
+/// allocated `GrainBD::<BD>::default()` with extreme pixel values (`0, 1,
+/// max - 2, max - 1, max`) forces both boundary reads under Valgrind while
+/// verifying bit-exact parity against the scalar reference.
+#[cfg(test)]
+mod scaling_bounds_tests {
+    use super::*;
+    #[cfg(feature = "bitdepth_8")]
+    use crate::include::common::bitdepth::BitDepth8;
+    #[cfg(feature = "bitdepth_16")]
+    use crate::include::common::bitdepth::BitDepth16;
+    use crate::src::align::AlignedVec64;
+    use crate::src::internal::{GrainBD, Rav1dBitDepthDSPContext};
+
+    fn check_scaling_boundaries<BD: BitDepth>(bd: BD, bpc: u8, extremes: &[i32]) {
+        let dsp = &Rav1dBitDepthDSPContext::get(bpc).unwrap().fg;
+        let mut grain = GrainBD::<BD>::default();
+
+        // Populate all 3 scaling planes and grain LUTs with non-trivial values.
+        for (p, plane) in grain.scaling.iter_mut().enumerate() {
+            for (i, slot) in plane.as_mut().iter_mut().enumerate() {
+                *slot = ((i * 29 + p * 73 + 17) & 0xff) as u8;
+            }
+        }
+        for (p, lut) in grain.grain_lut.iter_mut().enumerate() {
+            for (y, row) in lut.iter_mut().enumerate() {
+                for (x, entry) in row.iter_mut().enumerate() {
+                    *entry = (((x * 19 + y * 43 + p * 11) % 255) as i32 - 127).as_();
+                }
+            }
+        }
+
+        // 128 px stride x 64 rows -> 8192 B (8bpc) / 16384 B (16bpc), 64-byte aligned
+        // and a multiple of 4096 B so `wrap_buf` works under both default and `c-ffi`/`asm`.
+        const STRIDE: usize = 128;
+        const ROWS: usize = 64;
+        const LEN: usize = STRIDE * ROWS;
+        let pw = 64;
+        let bh = 32;
+
+        let make_aligned = |fill: &dyn Fn(usize) -> BD::Pixel| {
+            let mut v = AlignedVec64::<BD::Pixel>::new();
+            v.resize(LEN, 0i32.as_());
+            for (i, px) in v.iter_mut().enumerate() {
+                *px = fill(i);
+            }
+            v
+        };
+
+        let mut src_buf = make_aligned(&|i| extremes[i % extremes.len()].as_());
+        let mut luma_buf = make_aligned(&|i| extremes[(i + 1) % extremes.len()].as_());
+        let src = Rav1dPictureDataComponent::wrap_buf::<BD>(&mut src_buf, STRIDE);
+        let luma = Rav1dPictureDataComponent::wrap_buf::<BD>(&mut luma_buf, STRIDE);
+
+        for overlap_flag in [false, true] {
+            let row_num = usize::from(overlap_flag);
+            let data = Rav1dFilmGrainData {
+                seed: 7391,
+                scaling_shift: 8,
+                overlap_flag,
+                clip_to_restricted_range: false,
+                chroma_scaling_from_luma: false,
+                // AV1 spec: `uv_mult` is signed 8-bit `[-128, 127]`; `64` gives
+                // `val = (src * 64) >> 6 == src`, so extreme pixels `0` and `max`
+                // hit both `scaling[0]` (`[scaling - 2]`) and `scaling[max]` (`[scaling + max]`).
+                uv_mult: [64, 64],
+                uv_luma_mult: [0, 0],
+                uv_offset: [0, 0],
+                ..Default::default()
+            };
+
+            // Exercise BOTH `scaling[0]` (triggers `[scaling - 2]` before allocation start)
+            // and `scaling[2]` (triggers `[scaling + MAX]` 3 bytes past last plane).
+            for plane_idx in [0usize, 2] {
+                let mut actual_buf = make_aligned(&|_| 0i32.as_());
+                let mut expected_buf = make_aligned(&|_| 0i32.as_());
+                let dst = Rav1dPictureDataComponent::wrap_buf::<BD>(&mut actual_buf, STRIDE);
+                let ref_dst = Rav1dPictureDataComponent::wrap_buf::<BD>(&mut expected_buf, STRIDE);
+
+                dsp.fgy_32x32xn.call(
+                    &dst,
+                    &src,
+                    &data,
+                    pw,
+                    &grain.scaling[plane_idx],
+                    &grain.grain_lut[0],
+                    bh,
+                    row_num,
+                    bd,
+                );
+                let row_off = (row_num * FG_BLOCK_SIZE * STRIDE) as isize;
+                fgy_32x32xn_rust::<BD>(
+                    ref_dst.with_offset::<BD>() + row_off,
+                    src.with_offset::<BD>() + row_off,
+                    &data,
+                    pw,
+                    &grain.scaling[plane_idx],
+                    &grain.grain_lut[0],
+                    bh,
+                    row_num,
+                    bd,
+                );
+                let got = dst.slice::<BD, _>(..);
+                let want = ref_dst.slice::<BD, _>(..);
+                assert_eq!(
+                    bytemuck::cast_slice::<_, u8>(&*got),
+                    bytemuck::cast_slice::<_, u8>(&*want),
+                    "fgy_32x32xn bpc={bpc} plane={plane_idx} overlap={overlap_flag}"
+                );
+            }
+
+            // Exercise `fguv_32x32xn` across all chroma layouts and both
+            // `chroma_scaling_from_luma` modes with `scaling[0]` and `scaling[2]`.
+            for (layout, sx, sy) in [
+                (Rav1dPixelLayoutSubSampled::I420, 1usize, 1usize),
+                (Rav1dPixelLayoutSubSampled::I422, 1, 0),
+                (Rav1dPixelLayoutSubSampled::I444, 0, 0),
+            ] {
+                for chroma_from_luma in [false, true] {
+                    let mut uv_data = data.clone();
+                    uv_data.chroma_scaling_from_luma = chroma_from_luma;
+                    let cpw = pw >> sx;
+                    let cbh = bh >> sy;
+                    let plane_idx = if chroma_from_luma { 0 } else { 2 };
+                    let is_uv = !chroma_from_luma;
+
+                    let mut actual_buf = make_aligned(&|_| 0i32.as_());
+                    let mut expected_buf = make_aligned(&|_| 0i32.as_());
+                    let dst = Rav1dPictureDataComponent::wrap_buf::<BD>(&mut actual_buf, STRIDE);
+                    let ref_dst =
+                        Rav1dPictureDataComponent::wrap_buf::<BD>(&mut expected_buf, STRIDE);
+
+                    dsp.fguv_32x32xn[layout].call(
+                        layout,
+                        &dst,
+                        &src,
+                        &uv_data,
+                        cpw,
+                        &grain.scaling[plane_idx],
+                        &grain.grain_lut[1 + usize::from(is_uv)],
+                        cbh,
+                        row_num,
+                        &luma,
+                        is_uv,
+                        false,
+                        bd,
+                    );
+                    let c_row_off = ((row_num * FG_BLOCK_SIZE >> sy) * STRIDE) as isize;
+                    let y_row_off = (row_num * FG_BLOCK_SIZE * STRIDE) as isize;
+                    fguv_32x32xn_rust::<BD>(
+                        ref_dst.with_offset::<BD>() + c_row_off,
+                        src.with_offset::<BD>() + c_row_off,
+                        &uv_data,
+                        cpw,
+                        &grain.scaling[plane_idx],
+                        &grain.grain_lut[1 + usize::from(is_uv)],
+                        cbh,
+                        row_num,
+                        luma.with_offset::<BD>() + y_row_off,
+                        is_uv,
+                        false,
+                        sx != 0,
+                        sy != 0,
+                        bd,
+                    );
+                    let got = dst.slice::<BD, _>(..);
+                    let want = ref_dst.slice::<BD, _>(..);
+                    assert_eq!(
+                        bytemuck::cast_slice::<_, u8>(&*got),
+                        bytemuck::cast_slice::<_, u8>(&*want),
+                        "fguv_32x32xn bpc={bpc} sx={sx} sy={sy} from_luma={chroma_from_luma} overlap={overlap_flag}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "bitdepth_8")]
+    #[test]
+    fn fgy_and_fguv_scaling_extremes_8bpc() {
+        check_scaling_boundaries(BitDepth8::new(()), 8, &[0, 1, 253, 254, 255]);
+    }
+
+    #[cfg(feature = "bitdepth_16")]
+    #[test]
+    fn fgy_and_fguv_scaling_extremes_10bpc() {
+        check_scaling_boundaries(BitDepth16::new(1023), 10, &[0, 1, 1021, 1022, 1023]);
+    }
+
+    #[cfg(feature = "bitdepth_16")]
+    #[test]
+    fn fgy_and_fguv_scaling_extremes_12bpc() {
+        check_scaling_boundaries(BitDepth16::new(4095), 12, &[0, 1, 4093, 4094, 4095]);
+    }
+}

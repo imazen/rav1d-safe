@@ -628,3 +628,41 @@ check-mc-fused-small-features: clippy clippy-untracked cross-aarch64
     cargo check --target wasm32-unknown-unknown --no-default-features --features "bitdepth_8,bitdepth_16"
     cargo check --no-default-features --features "bitdepth_8,bitdepth_16,c-ffi"
     just test-mc-fused-small bitdepth_8,bitdepth_16,untracked
+
+# Valgrind Memcheck gate over `--features asm` unit + committed decode/crash/fuzz tests.
+# `--vex-guest-max-insns=25` prevents LibVEX temporary-storage exhaustion on large
+# unrolled AVX2 `itx_avx2.asm` basic blocks.
+test-asm-valgrind:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    command -v valgrind >/dev/null || { echo "valgrind not installed" >&2; exit 1; }
+    cargo test --no-default-features --features "asm,bitdepth_8,bitdepth_16" --profile release-thin \
+        --lib --test decode_md5_committed --test safe_simd_crashes --test fuzz_regression --no-run
+    mapfile -t bins < <(
+        cargo test --no-default-features --features "asm,bitdepth_8,bitdepth_16" --profile release-thin \
+            --lib --test decode_md5_committed --test safe_simd_crashes --test fuzz_regression \
+            --no-run --message-format=json \
+        | python3 -c 'import sys,json; [print(o["executable"]) for l in sys.stdin if l.startswith("{") for o in [json.loads(l)] if o.get("executable") and o.get("profile",{}).get("test")]'
+    )
+    test "${#bins[@]}" -gt 0
+    for bin in "${bins[@]}"; do
+        echo "=== valgrind: $bin ==="
+        valgrind --vex-guest-max-insns=25 --error-exitcode=42 --leak-check=no --num-callers=12 \
+            "$bin" --test-threads=1
+    done
+
+# Run BUMS (`bums-check`) symbolic memory-safety checks on a BUMS rav1d-playground checkout.
+# Set BUMS_CHECK=/path/to/bums-check (defaults to `bums-check` on PATH) and
+# BUMS_PLAYGROUND=/path/to/memory-safe-assembly/playgrounds/rav1d-playground.
+check-asm-bums filter="^(cdef_|fgy_|fguv_|splat_mv|msac_decode_bool)" target="aarch64-unknown-linux-gnu" timeout="60":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bums_bin="${BUMS_CHECK:-$(command -v bums-check || true)}"
+    playground="${BUMS_PLAYGROUND:-}"
+    test -n "$bums_bin" && test -x "$bums_bin" || { echo "bums-check not found (install on PATH or set BUMS_CHECK)" >&2; exit 1; }
+    test -n "$playground" && test -d "$playground" || { echo "Set BUMS_PLAYGROUND=/path/to/memory-safe-assembly/playgrounds/rav1d-playground" >&2; exit 1; }
+    "$bums_bin" "$playground" \
+        --target "{{target}}" \
+        --asm-dir "$playground/asm/disassembled-asm" \
+        --filter "{{filter}}" \
+        --timeout "{{timeout}}"
