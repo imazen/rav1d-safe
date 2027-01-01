@@ -554,24 +554,32 @@ pub(crate) fn rav1d_apply_grain(
             return Err(EINVAL);
         }
         if c.tc.len() > 1 {
-            rav1d_task_delayed_fg(c, out, in_0);
+            let fg_res = rav1d_task_delayed_fg(c, out, in_0);
             // A worker died by panic mid-grain: the output rows are
             // incomplete — discard rather than return partial pixels.
             if c.task_thread.panicked.load(Ordering::SeqCst) {
                 let _ = mem::take(out);
                 return Err(EGeneric);
             }
+            if fg_res.is_err() {
+                let _ = mem::take(out);
+                return fg_res;
+            }
         } else {
             let bpc = out.p.bpc;
             let dsp = Rav1dBitDepthDSPContext::get(bpc).unwrap();
             let fg = &dsp.fg;
             use fg_apply::rav1d_apply_grain;
-            match bpc {
+            let fg_res = match bpc {
                 #[cfg(feature = "bitdepth_8")]
                 8 => rav1d_apply_grain::<BitDepth8>(fg, out, in_0),
                 #[cfg(feature = "bitdepth_16")]
                 10 | 12 => rav1d_apply_grain::<BitDepth16>(fg, out, in_0),
-                _ => {}
+                _ => Ok(()),
+            };
+            if fg_res.is_err() {
+                let _ = mem::take(out);
+                return fg_res;
             }
         }
         return Ok(());

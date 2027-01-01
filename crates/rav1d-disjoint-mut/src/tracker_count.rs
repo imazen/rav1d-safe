@@ -11,7 +11,10 @@
 
 use super::*;
 use core::panic::Location;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+
+const POISON_BIT: u8 = 1 << 0;
+const FROZEN_BIT: u8 = 1 << 1;
 
 /// Lightweight spinlock for borrow tracking.
 ///
@@ -81,6 +84,11 @@ pub(super) struct BorrowId(u8);
 impl BorrowId {
     /// Sentinel value for unchecked guards (no tracking).
     pub const UNCHECKED: Self = Self(u8::MAX);
+
+    #[inline(always)]
+    pub const fn is_empty(self) -> bool {
+        self.0 == BorrowSlots::EMPTY_SLOT
+    }
 }
 
 /// Borrow record storage with 64 inline slots and Vec overflow.
@@ -282,7 +290,7 @@ impl BorrowSlots {
 pub(super) struct BorrowTracker {
     lock: TinyLock,
     slots: UnsafeCell<BorrowSlots>,
-    poisoned: AtomicBool,
+    state: AtomicU8,
     /// THROWAWAY probe: lazily-assigned per-instance stats slot.
     probe_slot: core::sync::atomic::AtomicU32,
 }
@@ -299,7 +307,7 @@ impl BorrowTracker {
         Self {
             lock: TinyLock::new(),
             slots: UnsafeCell::new(BorrowSlots::new()),
-            poisoned: AtomicBool::new(false),
+            state: AtomicU8::new(0),
             probe_slot: core::sync::atomic::AtomicU32::new(u32::MAX),
         }
     }
@@ -312,7 +320,7 @@ impl BorrowTracker {
     /// can call it unconditionally against either tracker.
     pub fn set_row_stride(&mut self, _len: usize, _stride: usize) {}
 
-    /// Always DECLINES, so every caller takes its per-row path.
+    /// Always DECLINES while unfrozen, so every caller takes its per-row path.
     ///
     /// A strided-rectangle record buys nothing here and could only lose: this
     /// tracker is one lock and one 64-slot table per instance, so a registration
@@ -327,11 +335,18 @@ impl BorrowTracker {
         _rows: usize,
         _stride: usize,
     ) -> Option<BorrowId> {
+        let st = self.state.load(Ordering::Acquire);
+        if st & POISON_BIT != 0 {
+            Self::poisoned_panic();
+        }
+        if st & FROZEN_BIT != 0 {
+            return Some(BorrowId(BorrowSlots::EMPTY_SLOT));
+        }
         None
     }
 
-    /// [`Self::add_rect_immut`] for a mutable rectangle: also always DECLINES,
-    /// for the same reason.
+    /// [`Self::add_rect_immut`] for a mutable rectangle: panics if poisoned or
+    /// frozen, otherwise declines.
     #[inline(always)]
     pub fn add_rect_mut(
         &self,
@@ -340,20 +355,95 @@ impl BorrowTracker {
         _rows: usize,
         _stride: usize,
     ) -> Option<BorrowId> {
+        let st = self.state.load(Ordering::Acquire);
+        if st & POISON_BIT != 0 {
+            Self::poisoned_panic();
+        }
+        if st & FROZEN_BIT != 0 {
+            panic!("DisjointMut: cannot mutably borrow a frozen buffer");
+        }
         None
     }
 
     /// Mark this tracker as poisoned. All future borrow attempts will panic.
     pub fn poison(&self) {
-        self.poisoned.store(true, Ordering::Release);
+        self.state.fetch_or(POISON_BIT, Ordering::Release);
     }
 
-    /// Panic if the tracker has been poisoned.
-    #[inline(always)]
-    fn check_poisoned(&self) {
-        if self.poisoned.load(Ordering::Acquire) {
+    #[inline]
+    pub fn is_frozen(&self) -> bool {
+        let st = self.state.load(Ordering::Acquire);
+        if st & POISON_BIT != 0 {
             Self::poisoned_panic();
         }
+        st & FROZEN_BIT != 0
+    }
+
+    pub fn freeze(&self) {
+        let st = self.state.load(Ordering::Acquire);
+        if st & POISON_BIT != 0 {
+            Self::poisoned_panic();
+        }
+        if st & FROZEN_BIT != 0 {
+            return;
+        }
+        let guard = self.lock.lock_probe().0;
+        let st = self.state.load(Ordering::Acquire);
+        if st & POISON_BIT != 0 {
+            drop(guard);
+            Self::poisoned_panic();
+        }
+        if st & FROZEN_BIT != 0 {
+            return;
+        }
+        let has_active_mut = {
+            // SAFETY: TinyLock is held.
+            let slots = unsafe { &*self.slots.get() };
+            let mut active_narrow = false;
+            let mut mask = slots.occupied;
+            while mask != 0 {
+                let i = mask.trailing_zeros() as usize;
+                if slots.mutable[i] {
+                    active_narrow = true;
+                    break;
+                }
+                mask &= mask - 1;
+            }
+            active_narrow || slots.overflow.iter().any(|&(s, e, m, _)| s < e && m)
+        };
+        if has_active_mut {
+            drop(guard);
+            panic!("DisjointMut: cannot freeze while a mutable borrow is active");
+        }
+        // CAS loop: `poison()` does not take TinyLock and may race publication.
+        let mut cur = self.state.load(Ordering::Acquire);
+        loop {
+            if cur & POISON_BIT != 0 {
+                drop(guard);
+                Self::poisoned_panic();
+            }
+            if cur & FROZEN_BIT != 0 {
+                break;
+            }
+            match self.state.compare_exchange_weak(
+                cur,
+                cur | FROZEN_BIT,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break,
+                Err(next) => cur = next,
+            }
+        }
+        drop(guard);
+    }
+
+    pub fn unfreeze(&mut self) {
+        let st = self.state.get_mut();
+        if *st & POISON_BIT != 0 {
+            Self::poisoned_panic();
+        }
+        *st &= !FROZEN_BIT;
     }
 
     #[cold]
@@ -424,13 +514,34 @@ impl BorrowTracker {
     fn add_probed(&self, bounds: &Bounds, is_mut: bool) -> BorrowId {
         let start = bounds.range.start;
         let end = bounds.range.end;
+        let st = self.state.load(Ordering::Acquire);
+        if st & POISON_BIT != 0 {
+            Self::poisoned_panic();
+        }
+        if st & FROZEN_BIT != 0 {
+            if is_mut {
+                panic!("DisjointMut: cannot mutably borrow a frozen buffer");
+            }
+            return BorrowId(BorrowSlots::EMPTY_SLOT);
+        }
         if start >= end {
             return BorrowId(BorrowSlots::EMPTY_SLOT);
         }
-        self.check_poisoned();
 
         let (occupancy, id, wait_ns, contended) = {
-            let (_guard, wait_ns, contended) = self.lock.lock_probe();
+            let (guard, wait_ns, contended) = self.lock.lock_probe();
+            let st = self.state.load(Ordering::Acquire);
+            if st & POISON_BIT != 0 {
+                drop(guard);
+                Self::poisoned_panic();
+            }
+            if st & FROZEN_BIT != 0 {
+                drop(guard);
+                if is_mut {
+                    panic!("DisjointMut: cannot mutably borrow a frozen buffer");
+                }
+                return BorrowId(BorrowSlots::EMPTY_SLOT);
+            }
             // SAFETY: TinyLock is held, so we have exclusive access to slots.
             let slots = unsafe { &mut *self.slots.get() };
             let occupancy = slots.occupied.count_ones();
@@ -440,10 +551,12 @@ impl BorrowTracker {
                 slots.find_overlap_mut(start, end)
             };
             if let Some(existing) = hit {
+                drop(guard);
                 Self::overlap_panic(start, end, is_mut, existing);
             }
             let id = slots.alloc(start, end, is_mut, Location::caller());
-            // Guard drops HERE: every counter update below happens
+            drop(guard);
+            // Guard dropped HERE: every counter update below happens
             // outside the critical section, so the probe cannot inflate
             // the very lock hold time it is measuring.
             (occupancy, id, wait_ns, contended)

@@ -23,7 +23,11 @@ fn model(f: impl Fn() + Send + Sync + 'static) {
                 .map(String::as_str)
                 .or_else(|| info.payload().downcast_ref::<&str>().copied())
                 .unwrap_or("");
-            if !msg.contains("overlapping DisjointMut") {
+            if !msg.contains("overlapping DisjointMut")
+                && !msg.contains("cannot freeze while a mutable borrow is active")
+                && !msg.contains("cannot mutably borrow a frozen buffer")
+                && !msg.contains("DisjointMut poisoned")
+            {
                 original(info);
             }
         }));
@@ -353,5 +357,285 @@ fn once_tracker_cross_thread_arc_drop_reclaims_cleanly() {
         // its handle; whichever thread drops last must reclaim the Box cleanly.
         drop(cell);
         init_thread.join().unwrap();
+    });
+}
+
+fn attempt_freeze(t: &BorrowTracker) -> bool {
+    match catch_unwind(AssertUnwindSafe(|| t.freeze())) {
+        Ok(()) => true,
+        Err(e) => {
+            let msg = e
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| e.downcast_ref::<&str>().copied())
+                .unwrap_or("");
+            assert!(
+                msg.contains("cannot freeze while a mutable borrow is active"),
+                "unexpected freeze panic: {msg}"
+            );
+            false
+        }
+    }
+}
+
+fn attempt_mut_or_frozen(t: &BorrowTracker, range: Range<usize>) -> Option<Lease<'_>> {
+    match catch_unwind(AssertUnwindSafe(|| t.add_mut(&b(range)))) {
+        Ok(id) => Some(Lease(t, id)),
+        Err(e) => {
+            let msg = e
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| e.downcast_ref::<&str>().copied())
+                .unwrap_or("");
+            assert!(
+                msg.contains("cannot mutably borrow a frozen buffer")
+                    || msg.contains("overlapping DisjointMut"),
+                "unexpected add_mut panic: {msg}"
+            );
+            None
+        }
+    }
+}
+
+#[test]
+fn freeze_vs_concurrent_narrow_writer() {
+    model(|| {
+        let t = Arc::new(BorrowTracker::new(32 * 4096));
+        let data = Arc::new(UnsafeCell::new(0u32));
+        let (tc, dc) = (t.clone(), data.clone());
+        let writer = thread::spawn(move || {
+            if let Some(_g) = attempt_mut_or_frozen(&tc, 10..20) {
+                dc.with_mut(|p| unsafe { *p = 1 });
+            }
+        });
+        if attempt_freeze(&t) {
+            assert!(t.is_frozen());
+            // Frozen read bypasses all shard locks; Loom verifies happens-before
+            // against any prior writer and mutual exclusion against any later writer.
+            let v = data.with(|p| unsafe { *p });
+            assert!(v == 0 || v == 1);
+            let id = t.add_immut(&b(10..20));
+            assert!(id.is_empty());
+            t.remove(id);
+        }
+        writer.join().unwrap();
+    });
+}
+
+#[test]
+fn freeze_vs_concurrent_wide_writer() {
+    model(|| {
+        set_parallelism(2);
+        let t = Arc::new(BorrowTracker::new(1 << 24));
+        let data = Arc::new(UnsafeCell::new(0u32));
+        let (tc, dc) = (t.clone(), data.clone());
+        let writer = thread::spawn(move || {
+            if let Some(g) = attempt_mut_or_frozen(&tc, 0..1 << 24) {
+                assert_eq!(g.1.kind(), KIND_WIDE, "wide test must exercise KIND_WIDE");
+                dc.with_mut(|p| unsafe { *p = 2 });
+            }
+        });
+        if attempt_freeze(&t) {
+            let v = data.with(|p| unsafe { *p });
+            assert!(v == 0 || v == 2);
+        }
+        writer.join().unwrap();
+    });
+}
+
+#[test]
+fn freeze_vs_concurrent_multi_writer() {
+    model(|| {
+        let mut tracker = BorrowTracker::new(1 << 20);
+        tracker.configure_parallelism(1 << 20, 4, 4);
+        let boundary = 1usize << tracker.block_shift();
+        let t = Arc::new(tracker);
+        let data = Arc::new(UnsafeCell::new(0u32));
+        let (tc, dc) = (t.clone(), data.clone());
+        let writer = thread::spawn(move || {
+            if let Some(g) = attempt_mut_or_frozen(&tc, boundary - 1..boundary + 1) {
+                assert_eq!(g.1.kind(), KIND_NARROW);
+                assert!(g.1.pairs() > 1, "multi test must exercise add_multi");
+                dc.with_mut(|p| unsafe { *p = 3 });
+            }
+        });
+        if attempt_freeze(&t) {
+            let v = data.with(|p| unsafe { *p });
+            assert!(v == 0 || v == 3);
+        }
+        writer.join().unwrap();
+    });
+}
+
+#[test]
+fn freeze_vs_concurrent_rect_mut() {
+    model(|| {
+        let mut tracker = BorrowTracker::new(32 * 4096);
+        tracker.configure_parallelism(32 * 4096, 4, 4);
+        tracker.set_row_stride(32 * 4096, 1024);
+        let t = Arc::new(tracker);
+        let data = Arc::new(UnsafeCell::new(0u32));
+        let (tc, dc) = (t.clone(), data.clone());
+        let writer = thread::spawn(move || {
+            let res = catch_unwind(AssertUnwindSafe(|| tc.add_rect_mut(0, 64, 4, 1024)));
+            match res {
+                Ok(Some(id)) => {
+                    let _g = Lease(&tc, id);
+                    dc.with_mut(|p| unsafe { *p = 4 });
+                }
+                Ok(None) => panic!("rect_mut unexpectedly declined"),
+                Err(e) => {
+                    let msg = e
+                        .downcast_ref::<String>()
+                        .map(String::as_str)
+                        .or_else(|| e.downcast_ref::<&str>().copied())
+                        .unwrap_or("");
+                    assert!(
+                        msg.contains("cannot mutably borrow a frozen buffer"),
+                        "unexpected rect_mut panic: {msg}"
+                    );
+                }
+            }
+        });
+        if attempt_freeze(&t) {
+            let v = data.with(|p| unsafe { *p });
+            assert!(v == 0 || v == 4);
+        }
+        writer.join().unwrap();
+    });
+}
+
+#[test]
+fn freeze_vs_concurrent_poison_and_retire() {
+    model(|| {
+        let mut tracker = BorrowTracker::new(32 * 4096);
+        tracker.configure_parallelism(32 * 4096, 4, 4);
+        let t = Arc::new(tracker);
+        // Acquire a mutable borrow before spawning, then simulate panicking Drop:
+        // `poison()` (unlocked Release) followed by `remove()`.
+        let mut_id = t.add_mut(&b(10..20));
+        let tc = t.clone();
+        let panicker = thread::spawn(move || {
+            tc.poison();
+            tc.remove(mut_id);
+        });
+        // `freeze()` MUST NOT succeed: either it observes the live mutable
+        // borrow before retire, or it observes `POISON_BIT` via CAS.
+        let res = catch_unwind(AssertUnwindSafe(|| t.freeze()));
+        match res {
+            Ok(()) => panic!("freeze succeeded despite concurrent poison + retire"),
+            Err(e) => {
+                let msg = e
+                    .downcast_ref::<String>()
+                    .map(String::as_str)
+                    .or_else(|| e.downcast_ref::<&str>().copied())
+                    .unwrap_or("");
+                assert!(
+                    msg.contains("cannot freeze while a mutable borrow is active")
+                        || msg.contains("DisjointMut poisoned"),
+                    "unexpected freeze panic: {msg}"
+                );
+            }
+        }
+        panicker.join().unwrap();
+        // After poison, is_frozen() must panic with poisoned.
+        assert!(catch_unwind(AssertUnwindSafe(|| t.is_frozen())).is_err());
+    });
+}
+
+#[test]
+fn live_wide_reader_retires_after_freeze() {
+    model(|| {
+        set_parallelism(2);
+        let t = Arc::new(BorrowTracker::new(1 << 24));
+        let data = Arc::new(UnsafeCell::new(9u32));
+        let wide_id = t.add_immut(&b(0..1 << 24));
+        assert_eq!(
+            wide_id.kind(),
+            KIND_WIDE,
+            "pre-freeze reader must be KIND_WIDE"
+        );
+        let (tc, dc) = (t.clone(), data.clone());
+        let reader = thread::spawn(move || {
+            let v = dc.with(|p| unsafe { *p });
+            assert_eq!(v, 9);
+            tc.remove(wide_id);
+        });
+        t.freeze();
+        assert!(t.is_frozen());
+        let v = data.with(|p| unsafe { *p });
+        assert_eq!(v, 9);
+        let id = t.add_immut(&b(10..20));
+        assert!(id.is_empty());
+        t.remove(id);
+        reader.join().unwrap();
+        assert!(t.is_frozen());
+    });
+}
+
+#[test]
+fn freeze_vs_concurrent_reader() {
+    model(|| {
+        let t = Arc::new(BorrowTracker::new(32 * 4096));
+        let data = Arc::new(UnsafeCell::new(7u32));
+        let (tc, dc) = (t.clone(), data.clone());
+        let reader = thread::spawn(move || {
+            let g = Lease(&tc, tc.add_immut(&b(0..16)));
+            let v = dc.with(|p| unsafe { *p });
+            assert_eq!(v, 7);
+            drop(g);
+        });
+        t.freeze();
+        assert!(t.is_frozen());
+        let v = data.with(|p| unsafe { *p });
+        assert_eq!(v, 7);
+        reader.join().unwrap();
+        assert!(t.is_frozen());
+    });
+}
+
+#[test]
+fn freeze_publishes_to_concurrent_reader_without_join() {
+    model(|| {
+        let t = Arc::new(BorrowTracker::new(32 * 4096));
+        let data = Arc::new(UnsafeCell::new(0u32));
+        // Spawn the reader BEFORE publication so no thread-join barrier mediates
+        // between `freeze()` and the reader's observation of `is_frozen()`.
+        let (tr, dr) = (t.clone(), data.clone());
+        let reader = thread::spawn(move || {
+            if tr.is_frozen() {
+                let v = dr.with(|p| unsafe { *p });
+                assert_eq!(v, 42);
+            }
+        });
+        let (tw, dw) = (t.clone(), data.clone());
+        let writer = thread::spawn(move || {
+            let g = Lease(&tw, tw.add_mut(&b(0..16)));
+            dw.with_mut(|p| unsafe { *p = 42 });
+            drop(g);
+            tw.freeze();
+        });
+        writer.join().unwrap();
+        reader.join().unwrap();
+    });
+}
+
+#[test]
+fn freeze_rejected_while_wide_writer_retires() {
+    model(|| {
+        set_parallelism(2);
+        let t = Arc::new(BorrowTracker::new(1 << 24));
+        let wide_id = t.add_mut(&b(0..1 << 24));
+        assert_eq!(
+            wide_id.kind(),
+            KIND_WIDE,
+            "test must exercise KIND_WIDE retirement during freeze"
+        );
+        let tc = t.clone();
+        let writer = thread::spawn(move || {
+            tc.remove(wide_id);
+        });
+        let _ = attempt_freeze(&t);
+        writer.join().unwrap();
     });
 }
