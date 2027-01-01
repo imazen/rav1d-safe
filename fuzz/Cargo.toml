@@ -17,7 +17,7 @@ differential = ["dep:dav1d"]
 
 [dependencies]
 libfuzzer-sys = "0.4"
-dav1d = { version = "0.11.1", optional = true }
+dav1d = { version = "0.12.1", optional = true }
 
 [dependencies.rav1d-safe]
 path = ".."
