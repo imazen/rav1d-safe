@@ -2,6 +2,12 @@
 
 All notable changes to the `rav1d-safe` crate are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/). `rav1d-safe` is a fork of [rav1d](https://github.com/memorysafety/rav1d), which is itself a Rust port of [dav1d](https://code.videolan.org/videolan/dav1d); this fork adds archmage-based SIMD dispatch and removes the C FFI path. Entries below cover only changes made in this fork — upstream rav1d and dav1d release notes remain the canonical record for the shared decoder core. This file was backfilled from git history on 2026-04-15; the `[0.5.4]` date reflects the commit date of tag `v0.5.4` rather than the crates.io publish date.
 
+## [0.6.1] - 2027-01-01
+
+### Fixed
+- Align `GrainBD::scaling` (`PaddedGrainScaling` with 64-byte leading and trailing zero padding) and default picture buffer allocations (`pic_size + 2 * RAV1D_PICTURE_ALIGNMENT`) with upstream `dav1d` padding layout for optional `--features asm` builds.
+- Bump `rav1d-disjoint-mut` dependency to `0.3.3`.
+
 ## [0.6.0] - 2026-09-08
 
 Migration notes and validation history are in

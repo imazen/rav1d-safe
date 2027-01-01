@@ -372,8 +372,11 @@ const MAX_RECT_ROWS: usize = 64;
 /// the instance has a declared stride.
 #[inline(always)]
 fn rect_decode(h0: usize, h1: usize, s: usize) -> (usize, usize) {
-    debug_assert!(s > 0 && h1 > h0);
+    debug_assert!(h1 > h0);
     let span = h1 - h0;
+    if s == 0 {
+        return (1, span);
+    }
     let rows = (span - 1) / s + 1;
     (rows, span - (rows - 1) * s)
 }
@@ -389,6 +392,16 @@ fn rect_decode(h0: usize, h1: usize, s: usize) -> (usize, usize) {
 #[cold]
 #[inline(never)]
 fn rect_hit_range(h0: usize, h1: usize, s: usize, a: usize, b: usize) -> Option<(usize, usize)> {
+    if a >= b {
+        return None;
+    }
+    if s == 0 {
+        return if a < h1 && h0 < b {
+            Some((h0, h1))
+        } else {
+            None
+        };
+    }
     let (rows, seg) = rect_decode(h0, h1, s);
     // Clip the probe to the hull first: outside it there is nothing to find, and
     // inside it the first candidate row is a division away.
@@ -2299,6 +2312,9 @@ impl BorrowTracker {
             return BorrowId::UNCHECKED;
         }
         if start >= end {
+            if self.state.load(Ordering::Acquire) & POISON_BIT != 0 {
+                Self::poisoned_panic();
+            }
             return BorrowId::EMPTY;
         }
         // ONE-SHARD INSTANCES SKIP THE BLOCK ARITHMETIC ENTIRELY.

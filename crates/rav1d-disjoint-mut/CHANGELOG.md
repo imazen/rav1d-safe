@@ -2,6 +2,14 @@
 
 All notable changes to `rav1d-disjoint-mut` are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/). Versions before `0.3.1` were not changelogged; see git history.
 
+## [0.3.3] - 2027-01-01
+
+### Fixed
+- Use checked multiplication and addition in `TranslateRange::mul` and `element_as` / `mut_element_as` so element-to-byte range scaling panics instead of wrapping on `usize` overflow in release builds.
+- Check `POISON_BIT` on empty-range borrows in `BorrowTracker` so a poisoned `DisjointMut` rejects all subsequent borrows.
+- Handle zeroed stride (`s == 0`) conservatively as a full hull in `rect_decode` / `rect_hit_range` (and reject empty queries `a >= b`) so a leaked rectangle guard after `resize` cannot divide by zero.
+- Store `probe::Slot::loc` (internal `__probe_count`) in a `OnceLock<&'static Location>` instead of casting an `AtomicUsize` back to `&Location`.
+
 ## [0.3.2] - 2026-09-08
 
 This release keeps the current sharded tracker and soundness fixes while

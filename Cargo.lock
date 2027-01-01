@@ -845,7 +845,7 @@ dependencies = [
 
 [[package]]
 name = "rav1d-disjoint-mut"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "aligned",
  "aligned-vec",
@@ -858,7 +858,7 @@ dependencies = [
 
 [[package]]
 name = "rav1d-safe"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "aligned",
  "archmage",
