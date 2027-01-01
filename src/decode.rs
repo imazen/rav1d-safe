@@ -18,6 +18,7 @@ use crate::include::dav1d::headers::Rav1dWarpedMotionParams;
 use crate::include::dav1d::headers::Rav1dWarpedMotionType;
 use crate::include::dav1d::headers::SgrIdx;
 use crate::include::dav1d::picture::Rav1dPicture;
+use crate::src::align::Aligned;
 use crate::src::align::AlignedVec64;
 use crate::src::c_arc::CArc;
 use crate::src::cdf::CdfMvComponent;
@@ -176,7 +177,6 @@ use crate::src::thread_task::rav1d_task_frame_init_with;
 use crate::src::warpmv::rav1d_find_affine_int;
 use crate::src::warpmv::rav1d_get_shear_params;
 use crate::src::warpmv::rav1d_set_affine_mv2d;
-use aligned::Aligned;
 #[allow(non_camel_case_types)]
 type ptrdiff_t = isize;
 use std::array;
@@ -953,7 +953,7 @@ fn splat_oneref_mv(
     bh4: usize,
 ) {
     let mode = inter.inter_mode;
-    let tmpl = Aligned(RefMvsBlock {
+    let tmpl = Aligned::new(RefMvsBlock {
         mv: RefMvsMvPair {
             mv: [inter.nd.one_d.mv[0], Mv::ZERO],
         },
@@ -980,7 +980,7 @@ fn splat_intrabc_mv(
     bw4: usize,
     bh4: usize,
 ) {
-    let tmpl = Aligned(RefMvsBlock {
+    let tmpl = Aligned::new(RefMvsBlock {
         mv: RefMvsMvPair {
             mv: [r#ref, Mv::ZERO],
         },
@@ -1003,7 +1003,7 @@ fn splat_tworef_mv(
 ) {
     assert!(bw4 >= 2 && bh4 >= 2);
     let mode = inter.inter_mode;
-    let tmpl = Aligned(RefMvsBlock {
+    let tmpl = Aligned::new(RefMvsBlock {
         mv: RefMvsMvPair {
             mv: inter.nd.one_d.mv,
         },
@@ -1025,7 +1025,7 @@ fn splat_intraref(
     bw4: usize,
     bh4: usize,
 ) {
-    let tmpl = Aligned(RefMvsBlock {
+    let tmpl = Aligned::new(RefMvsBlock {
         mv: RefMvsMvPair {
             mv: [Mv::INVALID, Mv::ZERO],
         },

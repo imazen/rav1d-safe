@@ -5249,7 +5249,7 @@ fn ipred_z1_16bpc_inner(
     };
 
     // Convert top_px to bytes for SIMD access
-    let top_bytes: &[u8] = zerocopy::IntoBytes::as_bytes(&top_px[..]);
+    let top_bytes: &[u8] = bytemuck::cast_slice(&top_px[..]);
     let top_bytes = top_bytes.flex();
 
     let rounding = _mm256_set1_epi32(32);
@@ -5534,7 +5534,7 @@ fn ipred_z2_16bpc_inner(
     edge_px[edge_tl] = rd(tl_pix);
 
     // Convert to bytes for SIMD access
-    let edge_bytes: &[u8] = zerocopy::IntoBytes::as_bytes(edge_px.as_slice());
+    let edge_bytes: &[u8] = bytemuck::cast_slice(edge_px.as_slice());
     let edge = edge_bytes.flex();
 
     let base_inc_x = 1 + upsample_above as usize;
@@ -6219,7 +6219,6 @@ pub fn intra_pred_dispatch<BD: BitDepth>(
     bd: BD,
 ) -> bool {
     use crate::include::common::bitdepth::BPC;
-    use zerocopy::IntoBytes;
 
     let Some(token) = crate::src::cpu::summon_avx2() else {
         return false;
@@ -6239,8 +6238,8 @@ pub fn intra_pred_dispatch<BD: BitDepth>(
     let h = height as usize;
     let bd_c = bd.into_c();
 
-    // Get byte-level views (safe via zerocopy IntoBytes)
-    let tl_bytes: &[u8] = topleft.as_bytes();
+    // Get byte-level views (safe via bytemuck)
+    let tl_bytes: &[u8] = bytemuck::cast_slice(topleft);
 
     dst.with_block_mut::<BD, _>(w, h, |dst_bytes, dst_base_bytes, byte_stride| {
         // Rebase `dst` to the block's contiguous hull, `(h-1)*|stride| + w`

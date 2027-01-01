@@ -66,8 +66,6 @@ use std::ffi::c_int;
 use std::ffi::c_uint;
 #[cfg(use_asm)]
 use std::slice;
-use zerocopy::FromBytes;
-use zerocopy::IntoBytes;
 
 use crate::src::enum_map::DefaultValue;
 
@@ -559,14 +557,12 @@ fn splat_dc<BD: BitDepth>(dst: &mut ReconDst<'_>, width: c_int, height: c_int, d
     let dc = dc.as_::<BD::Pixel>();
     if BD::BPC == BPC::BPC8 && width > 4 {
         dst.for_rows_mut::<BD, _>(width, height, |_, row| {
-            let row: &mut [[BD::Pixel; 8]] =
-                FromBytes::mut_from_bytes(IntoBytes::as_mut_bytes(row)).unwrap();
+            let row: &mut [[BD::Pixel; 8]] = bytemuck::cast_slice_mut(row);
             row.fill([dc; 8]);
         });
     } else {
         dst.for_rows_mut::<BD, _>(width, height, |_, row| {
-            let row: &mut [[BD::Pixel; 4]] =
-                FromBytes::mut_from_bytes(IntoBytes::as_mut_bytes(row)).unwrap();
+            let row: &mut [[BD::Pixel; 4]] = bytemuck::cast_slice_mut(row);
             row.fill([dc; 4]);
         });
     };

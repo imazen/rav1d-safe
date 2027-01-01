@@ -10,23 +10,37 @@
 ## summary
 #
 #   pub modules                                 1
-#   pub types (struct/enum/trait/alias)         7
-#   pub consts/statics                          1
+#   pub types (struct/enum/trait/alias)        13
+#   pub consts/statics                          4
 #   free functions                              1
-#   inherent methods                           19
-#   enum variants                              16
-#   trait roster entries (type × trait)        22
-#   auto-trait exceptions                       1
+#   inherent methods                           14
+#   enum variants                              10
+#   trait roster entries (type × trait)        76
+#   auto-trait-complete types                   5
+#   auto-trait exceptions                       2
 #
 # per-module pub lines:
-#   (root)                           19
-#   align                            14
-#   aligned                          10
+#   (root)                           16
+#   align                            25
 #   pic_buf                           2
 
-## items (45 lines)
+## items (43 lines)
 
 pub mod align
+#[repr(align(16))] pub struct align::A16
+#[repr(align(32))] pub struct align::A32
+#[repr(align(4))] pub struct align::A4
+#[repr(align(64))] pub struct align::A64
+#[repr(align(8))] pub struct align::A8
+#[repr(C)] pub struct align::Aligned<A, T: ?core::marker::Sized>
+pub const fn align::Aligned<A, T>::inner(&self) -> &T
+pub const fn align::Aligned<A, T>::inner_mut(&mut self) -> &mut T
+pub fn align::Aligned<A, T>::into_inner(self) -> T
+pub const fn align::Aligned<A, T>::new(T) -> Self
+pub unsafe fn align::Aligned<A, [V; N]>::as_mut_ptr(*mut Self) -> *mut V
+pub unsafe fn align::Aligned<A, [V; N]>::as_mut_slice(*mut Self) -> *mut [V]
+pub fn align::Aligned<A, [V; N]>::is_empty(&self) -> bool
+pub fn align::Aligned<A, [V; N]>::len(&self) -> usize
 pub struct align::AlignedVec64<T>(_)
 pub fn align::AlignedVec64<T>::new() -> Self
 pub fn align::AlignedVec64<T>::resize(&mut self, usize, T) where T: core::clone::Clone
@@ -37,51 +51,36 @@ pub fn align::AlignedVec64<T>::len(&self) -> usize
 pub trait align::ArrayDefault
 pub fn align::ArrayDefault::default() -> Self
 pub fn [T; N]::default() -> Self
-pub const fn align::aligned_inner<A, T: ?core::marker::Sized>(&aligned::Aligned<A, T>) -> &T
-pub type align::Align16<T> = aligned::Aligned<aligned::A16, T>
-pub type align::Align32<T> = aligned::Aligned<aligned::A32, T>
-pub type align::Align4<T> = aligned::Aligned<aligned::A4, T>
-pub type align::Align64<T> = aligned::Aligned<aligned::A64, T>
-pub type align::Align8<T> = aligned::Aligned<aligned::A8, T>
+pub const fn align::aligned_inner<A, T: ?core::marker::Sized>(&align::Aligned<A, T>) -> &T
+pub type align::Align16<T> = align::Aligned<align::A16, T>
+pub type align::Align32<T> = align::Aligned<align::A32, T>
+pub type align::Align4<T> = align::Aligned<align::A4, T>
+pub type align::Align64<T> = align::Aligned<align::A64, T>
+pub type align::Align8<T> = align::Aligned<align::A8, T>
 pub unsafe fn pic_buf::PicBuf::as_mut_ptr(*mut Self) -> *mut u8
 pub unsafe fn pic_buf::PicBuf::as_mut_slice(*mut Self) -> *mut [u8]
 pub fn pic_buf::PicBuf::is_empty(&self) -> bool
 pub fn pic_buf::PicBuf::len(&self) -> usize
+pub unsafe fn align::Aligned<A, [V; N]>::as_mut_ptr(*mut Self) -> *mut V
+pub unsafe fn align::Aligned<A, [V; N]>::as_mut_slice(*mut Self) -> *mut [V]
+pub fn align::Aligned<A, [V; N]>::is_empty(&self) -> bool
+pub fn align::Aligned<A, [V; N]>::len(&self) -> usize
 pub unsafe fn align::AlignedVec64<T>::as_mut_ptr(*mut Self) -> *mut T
 pub unsafe fn align::AlignedVec64<T>::as_mut_slice(*mut Self) -> *mut [T]
 pub fn align::AlignedVec64<T>::is_empty(&self) -> bool
 pub fn align::AlignedVec64<T>::len(&self) -> usize
-pub unsafe fn aligned::Aligned<aligned::A16, [V; N]>::as_mut_ptr(*mut Self) -> *mut V
-pub unsafe fn aligned::Aligned<aligned::A16, [V; N]>::as_mut_slice(*mut Self) -> *mut [V]
-pub fn aligned::Aligned<aligned::A16, [V; N]>::is_empty(&self) -> bool
-pub fn aligned::Aligned<aligned::A16, [V; N]>::len(&self) -> usize
-pub unsafe fn aligned::Aligned<aligned::A32, [V; N]>::as_mut_ptr(*mut Self) -> *mut V
-pub unsafe fn aligned::Aligned<aligned::A32, [V; N]>::as_mut_slice(*mut Self) -> *mut [V]
-pub fn aligned::Aligned<aligned::A32, [V; N]>::is_empty(&self) -> bool
-pub fn aligned::Aligned<aligned::A32, [V; N]>::len(&self) -> usize
-pub unsafe fn aligned::Aligned<aligned::A4, [V; N]>::as_mut_ptr(*mut Self) -> *mut V
-pub unsafe fn aligned::Aligned<aligned::A4, [V; N]>::as_mut_slice(*mut Self) -> *mut [V]
-pub fn aligned::Aligned<aligned::A4, [V; N]>::is_empty(&self) -> bool
-pub fn aligned::Aligned<aligned::A4, [V; N]>::len(&self) -> usize
-pub unsafe fn aligned::Aligned<aligned::A64, [V; N]>::as_mut_ptr(*mut Self) -> *mut V
-pub unsafe fn aligned::Aligned<aligned::A64, [V; N]>::as_mut_slice(*mut Self) -> *mut [V]
-pub fn aligned::Aligned<aligned::A64, [V; N]>::is_empty(&self) -> bool
-pub fn aligned::Aligned<aligned::A64, [V; N]>::len(&self) -> usize
-pub unsafe fn aligned::Aligned<aligned::A8, [V; N]>::as_mut_ptr(*mut Self) -> *mut V
-pub unsafe fn aligned::Aligned<aligned::A8, [V; N]>::as_mut_slice(*mut Self) -> *mut [V]
-pub fn aligned::Aligned<aligned::A8, [V; N]>::is_empty(&self) -> bool
-pub fn aligned::Aligned<aligned::A8, [V; N]>::len(&self) -> usize
 
-## trait impls (15 types)
+## trait impls (16 types)
 
 [T; N]: align::ArrayDefault
+align::A16: Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd
+align::A32: Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd
+align::A4: Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd
+align::A64: Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd
+align::A8: Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd
+align::Aligned<A, T>: AsMut<T>, AsRef<T>, Clone, Copy, Debug, Default, Deref, DerefMut, Eq, Hash, Ord, PartialEq, PartialOrd, align::ArrayDefault
+align::Aligned<A, [V; N]>: ExternalAsMutPtr
 align::AlignedVec64<T>: AsMut<[T]>, AsRef<[T]>, Default, Deref, DerefMut, ExternalAsMutPtr, Resizable, TryResizable
-aligned::Aligned<A, T>: align::ArrayDefault
-aligned::Aligned<aligned::A16, [V; N]>: ExternalAsMutPtr
-aligned::Aligned<aligned::A32, [V; N]>: ExternalAsMutPtr
-aligned::Aligned<aligned::A4, [V; N]>: ExternalAsMutPtr
-aligned::Aligned<aligned::A64, [V; N]>: ExternalAsMutPtr
-aligned::Aligned<aligned::A8, [V; N]>: ExternalAsMutPtr
 core::option::Option<T>: align::ArrayDefault
 i16: align::ArrayDefault
 i32: align::ArrayDefault
@@ -92,5 +91,6 @@ u8: align::ArrayDefault
 
 ## auto traits
 
-0 types implement all of: Freeze, RefUnwindSafe, Send, Sync, Unpin, UnwindSafe
+5 types implement all of: Freeze, RefUnwindSafe, Send, Sync, Unpin, UnwindSafe
+align::Aligned<A, T>: !Freeze !RefUnwindSafe !Send !Sync !Unpin !UnwindSafe
 align::AlignedVec64<T>: !Freeze !RefUnwindSafe !Send !Sync !Unpin !UnwindSafe

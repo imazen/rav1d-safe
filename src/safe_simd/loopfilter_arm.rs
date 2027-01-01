@@ -691,7 +691,6 @@ pub(crate) fn lf_compact_run_neon(
         return false;
     }
     use crate::include::common::bitdepth::BPC;
-    use zerocopy::FromBytes as _;
 
     // The AV1 widths: 4/8/16 on luma, 4/6 on chroma. Anything else would be a
     // caller bug, but fall back rather than mis-filter.
@@ -730,7 +729,7 @@ pub(crate) fn lf_compact_run_neon(
             lf_dispatch_u8(token, buf, base, is_v, n_lanes, &thr, wd);
         }
         BPC::BPC16 => {
-            let Ok(buf) = <[u16; LF_BLOCK_LEN]>::mut_from_bytes(scratch) else {
+            let Ok(buf) = bytemuck::try_from_bytes_mut::<[u16; LF_BLOCK_LEN]>(scratch) else {
                 return false;
             };
             lf_dispatch_u16(token, buf, base, is_v, n_lanes, &thr, wd);
@@ -835,7 +834,6 @@ pub(crate) fn lf_diff_span(
         return None;
     }
     use crate::include::common::bitdepth::BPC;
-    use zerocopy::FromBytes as _;
 
     debug_assert!(w <= LF_BW);
     let token = Arm64::summon()?;
@@ -846,8 +844,8 @@ pub(crate) fn lf_diff_span(
             Some(diff_span_u8(token, work, pristine, row, w))
         }
         BPC::BPC16 => {
-            let work = <[u16; LF_BLOCK_LEN]>::ref_from_bytes(work).ok()?;
-            let pristine = <[u16; LF_BLOCK_LEN]>::ref_from_bytes(pristine).ok()?;
+            let work = bytemuck::try_from_bytes::<[u16; LF_BLOCK_LEN]>(work).ok()?;
+            let pristine = bytemuck::try_from_bytes::<[u16; LF_BLOCK_LEN]>(pristine).ok()?;
             Some(diff_span_u16(token, work, pristine, row, w))
         }
     }

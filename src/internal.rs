@@ -92,10 +92,14 @@ use crate::src::thread_task::Rav1dTaskIndex;
 use crate::src::thread_task::Rav1dTasks;
 #[allow(non_camel_case_types)]
 type ptrdiff_t = isize;
+use crate::src::plain::mut_from_prefix;
+use crate::src::plain::ref_from_prefix;
 use crate::src::sync::Condvar;
 use crate::src::sync::Mutex;
 use crate::src::sync::RwLock;
 use crate::src::sync::RwLockReadGuard;
+use bytemuck::Pod;
+use bytemuck::Zeroable;
 use std::ffi::c_int;
 use std::ffi::c_uint;
 use std::mem;
@@ -108,11 +112,6 @@ use std::sync::atomic::AtomicI32;
 use std::sync::atomic::AtomicU8;
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering;
-use zerocopy::FromBytes;
-use zerocopy::FromZeros;
-use zerocopy::Immutable;
-use zerocopy::IntoBytes;
-use zerocopy::KnownLayout;
 
 #[derive(Default)]
 pub struct Rav1dDSPContext {
@@ -1255,43 +1254,37 @@ impl Atom for TileStateRef {
 pub const CF_LEN: usize = 32 * 32;
 
 /// Array of 32 * 32 coef elements (either `i16` or `i32`).
-#[derive(FromZeros)]
+#[derive(Zeroable)]
 #[repr(align(64))]
 pub struct Cf([i32; CF_LEN]);
 
 impl Cf {
     #[allow(unused)]
     pub fn select<BD: BitDepth>(&self) -> &[BD::Coef; CF_LEN] {
-        FromBytes::ref_from_prefix(IntoBytes::as_bytes(&self.0))
-            .unwrap()
-            .0
+        ref_from_prefix(bytemuck::bytes_of(&self.0))
     }
 
     pub fn select_mut<BD: BitDepth>(&mut self) -> &mut [BD::Coef; CF_LEN] {
-        FromBytes::mut_from_prefix(IntoBytes::as_mut_bytes(&mut self.0))
-            .unwrap()
-            .0
+        mut_from_prefix(bytemuck::bytes_of_mut(&mut self.0))
     }
 }
 
 /// 4D array of pixel elements (either `u8` or `u16`).
 ///
 /// Indices are `[2 a/l][32 bx/y4][3 plane][8 palette_idx]`.
-#[derive(FromZeros)]
+#[derive(Zeroable)]
 pub struct AlPal([u16; 8 * 3 * 32 * 2]);
 
 impl AlPal {
     pub fn select_mut<BD: BitDepth>(&mut self) -> &mut [[[[BD::Pixel; 8]; 3]; 32]; 2] {
-        FromBytes::mut_from_prefix(IntoBytes::as_mut_bytes(&mut self.0))
-            .unwrap()
-            .0
+        mut_from_prefix(bytemuck::bytes_of_mut(&mut self.0))
     }
 }
 
 pub const COMPINTER_LEN: usize = 128 * 128;
 pub const SEG_MASK_LEN: usize = 128 * 128;
 
-#[derive(FromBytes, IntoBytes, KnownLayout, Immutable)]
+#[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C, align(64))]
 pub struct ScratchCompinter {
     pub compinter: [[i16; COMPINTER_LEN]; 2],
@@ -1302,7 +1295,7 @@ pub struct ScratchCompinter {
 const SCRATCH_COMPINTER_SIZE: usize = mem::size_of::<ScratchCompinter>();
 pub const SCRATCH_LAP_LEN: usize = 128 * 32;
 
-#[derive(FromBytes, IntoBytes, KnownLayout, Immutable)]
+#[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C, align(64))]
 pub struct ScratchLapInter([u8; SCRATCH_COMPINTER_SIZE]);
 
@@ -1311,42 +1304,45 @@ impl ScratchLapInter {
     // build routes lap scratch through `pooled_scratch_component`.
     #[cfg(use_c_ffi)]
     pub fn lap_mut<BD: BitDepth>(&mut self) -> &mut [BD::Pixel; SCRATCH_LAP_LEN] {
-        FromBytes::mut_from_prefix(&mut self.0).unwrap().0
+        mut_from_prefix(&mut self.0)
     }
 
     pub fn inter_mut(&mut self) -> &mut ScratchCompinter {
-        FromBytes::mut_from_prefix(&mut self.0).unwrap().0
+        mut_from_prefix(&mut self.0)
     }
 }
 
 pub const EMU_EDGE_LEN: usize = 320 * (256 + 7);
 // stride=192 for non-SVC, or 320 for SVC
-#[derive(FromBytes, IntoBytes, KnownLayout, Immutable)]
+#[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C, align(64))]
 pub struct ScratchEmuEdge([u8; EMU_EDGE_LEN * 2]);
 
 impl ScratchEmuEdge {
     #[cfg(use_c_ffi)]
     pub fn buf_mut<BD: BitDepth>(&mut self) -> &mut [BD::Pixel; EMU_EDGE_LEN] {
-        FromBytes::mut_from_prefix(&mut self.0).unwrap().0
+        mut_from_prefix(&mut self.0)
     }
 }
 
-#[derive(FromBytes, IntoBytes, KnownLayout, Immutable)]
+// NOTE: ~250 KiB; `Copy` is derived only to satisfy `bytemuck::Pod` for
+// in-place prefix casts via `TaskContextScratch` (which is boxed and `!Copy`).
+// Never copy `ScratchInter` by value onto the stack.
+#[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 pub struct ScratchInter {
     pub lap_inter: ScratchLapInter,
     pub emu_edge: ScratchEmuEdge,
 }
 
-#[derive(FromBytes, IntoBytes, KnownLayout, Immutable)]
+#[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C, align(64))]
 pub struct ScratchPal {
     pub pal_order: [[u8; 8]; 64],
     pub pal_ctx: [u8; 64],
 }
 
-#[derive(FromBytes, IntoBytes, KnownLayout, Immutable)]
+#[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C, align(64))]
 pub struct ScratchLevelsPal([u8; 32 * 34]);
 
@@ -1356,83 +1352,81 @@ impl ScratchLevelsPal {
     }
 
     pub fn pal_mut(&mut self) -> &mut ScratchPal {
-        FromBytes::mut_from_prefix(&mut self.0).unwrap().0
+        mut_from_prefix(&mut self.0)
     }
 }
 
 pub const SCRATCH_INTER_INTRA_BUF_LEN: usize = 64 * 64;
 
-#[derive(Clone, Copy, FromBytes, IntoBytes, KnownLayout, Immutable)]
+#[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C, align(64))]
 pub struct ScratchInterIntraBuf([u16; SCRATCH_INTER_INTRA_BUF_LEN * 2]);
 
 impl ScratchInterIntraBuf {
     #[cfg(use_c_ffi)]
     pub fn buf_mut<BD: BitDepth>(&mut self) -> &mut [BD::Pixel; SCRATCH_INTER_INTRA_BUF_LEN] {
-        FromBytes::mut_from_prefix(IntoBytes::as_mut_bytes(&mut self.0))
-            .unwrap()
-            .0
+        mut_from_prefix(bytemuck::bytes_of_mut(&mut self.0))
     }
 }
 
 pub const SCRATCH_EDGE_LEN: usize = 257;
 
-#[derive(Clone, Copy, FromBytes, IntoBytes, KnownLayout, Immutable)]
+#[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C, align(64))]
 pub struct ScratchEdgeBuf([u8; SCRATCH_EDGE_LEN * 2 + 62]); // 257 Pixel elements + 62 padding bytes
 
 impl ScratchEdgeBuf {
     pub fn buf_mut<BD: BitDepth>(&mut self) -> &mut [BD::Pixel; SCRATCH_EDGE_LEN] {
-        FromBytes::mut_from_prefix(&mut self.0).unwrap().0
+        mut_from_prefix(&mut self.0)
     }
 }
 
-#[derive(Clone, Copy, FromBytes, IntoBytes, KnownLayout, Immutable)]
+#[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C, align(16))] // Over-aligned for 8bpc (needs to be `align(8)` for 8bpc, `align(16)` for 16bpc).
 pub struct ScratchPalBuf([u8; 8 * 3 * 2]); /* [3 plane][8 palette_idx] */
 
 impl ScratchPalBuf {
     pub fn buf<BD: BitDepth>(&self) -> &[[BD::Pixel; 8]; 3] {
-        FromBytes::ref_from_prefix(&self.0).unwrap().0
+        ref_from_prefix(&self.0)
     }
 
     pub fn buf_mut<BD: BitDepth>(&mut self) -> &mut [[BD::Pixel; 8]; 3] {
-        FromBytes::mut_from_prefix(&mut self.0).unwrap().0
+        mut_from_prefix(&mut self.0)
     }
 }
 
-#[derive(Clone, Copy, FromBytes, IntoBytes, KnownLayout, Immutable)]
+#[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 pub struct ScratchInterIntraEdgePal {
     pub interintra: ScratchInterIntraBuf,
     pub edge: ScratchEdgeBuf,
     pub pal: ScratchPalBuf,
 
-    /// For `IntoBytes`, so there's no implicit padding.
+    /// For `Pod`, so there's no implicit padding.
     _padding: [u8; 16],
 }
 
 pub const SCRATCH_AC_TXTP_LEN: usize = 32 * 32;
 
-#[derive(Clone, Copy, FromBytes, IntoBytes, KnownLayout, Immutable)]
+#[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C, align(64))]
 pub struct ScratchAcTxtpMap([u8; SCRATCH_AC_TXTP_LEN * 2]);
 
 impl ScratchAcTxtpMap {
     pub fn ac_mut(&mut self) -> &mut [i16; SCRATCH_AC_TXTP_LEN] {
-        FromBytes::mut_from_prefix(&mut self.0).unwrap().0
+        mut_from_prefix(&mut self.0)
     }
 
     pub fn txtp_map(&self) -> &[TxfmType; SCRATCH_AC_TXTP_LEN] {
-        FromBytes::ref_from_prefix(&self.0).unwrap().0
+        ref_from_prefix(&self.0)
     }
 
     pub fn txtp_map_mut(&mut self) -> &mut [TxfmType; SCRATCH_AC_TXTP_LEN] {
-        FromBytes::mut_from_prefix(&mut self.0).unwrap().0
+        mut_from_prefix(&mut self.0)
     }
 }
 
-#[derive(FromBytes, IntoBytes, KnownLayout, Immutable)]
+#[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
 pub struct ScratchInterIntra {
     pub levels_pal: ScratchLevelsPal,
@@ -1449,10 +1443,10 @@ const SCRATCH_SIZE: usize = mem::size_of::<ScratchInter>();
 // alignment AS A TYPE PROPERTY. While this lived inline in
 // `Rav1dTaskContext` the alignment held incidentally via field offset;
 // as a `Box` payload the type's own alignment is all the allocator
-// honors (zerocopy `new_box_zeroed` uses `Layout::new::<Self>()`), and
-// the casts fail with `AlignmentError` without it. The asserts pin the
+// honors (`try_zeroed_box` uses `Layout::new::<Self>()`), and
+// the casts fail with an alignment error without it. The asserts pin the
 // requirement to the actual view types.
-#[derive(FromZeros)]
+#[derive(Zeroable)]
 #[repr(C, align(64))]
 pub struct TaskContextScratch([u8; SCRATCH_SIZE]);
 
@@ -1493,15 +1487,15 @@ const _: () = {
 
 impl TaskContextScratch {
     pub fn inter_mut(&mut self) -> &mut ScratchInter {
-        FromBytes::mut_from_prefix(&mut self.0).unwrap().0
+        mut_from_prefix(&mut self.0)
     }
 
     pub fn inter_intra(&self) -> &ScratchInterIntra {
-        FromBytes::ref_from_prefix(&self.0).unwrap().0
+        ref_from_prefix(&self.0)
     }
 
     pub fn inter_intra_mut(&mut self) -> &mut ScratchInterIntra {
-        FromBytes::mut_from_prefix(&mut self.0).unwrap().0
+        mut_from_prefix(&mut self.0)
     }
 }
 
@@ -1554,7 +1548,7 @@ pub(crate) struct Rav1dTaskContext {
     /// that never construct it, and every worker thread parked ~250 KB of
     /// its stack for its lifetime (issue #15). One zeroed heap allocation
     /// (mmap-class; no small-object fragmentation) built directly in
-    /// place by zerocopy — no stack temporary exists at any point.
+    /// place by bytemuck — no stack temporary exists at any point.
     pub scratch: Box<TaskContextScratch>,
 
     /// This worker's own reconstruction band — see
@@ -1587,10 +1581,10 @@ impl Rav1dTaskContext {
             l: Default::default(),
             a: Default::default(),
             rt: Default::default(),
-            cf: FromZeros::new_zeroed(),
-            al_pal: FromZeros::new_zeroed(),
+            cf: Zeroable::zeroed(),
+            al_pal: Zeroable::zeroed(),
             pal_sz_uv: Default::default(),
-            scratch: TaskContextScratch::new_box_zeroed()
+            scratch: bytemuck::allocation::try_zeroed_box::<TaskContextScratch>()
                 .expect("OOM allocating 250 KB task-context scratch"),
             recon_band: Default::default(),
             warpmv: Default::default(),

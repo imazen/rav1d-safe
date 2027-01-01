@@ -3,6 +3,7 @@ use crate::include::common::intops::clip;
 use crate::src::align::Align8;
 use crate::src::align::Align16;
 use crate::src::align::ArrayDefault;
+use bytemuck::Pod;
 use std::ffi::c_int;
 use std::ffi::c_uint;
 use std::ffi::c_void;
@@ -14,8 +15,6 @@ use std::ops::Div;
 use std::ops::Mul;
 use std::ops::Rem;
 use std::ops::Shr;
-use zerocopy::FromBytes;
-use zerocopy::IntoBytes;
 
 pub trait FromPrimitive<T> {
     fn from_prim(t: T) -> Self;
@@ -152,10 +151,7 @@ pub trait BitDepth: Clone + Copy {
         + ToPrimitive<i16>
         + ToPrimitive<c_int>
         + ToPrimitive<c_uint>
-        + FromBytes
-        + IntoBytes
-        + zerocopy::KnownLayout
-        + zerocopy::Immutable;
+        + Pod;
 
     type AlignPixelX8: Copy;
 
@@ -169,10 +165,7 @@ pub trait BitDepth: Clone + Copy {
         + ToPrimitive<c_int>
         + ToPrimitive<c_uint>
         + Add<Output = Self::Coef>
-        + FromBytes
-        + IntoBytes
-        + zerocopy::KnownLayout
-        + zerocopy::Immutable
+        + Pod
         + Display;
 
     type Entry: Copy
@@ -181,10 +174,7 @@ pub trait BitDepth: Clone + Copy {
         + FromPrimitive<i16>
         + FromPrimitive<c_int>
         + ToPrimitive<c_int>
-        + IntoBytes
-        + FromBytes
-        + zerocopy::KnownLayout
-        + zerocopy::Immutable;
+        + Pod;
 
     type Scaling: AsRef<[u8]> + AsMut<[u8]> + ArrayDefault + Copy;
     const SCALING_BITS: usize;

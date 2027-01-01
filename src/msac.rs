@@ -454,9 +454,10 @@ fn update_cdf3_v1(
     count: u16,
 ) {
     use core::arch::x86_64::*;
-    use zerocopy::IntoBytes;
 
-    let p = _mm_cvtsi64_si128(i64::from_ne_bytes(cdf.as_bytes().try_into().unwrap()));
+    let p = _mm_cvtsi64_si128(i64::from_ne_bytes(
+        bytemuck::bytes_of(cdf).try_into().unwrap(),
+    ));
     let below = _mm_cmpgt_epi16(
         _mm_set1_epi16(val as i16),
         _mm_setr_epi16(0, 1, 2, 3, 4, 5, 6, 7),
@@ -471,8 +472,7 @@ fn update_cdf3_v1(
     // The count is the fourth lane. Replacing it before the sole store also
     // leaves every byte after the four-entry CDF untouched.
     let updated = _mm_insert_epi16::<3>(updated, i32::from(count + u16::from(count < 32)));
-    cdf.as_mut_bytes()
-        .copy_from_slice(&_mm_cvtsi128_si64(updated).to_ne_bytes());
+    bytemuck::bytes_of_mut(cdf).copy_from_slice(&_mm_cvtsi128_si64(updated).to_ne_bytes());
 }
 
 #[inline]

@@ -724,9 +724,7 @@ fn itxfm_dispatch_16bpc(
     // For 16bpc, BD::Coef = i32. The dispatch receives coeff reinterpreted as [i16],
     // but the actual data is [i32] (each i32 = two consecutive i16s in memory).
     // Reinterpret back to [i32] so functions can read full 32-bit coefficients.
-    let coeff: &mut [i32] =
-        zerocopy::FromBytes::mut_from_bytes(zerocopy::IntoBytes::as_mut_bytes(coeff_i16))
-            .expect("coeff alignment/size mismatch for i32 reinterpretation");
+    let coeff: &mut [i32] = bytemuck::cast_slice_mut(coeff_i16);
 
     let txfm = match TxfmSize::from_repr(tx_size) {
         Some(t) => t,
@@ -1061,8 +1059,6 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
     eob: i32,
     bd: BD,
 ) -> bool {
-    use zerocopy::IntoBytes;
-
     #[cfg(not(target_arch = "x86_64"))]
     {
         let _ = (tx_size, tx_type, &dst, &coeff, eob, &bd);
@@ -1082,9 +1078,8 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
         let (w, h) = txfm.to_wh();
         let bd_c = bd.into_c();
 
-        // Reinterpret coeff as &mut [i16] (safe via zerocopy)
-        let coeff_i16: &mut [i16] = zerocopy::FromBytes::mut_from_bytes(coeff.as_mut_bytes())
-            .expect("coeff alignment/size mismatch for i16 reinterpretation");
+        // Reinterpret coeff as &mut [i16] (safe via bytemuck)
+        let coeff_i16: &mut [i16] = bytemuck::cast_slice_mut(coeff);
 
         dst.with_block_mut::<BD, _>(w, h, |bytes, offset, stride| match BD::BPC {
             BPC::BPC8 => itxfm_dispatch_8bpc(
@@ -1100,8 +1095,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
                 bd_c,
             ),
             BPC::BPC16 => {
-                let dst_u16: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(&mut bytes[..])
-                    .expect("dst alignment/size mismatch for u16 reinterpretation");
+                let dst_u16: &mut [u16] = bytemuck::cast_slice_mut(&mut bytes[..]);
                 itxfm_dispatch_16bpc(
                     token,
                     tx_size,
@@ -1136,7 +1130,6 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
     use crate::src::levels::TxfmSize;
     use crate::src::safe_simd::pixel_access::Flex;
     use archmage::Desktop64;
-    use zerocopy::IntoBytes;
 
     let Some(_token) = crate::src::cpu::summon_avx2() else {
         return false;
@@ -1151,7 +1144,8 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
         .as_pic()
         .expect("owned recon band is never armed under `c-ffi`/`asm`");
     let (mut dst_guard, _dst_base) = dst.strided_slice_mut::<BD>(w, h);
-    let dst_ptr: *mut DynPixel = dst_guard.as_mut_bytes().as_mut_ptr() as *mut DynPixel;
+    let dst_ptr: *mut DynPixel =
+        bytemuck::cast_slice_mut::<_, u8>(&mut dst_guard).as_mut_ptr() as *mut DynPixel;
     let dst_stride = dst.stride();
     let coeff_len = coeff.len() as u16;
     let coeff_ptr = coeff.as_mut_ptr().cast();

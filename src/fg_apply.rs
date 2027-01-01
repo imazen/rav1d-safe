@@ -5,12 +5,12 @@ use crate::include::common::bitdepth::BitDepth;
 use crate::include::dav1d::headers::Rav1dMatrixCoefficients;
 use crate::include::dav1d::headers::Rav1dPixelLayout;
 use crate::include::dav1d::picture::Rav1dPicture;
+use crate::src::align::Aligned;
 use crate::src::align::ArrayDefault;
 use crate::src::filmgrain::FG_BLOCK_SIZE;
 use crate::src::filmgrain::Rav1dFilmGrainDSPContext;
 use crate::src::internal::GrainBD;
 use crate::src::strided::Strided as _;
-use aligned::Aligned;
 use std::cmp;
 
 fn generate_scaling<BD: BitDepth>(bd: BD, points: &[[u8; 2]]) -> BD::Scaling {
@@ -98,15 +98,15 @@ pub(crate) fn rav1d_prep_grain<BD: BitDepth>(
 
     // Generate scaling LUTs as needed
     let bd = BD::from_c((1 << r#in.p.bpc) - 1);
-    scaling[0] = Aligned(generate_scaling::<BD>(
+    scaling[0] = Aligned::new(generate_scaling::<BD>(
         bd,
         &data.y_points[..data.num_y_points as usize],
     ));
-    scaling[1] = Aligned(generate_scaling::<BD>(
+    scaling[1] = Aligned::new(generate_scaling::<BD>(
         bd,
         &data.uv_points[0][..data.num_uv_points[0] as usize],
     ));
-    scaling[2] = Aligned(generate_scaling::<BD>(
+    scaling[2] = Aligned::new(generate_scaling::<BD>(
         bd,
         &data.uv_points[1][..data.num_uv_points[1] as usize],
     ));

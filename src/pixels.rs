@@ -24,7 +24,7 @@ pub trait Pixels {
 
     /// Absolute ptr to `BitDepth::Pixel`s.
     fn as_mut_ptr<BD: BitDepth>(&self) -> *mut BD::Pixel {
-        // SAFETY: Transmutation is safe because we verify this with `zerocopy` in `Self::slice`.
+        // SAFETY: Transmutation is safe because we verify this with `bytemuck` in `Self::slice`.
         self.as_byte_mut_ptr().cast()
     }
 

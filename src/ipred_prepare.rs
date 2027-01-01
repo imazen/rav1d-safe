@@ -314,8 +314,7 @@ pub fn rav1d_prepare_intra_edges<BD: BitDepth>(
             let col_pic = dst.at(-1);
             let pixel_size = core::mem::size_of::<BD::Pixel>();
             col_pic.with_block::<BD, _>(1, px_have, |bytes, offset, stride| {
-                let pixels: &[BD::Pixel] = zerocopy::FromBytes::ref_from_bytes(bytes)
-                    .expect("bytes pixel reinterpretation");
+                let pixels: &[BD::Pixel] = bytemuck::cast_slice(bytes);
                 // Strided column read + reversed store. Pre-slicing `pixels`
                 // to the exact touched range lets the bounds check hoist out
                 // of the loop; the write cursor just walks backwards.
@@ -359,8 +358,7 @@ pub fn rav1d_prepare_intra_edges<BD: BitDepth>(
                 let col_pic = dst.at(sz as isize * stride - 1);
                 let pixel_size = core::mem::size_of::<BD::Pixel>();
                 col_pic.with_block::<BD, _>(1, px_have, |bytes, offset, stride| {
-                    let pixels: &[BD::Pixel] = zerocopy::FromBytes::ref_from_bytes(bytes)
-                        .expect("bytes pixel reinterpretation");
+                    let pixels: &[BD::Pixel] = bytemuck::cast_slice(bytes);
                     let stride_px = stride as usize / pixel_size;
                     let start = offset as usize / pixel_size;
                     if px_have != 0 {

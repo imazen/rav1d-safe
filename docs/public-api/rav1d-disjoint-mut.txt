@@ -6,7 +6,7 @@
 # impls omitted; re-export duplicates annotated `[also: path]`.
 # DO NOT EDIT BY HAND — commit regenerated changes with the code.
 #
-# files: rav1d-disjoint-mut.txt 141 lines (supported surface) | rav1d-disjoint-mut.features.txt 62 added (features: aligned,instrument,pic-buf,std,untracked) | rav1d-disjoint-mut.internal.txt 24 lines (33 hidden + 0 excluded-feature)
+# files: rav1d-disjoint-mut.txt 141 lines (supported surface) | rav1d-disjoint-mut.features.txt 62 added (features: aligned,instrument,pic-buf,std,untracked) | rav1d-disjoint-mut.internal.txt 30 lines (39 hidden + 0 excluded-feature)
 
 ## summary
 #
@@ -51,12 +51,12 @@ pub fn DisjointMut<T>::resize(&mut self, usize, <T as Resizable>::Value)
 pub fn DisjointMut<T>::resize_with<F>(&mut self, usize, F) where F: core::ops::function::FnMut() -> <T as ResizableWith>::Item, T: ResizableWith
 pub fn DisjointMut<T>::try_resize(&mut self, usize, <T as TryResizable>::Value) -> core::result::Result<(), alloc::collections::TryReserveError>
 pub fn DisjointMut<T>::try_resize_with<F>(&mut self, usize, F) -> core::result::Result<(), alloc::collections::TryReserveError> where F: core::ops::function::FnMut() -> <T as TryResizableWith>::Item, T: TryResizableWith
-pub fn DisjointMut<T>::element_as<'a, V>(&'a self, usize) -> DisjointImmutGuard<'a, T, V> where V: zerocopy::FromBytes + zerocopy::KnownLayout + zerocopy::Immutable
-pub fn DisjointMut<T>::mut_element_as<'a, V>(&'a self, usize) -> DisjointMutGuard<'a, T, V> where V: zerocopy::IntoBytes + zerocopy::FromBytes + zerocopy::KnownLayout
-pub fn DisjointMut<T>::mut_slice_as<'a, I, V>(&'a self, I) -> DisjointMutGuard<'a, T, [V]> where I: SliceBounds, V: zerocopy::IntoBytes + zerocopy::FromBytes + zerocopy::KnownLayout
-pub fn DisjointMut<T>::slice_as<'a, I, V>(&'a self, I) -> DisjointImmutGuard<'a, T, [V]> where I: SliceBounds, V: zerocopy::FromBytes + zerocopy::KnownLayout + zerocopy::Immutable
-pub fn DisjointMut<T>::index_rect_as<'a, V>(&'a self, usize, usize, usize, isize) -> core::option::Option<DisjointImmutRectGuard<'a, T, V>> where V: zerocopy::FromBytes + zerocopy::KnownLayout + zerocopy::Immutable
-pub fn DisjointMut<T>::index_rect_mut_as<'a, V>(&'a self, usize, usize, usize, isize) -> core::option::Option<DisjointMutRectGuard<'a, T, V>> where V: zerocopy::FromBytes + zerocopy::IntoBytes + zerocopy::KnownLayout + zerocopy::Immutable
+pub fn DisjointMut<T>::element_as<'a, V>(&'a self, usize) -> DisjointImmutGuard<'a, T, V> where V: bytemuck::anybitpattern::AnyBitPattern
+pub fn DisjointMut<T>::mut_element_as<'a, V>(&'a self, usize) -> DisjointMutGuard<'a, T, V> where V: bytemuck::anybitpattern::AnyBitPattern + bytemuck::no_uninit::NoUninit
+pub fn DisjointMut<T>::mut_slice_as<'a, I, V>(&'a self, I) -> DisjointMutGuard<'a, T, [V]> where I: SliceBounds, V: bytemuck::anybitpattern::AnyBitPattern + bytemuck::no_uninit::NoUninit
+pub fn DisjointMut<T>::slice_as<'a, I, V>(&'a self, I) -> DisjointImmutGuard<'a, T, [V]> where I: SliceBounds, V: bytemuck::anybitpattern::AnyBitPattern
+pub fn DisjointMut<T>::index_rect_as<'a, V>(&'a self, usize, usize, usize, isize) -> core::option::Option<DisjointImmutRectGuard<'a, T, V>> where V: bytemuck::anybitpattern::AnyBitPattern
+pub fn DisjointMut<T>::index_rect_mut_as<'a, V>(&'a self, usize, usize, usize, isize) -> core::option::Option<DisjointMutRectGuard<'a, T, V>> where V: bytemuck::anybitpattern::AnyBitPattern + bytemuck::no_uninit::NoUninit
 pub unsafe const fn DisjointMut<T>::dangerously_unchecked(T) -> Self
 pub fn DisjointMut<T>::into_inner(self) -> T
 pub const fn DisjointMut<T>::new(T) -> Self
@@ -113,7 +113,7 @@ pub unsafe fn ExternalAsMutPtr::as_mut_ptr(*mut Self) -> *mut Self::Target
 pub unsafe fn ExternalAsMutPtr::as_mut_slice(*mut Self) -> *mut [Self::Target]
 pub fn ExternalAsMutPtr::is_empty(&self) -> bool
 pub fn ExternalAsMutPtr::len(&self) -> usize
-pub trait PlainData: core::marker::Copy + zerocopy::FromBytes
+pub trait PlainData: core::marker::Copy + bytemuck::anybitpattern::AnyBitPattern
 pub trait Resizable
 pub type Resizable::Value
 pub fn Resizable::resize(&mut self, usize, Self::Value)

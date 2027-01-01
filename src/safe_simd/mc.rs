@@ -372,7 +372,7 @@ fn avg_16bpc_avx2_safe(
         // dst is bytes, but we write u16 pixels — each pixel is 2 bytes
         let dst_row_bytes = &mut dst[row * dst_stride..][..w * 2];
         // Reinterpret as u16 slice
-        let dst_row: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(dst_row_bytes).unwrap();
+        let dst_row: &mut [u16] = bytemuck::cast_slice_mut(dst_row_bytes);
 
         let mut col = 0usize;
 
@@ -481,7 +481,7 @@ fn avg_16bpc_avx512_safe(
         let tmp1_row = &tmp1[row * w..][..w];
         let tmp2_row = &tmp2[row * w..][..w];
         let dst_row_bytes = &mut dst[row * dst_stride..][..w * 2];
-        let dst_row: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(dst_row_bytes).unwrap();
+        let dst_row: &mut [u16] = bytemuck::cast_slice_mut(dst_row_bytes);
 
         let mut col = 0usize;
 
@@ -853,7 +853,7 @@ fn w_avg_16bpc_avx2_safe(
         let tmp1_row = &tmp1[row * w..][..w];
         let tmp2_row = &tmp2[row * w..][..w];
         let dst_row_bytes = &mut dst[row * dst_stride..][..w * 2];
-        let dst_row: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(dst_row_bytes).unwrap();
+        let dst_row: &mut [u16] = bytemuck::cast_slice_mut(dst_row_bytes);
 
         let mut col = 0usize;
 
@@ -975,7 +975,7 @@ fn w_avg_16bpc_avx512_safe(
         let tmp1_row = &tmp1[row * w..][..w];
         let tmp2_row = &tmp2[row * w..][..w];
         let dst_row_bytes = &mut dst[row * dst_stride..][..w * 2];
-        let dst_row: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(dst_row_bytes).unwrap();
+        let dst_row: &mut [u16] = bytemuck::cast_slice_mut(dst_row_bytes);
 
         let mut col = 0usize;
 
@@ -1361,7 +1361,7 @@ fn mask_16bpc_avx512_safe(
         let tmp2_row = &tmp2[row * w..][..w];
         let mask_row = &mask[row * w..][..w];
         let dst_row_bytes = &mut dst[row * dst_stride..][..w * 2];
-        let dst_row: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(dst_row_bytes).unwrap();
+        let dst_row: &mut [u16] = bytemuck::cast_slice_mut(dst_row_bytes);
 
         let mut col = 0usize;
 
@@ -1485,7 +1485,7 @@ fn mask_16bpc_avx2_safe(
         let tmp2_row = &tmp2[row * w..][..w];
         let mask_row = &mask[row * w..][..w];
         let dst_row_bytes = &mut dst[row * dst_stride..][..w * 2];
-        let dst_row: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(dst_row_bytes).unwrap();
+        let dst_row: &mut [u16] = bytemuck::cast_slice_mut(dst_row_bytes);
 
         let mut col = 0usize;
 
@@ -1734,10 +1734,9 @@ fn blend_16bpc_avx2_safe(
 
     for row in 0..h {
         let dst_row_bytes = &mut dst[row * dst_stride..][..w * 2];
-        let dst_row: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(dst_row_bytes).unwrap();
+        let dst_row: &mut [u16] = bytemuck::cast_slice_mut(dst_row_bytes);
         let tmp_row_bytes = &tmp[row * w * 2..][..w * 2];
-        let tmp_row: &[u16] =
-            <[u16] as zerocopy::FromBytes>::ref_from_bytes(tmp_row_bytes).unwrap();
+        let tmp_row: &[u16] = bytemuck::cast_slice(tmp_row_bytes);
         let mask_row = &mask[row * w..][..w];
 
         let mut col = 0usize;
@@ -2070,11 +2069,10 @@ fn blend_v_16bpc_avx2_safe(
 
     for row in 0..h {
         let dst_row_bytes = &mut dst[row * dst_stride..][..w_eff * 2];
-        let dst_row: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(dst_row_bytes).unwrap();
+        let dst_row: &mut [u16] = bytemuck::cast_slice_mut(dst_row_bytes);
         // tmp uses full w stride
         let tmp_row_bytes = &tmp[row * w * 2..][..w_eff * 2];
-        let tmp_row: &[u16] =
-            <[u16] as zerocopy::FromBytes>::ref_from_bytes(tmp_row_bytes).unwrap();
+        let tmp_row: &[u16] = bytemuck::cast_slice(tmp_row_bytes);
 
         let mut col = 0usize;
 
@@ -2164,10 +2162,9 @@ fn blend_h_16bpc_avx2_safe(
 
     for row in 0..h_eff {
         let dst_row_bytes = &mut dst[row * dst_stride..][..w * 2];
-        let dst_row: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(dst_row_bytes).unwrap();
+        let dst_row: &mut [u16] = bytemuck::cast_slice_mut(dst_row_bytes);
         let tmp_row_bytes = &tmp[row * w * 2..][..w * 2];
-        let tmp_row: &[u16] =
-            <[u16] as zerocopy::FromBytes>::ref_from_bytes(tmp_row_bytes).unwrap();
+        let tmp_row: &[u16] = bytemuck::cast_slice(tmp_row_bytes);
         let m = obmc_mask[row] as u32;
 
         let mask_32 = _mm256_set1_epi32(m as i32);
@@ -11240,7 +11237,7 @@ fn w_mask_16bpc_avx2_safe_impl<const SS_HOR: bool, const SS_VER: bool>(
         let tmp2_row = &tmp2[row_offset..][..w];
         // dst is bytes, but we write u16 pixels — each pixel is 2 bytes
         let dst_row_bytes = &mut dst[row_h * dst_stride..][..w * 2];
-        let dst_row: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(dst_row_bytes).unwrap();
+        let dst_row: &mut [u16] = bytemuck::cast_slice_mut(dst_row_bytes);
 
         let mut x = 0;
 
@@ -13544,8 +13541,7 @@ pub fn blend_dispatch<BD: BitDepth>(
     let Some(_token) = crate::src::cpu::summon_avx2() else {
         return false;
     };
-    use zerocopy::IntoBytes;
-    let tmp_bytes = tmp.as_bytes();
+    let tmp_bytes: &[u8] = bytemuck::cast_slice(tmp);
     crate::include::dav1d::picture::with_pixel_guard_mut::<BD, _>(
         &dst,
         w as usize,
@@ -13607,8 +13603,7 @@ pub fn blend_dir_dispatch<BD: BitDepth>(
     let Some(_token) = crate::src::cpu::summon_avx2() else {
         return false;
     };
-    use zerocopy::IntoBytes;
-    let tmp_bytes = tmp.as_bytes();
+    let tmp_bytes: &[u8] = bytemuck::cast_slice(tmp);
     crate::include::dav1d::picture::with_pixel_guard_mut::<BD, _>(
         &dst,
         w as usize,
@@ -14041,7 +14036,6 @@ pub(crate) fn mc_put_dispatch_inner<BD: BitDepth>(
     bd: BD,
 ) -> bool {
     use crate::include::common::bitdepth::BPC;
-    use zerocopy::IntoBytes;
     let Some(token) = crate::src::cpu::summon_avx2() else {
         return false;
     };
@@ -14054,7 +14048,7 @@ pub(crate) fn mc_put_dispatch_inner<BD: BitDepth>(
             match filter {
                 Filter2d::Bilinear => {
                     // Bilinear reads logical rows zero and one; preserve the signed-row origin.
-                    let src_bytes = src_guard.as_bytes();
+                    let src_bytes: &[u8] = bytemuck::cast_slice(&src_guard);
                     put_bilin_8bpc_dispatch_inner(
                         token,
                         dst_bytes,
@@ -14071,7 +14065,7 @@ pub(crate) fn mc_put_dispatch_inner<BD: BitDepth>(
                 }
                 _ => {
                     // 8-tap needs preceding taps; pass the bounded window and its origin
-                    let src_bytes = src_guard.as_bytes();
+                    let src_bytes: &[u8] = bytemuck::cast_slice(&src_guard);
                     let (h_filter, v_filter) = filter.hv();
                     put_8tap_8bpc_dispatch_inner(
                         token,
@@ -14092,20 +14086,13 @@ pub(crate) fn mc_put_dispatch_inner<BD: BitDepth>(
             }
         }
         BPC::BPC16 => {
-            #[allow(deprecated, reason = "Legacy zerocopy slice adapters")]
-            let dst_u16: &mut [u16] = zerocopy::Ref::<_, [u16]>::new_slice(dst_bytes)
-                .expect("u16 alignment")
-                .into_mut_slice();
+            let dst_u16: &mut [u16] = bytemuck::cast_slice_mut(dst_bytes);
             let (src_guard, src_base) = reference::filter_guard::<BD>(src, filter, w, h, mx, my);
             let bd_c = bd.into_c();
             match filter {
                 Filter2d::Bilinear => {
                     // Bilinear reads logical rows zero and one; preserve the signed-row origin.
-                    let src_bytes = src_guard.as_bytes();
-                    #[allow(deprecated, reason = "Legacy zerocopy slice adapters")]
-                    let src_u16_bilin: &[u16] = zerocopy::Ref::<_, [u16]>::new_slice(src_bytes)
-                        .expect("u16 alignment")
-                        .into_slice();
+                    let src_u16_bilin: &[u16] = bytemuck::cast_slice(&src_guard);
                     if let Some(t512) = crate::src::cpu::summon_avx512() {
                         put_bilin_16bpc_avx512_impl_inner(
                             t512,
@@ -14140,11 +14127,7 @@ pub(crate) fn mc_put_dispatch_inner<BD: BitDepth>(
                 }
                 _ => {
                     // 8-tap needs preceding taps; pass the bounded window and its origin
-                    let src_all_bytes = src_guard.as_bytes();
-                    #[allow(deprecated, reason = "Legacy zerocopy slice adapters")]
-                    let src_u16: &[u16] = zerocopy::Ref::<_, [u16]>::new_slice(src_all_bytes)
-                        .expect("u16 alignment")
-                        .into_slice();
+                    let src_u16: &[u16] = bytemuck::cast_slice(&src_guard);
                     let (h_filter, v_filter) = filter.hv();
                     put_8tap_16bpc_dispatch_inner(
                         token,
@@ -14197,7 +14180,6 @@ pub fn mct_prep_dispatch<BD: BitDepth>(
     bd: BD,
 ) -> bool {
     use crate::include::common::bitdepth::BPC;
-    use zerocopy::IntoBytes;
     let Some(token) = crate::src::cpu::summon_avx2() else {
         return false;
     };
@@ -14209,7 +14191,7 @@ pub fn mct_prep_dispatch<BD: BitDepth>(
             match filter {
                 Filter2d::Bilinear => {
                     // Bilinear reads logical rows zero and one; preserve the signed-row origin.
-                    let src_bytes = src_guard.as_bytes();
+                    let src_bytes: &[u8] = bytemuck::cast_slice(&src_guard);
                     prep_bilin_8bpc_dispatch_inner(
                         token,
                         tmp,
@@ -14224,7 +14206,7 @@ pub fn mct_prep_dispatch<BD: BitDepth>(
                 }
                 _ => {
                     // 8-tap needs preceding taps; pass the bounded window and its origin
-                    let src_bytes = src_guard.as_bytes();
+                    let src_bytes: &[u8] = bytemuck::cast_slice(&src_guard);
                     let (h_filter, v_filter) = filter.hv();
                     prep_8tap_8bpc_dispatch_inner(
                         token,
@@ -14254,11 +14236,7 @@ pub fn mct_prep_dispatch<BD: BitDepth>(
             match filter {
                 Filter2d::Bilinear => {
                     // Bilinear reads logical rows zero and one; preserve the signed-row origin.
-                    let src_bytes = src_guard.as_bytes();
-                    #[allow(deprecated, reason = "Legacy zerocopy slice adapters")]
-                    let src_u16_bilin: &[u16] = zerocopy::Ref::<_, [u16]>::new_slice(src_bytes)
-                        .expect("u16 alignment")
-                        .into_slice();
+                    let src_u16_bilin: &[u16] = bytemuck::cast_slice(&src_guard);
                     if let Some(t512) = crate::src::cpu::summon_avx512() {
                         prep_bilin_16bpc_avx512_impl_inner(
                             t512,
@@ -14289,11 +14267,7 @@ pub fn mct_prep_dispatch<BD: BitDepth>(
                 }
                 _ => {
                     // 8-tap needs preceding taps; pass the bounded window and its origin
-                    let src_all_bytes = src_guard.as_bytes();
-                    #[allow(deprecated, reason = "Legacy zerocopy slice adapters")]
-                    let src_u16: &[u16] = zerocopy::Ref::<_, [u16]>::new_slice(src_all_bytes)
-                        .expect("u16 alignment")
-                        .into_slice();
+                    let src_u16: &[u16] = bytemuck::cast_slice(&src_guard);
                     let (h_filter, v_filter) = filter.hv();
                     prep_8tap_16bpc_dispatch_inner(
                         token, tmp, src_u16, src_base, src_stride, w, h, mx, my, bd_c, h_filter,
@@ -14776,7 +14750,6 @@ pub fn warp8x8_dispatch<BD: BitDepth>(
     bd: BD,
 ) -> bool {
     use crate::include::common::bitdepth::{AsPrimitive, BPC};
-    use zerocopy::IntoBytes;
 
     let Some(token) = crate::src::cpu::summon_avx2() else {
         return false;
@@ -14791,7 +14764,7 @@ pub fn warp8x8_dispatch<BD: BitDepth>(
     let pixel_size = std::mem::size_of::<BD::Pixel>();
 
     let (src_guard, src_base) = reference::read_guard::<BD>(src, 8, 8, [(3, 4), (3, 4)]);
-    let src_bytes = src_guard.as_bytes();
+    let src_bytes: &[u8] = bytemuck::cast_slice(&src_guard);
 
     crate::include::dav1d::picture::with_pixel_guard_mut::<BD, _>(
         &dst,
@@ -14845,7 +14818,6 @@ pub fn warp8x8t_dispatch<BD: BitDepth>(
     bd: BD,
 ) -> bool {
     use crate::include::common::bitdepth::BPC;
-    use zerocopy::IntoBytes;
 
     let Some(token) = crate::src::cpu::summon_avx2() else {
         return false;
@@ -14855,7 +14827,7 @@ pub fn warp8x8t_dispatch<BD: BitDepth>(
     let pixel_size = std::mem::size_of::<BD::Pixel>();
 
     let (src_guard, src_base) = reference::read_guard::<BD>(src, 8, 8, [(3, 4), (3, 4)]);
-    let src_bytes = src_guard.as_bytes();
+    let src_bytes: &[u8] = bytemuck::cast_slice(&src_guard);
 
     match BD::BPC {
         BPC::BPC8 => {
@@ -15276,7 +15248,7 @@ mod tests {
             let tmp1_row = &tmp1[row_offset..][..w];
             let tmp2_row = &tmp2[row_offset..][..w];
             let dst_row_bytes = &mut dst[row_h * dst_stride..][..w * 2];
-            let dst_row: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(dst_row_bytes).unwrap();
+            let dst_row: &mut [u16] = bytemuck::cast_slice_mut(dst_row_bytes);
             let mut x = 0;
             while x < w {
                 let diff = tmp1_row[x].abs_diff(tmp2_row[x]);

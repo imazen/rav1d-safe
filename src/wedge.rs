@@ -2,12 +2,12 @@
 use crate::src::align::Align16;
 use crate::src::align::Align32;
 use crate::src::align::Align64;
+use crate::src::align::Aligned;
 use crate::src::align::aligned_inner;
 use crate::src::const_fn::const_for;
 use crate::src::const_fn::const_min;
 use crate::src::levels::BlockSize;
 use crate::src::levels::InterIntraPredMode;
-use aligned::Aligned;
 use std::cmp::Ordering;
 
 #[derive(Clone, Copy)]
@@ -291,9 +291,9 @@ impl<const LEN_444: usize, const LEN_422: usize, const LEN_420: usize>
         });
 
         Self {
-            masks_444: Aligned(masks_444),
-            masks_422: Aligned(masks_422),
-            masks_420: Aligned(masks_420),
+            masks_444: Aligned::new(masks_444),
+            masks_422: Aligned::new(masks_422),
+            masks_420: Aligned::new(masks_420),
             signs,
         }
     }
@@ -415,7 +415,7 @@ pub static dav1d_wedge_masks: [[[[&[u8]; 16]; 2]; 3]; BlockSize::COUNT] = {
     masks
 };
 
-static ii_dc_mask: Align64<[u8; 32 * 32]> = Aligned([32; 32 * 32]);
+static ii_dc_mask: Align64<[u8; 32 * 32]> = Aligned::new([32; 32 * 32]);
 
 const N_II_PRED_MODES: usize = InterIntraPredMode::COUNT - 1;
 
@@ -448,23 +448,23 @@ const fn build_nondc_ii_masks<const N: usize>(
 }
 
 static ii_nondc_mask_32x32: Align64<[[u8; 32 * 32]; N_II_PRED_MODES]> =
-    Aligned(build_nondc_ii_masks(32, 32, 1));
+    Aligned::new(build_nondc_ii_masks(32, 32, 1));
 static ii_nondc_mask_16x32: Align64<[[u8; 16 * 32]; N_II_PRED_MODES]> =
-    Aligned(build_nondc_ii_masks(16, 32, 1));
+    Aligned::new(build_nondc_ii_masks(16, 32, 1));
 static ii_nondc_mask_16x16: Align64<[[u8; 16 * 16]; N_II_PRED_MODES]> =
-    Aligned(build_nondc_ii_masks(16, 16, 2));
+    Aligned::new(build_nondc_ii_masks(16, 16, 2));
 static ii_nondc_mask_8x32: Align64<[[u8; 8 * 32]; N_II_PRED_MODES]> =
-    Aligned(build_nondc_ii_masks(8, 32, 1));
+    Aligned::new(build_nondc_ii_masks(8, 32, 1));
 static ii_nondc_mask_8x16: Align64<[[u8; 8 * 16]; N_II_PRED_MODES]> =
-    Aligned(build_nondc_ii_masks(8, 16, 2));
+    Aligned::new(build_nondc_ii_masks(8, 16, 2));
 static ii_nondc_mask_8x8: Align64<[[u8; 8 * 8]; N_II_PRED_MODES]> =
-    Aligned(build_nondc_ii_masks(8, 8, 4));
+    Aligned::new(build_nondc_ii_masks(8, 8, 4));
 static ii_nondc_mask_4x16: Align64<[[u8; 4 * 16]; N_II_PRED_MODES]> =
-    Aligned(build_nondc_ii_masks(4, 16, 2));
+    Aligned::new(build_nondc_ii_masks(4, 16, 2));
 static ii_nondc_mask_4x8: Align32<[[u8; 4 * 8]; N_II_PRED_MODES]> =
-    Aligned(build_nondc_ii_masks(4, 8, 4));
+    Aligned::new(build_nondc_ii_masks(4, 8, 4));
 static ii_nondc_mask_4x4: Align16<[[u8; 4 * 4]; N_II_PRED_MODES]> =
-    Aligned(build_nondc_ii_masks(4, 4, 8));
+    Aligned::new(build_nondc_ii_masks(4, 4, 8));
 
 pub static dav1d_ii_masks: [[[&[u8]; InterIntraPredMode::COUNT]; 3]; BlockSize::COUNT] = {
     use BlockSize::*;

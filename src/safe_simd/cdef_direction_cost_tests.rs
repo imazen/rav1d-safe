@@ -6,7 +6,6 @@ use crate::include::dav1d::picture::{
 };
 use crate::src::with_offset::WithOffset;
 use archmage::SimdToken;
-use zerocopy::IntoBytes;
 
 #[test]
 fn direction_costs_match_scalar_at_all_depths_and_stride_signs() {
@@ -79,7 +78,7 @@ fn check<BD: BitDepth>(bd: BD, token: archmage::Desktop64) {
                 }
             }
             let mut picture = Rav1dPictureDataComponent::from_parts(
-                Rav1dPictureDataComponentInner::from_slice_copy(pixels.as_bytes()),
+                Rav1dPictureDataComponentInner::from_slice_copy(bytemuck::cast_slice(&pixels)),
                 stride * ps as isize,
             );
             picture.set_threading_policy(PictureThreading::new(2, 4));

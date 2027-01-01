@@ -1,5 +1,5 @@
 # rav1d-disjoint-mut public API — doc(hidden) items and excluded-feature surface
-# excluded features: __bench,__probe_bounds,__probe_count,__probe_sites,__probe_usage,__probe_wide
+# excluded features: __probe_bounds,__probe_count,__probe_sites,__probe_usage,__probe_wide,forbid-untracked
 # (regenerated on every `cargo test` by zenutils-apidoc; ZEN_API_DOC=check verifies, =off skips).
 # Encodings: crate-name prefix stripped; auto traits collapse to a
 # count + exceptions; trait impls collapse to one roster line per
@@ -7,21 +7,22 @@
 # impls omitted; re-export duplicates annotated `[also: path]`.
 # DO NOT EDIT BY HAND — commit regenerated changes with the code.
 
-NOTE: excluded-feature surface (__bench,__probe_bounds,__probe_count,__probe_sites,__probe_usage,__probe_wide) not buildable: rustdoc JSON build failed: error: usage census requires the production sharded tracker
+NOTE: excluded-feature surface (__probe_bounds,__probe_count,__probe_sites,__probe_usage,__probe_wide,forbid-untracked) not buildable: rustdoc JSON build failed: error: usage census requires the production sharded tracker
 ## summary
 #
 #   pub types (struct/enum/trait/alias)         2
 #   pub consts/statics                          2
-#   inherent methods                           15
+#   inherent methods                           16
 #   struct fields                               1
 #   enum variants                               2
-#   trait roster entries (type × trait)         2
+#   trait roster entries (type × trait)         7
 #   auto-trait-complete types                   1
 #
 # per-module pub lines:
 #   (root)                           22
+#   align                             1
 
-## items (22 lines)
+## items (23 lines)
 
 pub const fn DisjointMut<T>::inner(&self) -> *mut T
 pub const fn DisjointMut<T>::is_checked(&self) -> bool
@@ -40,15 +41,21 @@ pub fn PicBuf::len(&self) -> usize
 pub fn PicBuf::set_usable_len(&mut self, usize)
 pub fn PicBuf::storage_len(&self) -> usize
 pub fn PicBuf::take_buf(&mut self) -> core::option::Option<alloc::vec::Vec<u8>>
+pub fn align::Aligned<A, T>::assert_fields_are_eq(&self)
 pub DisjointMutArcSlice::inner: alloc::rcs::arc::Arc<DisjointMutSlice<T>>
 pub struct PicBuf
 pub type PicBuf::Target = u8
 pub unsafe fn PicBuf::as_mut_ptr(*mut Self) -> *mut u8
 pub unsafe fn PicBuf::as_mut_slice(*mut Self) -> *mut [u8]
 
-## trait impls (1 types)
+## trait impls (6 types)
 
 PicBuf: AsMutPtr, Default
+align::A16: TrivialClone
+align::A32: TrivialClone
+align::A4: TrivialClone
+align::A64: TrivialClone
+align::A8: TrivialClone
 
 ## auto traits
 

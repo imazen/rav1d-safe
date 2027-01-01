@@ -1,4 +1,4 @@
-//! Byte-range translation for the zerocopy cast API must refuse overflow.
+//! Byte-range translation for the typed cast API must refuse overflow.
 //!
 //! Found by an independent review: `TranslateRange::mul` used unchecked `*`, so in
 //! RELEASE builds `slice_as::<u32>((usize::MAX/4+1)..(usize::MAX/4+2))` wrapped to
@@ -7,7 +7,6 @@
 use rav1d_disjoint_mut::DisjointMut;
 use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
-use zerocopy::IntoBytes;
 
 fn panics(f: impl FnOnce()) -> bool {
     catch_unwind(AssertUnwindSafe(f)).is_err()
@@ -18,7 +17,7 @@ fn huge_element_ranges_panic_instead_of_wrapping() {
     // Keep the same 64-byte extent, with valid alignment for the u32 casts.
     // Otherwise a cast can panic on alignment before testing range overflow.
     let mut storage = [0u32; 16];
-    let dm = DisjointMut::new(storage.as_mut_bytes());
+    let dm = DisjointMut::new(bytemuck::bytes_of_mut(&mut storage));
     let big = usize::MAX / 4 + 1;
     assert!(panics(|| drop(dm.slice_as::<_, u32>(big..big + 1))));
     assert!(panics(|| drop(dm.mut_slice_as::<_, u32>(big..big + 1))));
@@ -34,7 +33,7 @@ fn huge_element_ranges_panic_instead_of_wrapping() {
 #[test]
 fn ordinary_element_ranges_still_work() {
     let mut storage = [0u32; 16];
-    let dm = DisjointMut::new(storage.as_mut_bytes());
+    let dm = DisjointMut::new(bytemuck::bytes_of_mut(&mut storage));
     assert_eq!(dm.slice_as::<_, u32>(0..16).len(), 16);
     assert_eq!(dm.slice_as::<_, u32>(3..=5).len(), 3);
     assert_eq!(dm.slice_as::<_, u32>(..4).len(), 4);

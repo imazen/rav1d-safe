@@ -5689,8 +5689,7 @@ pub fn loopfilter_sb_dispatch<BD: BitDepth>(
                 let mut pristine = crate::include::dav1d::picture::take_compact_scratch();
                 pristine.clear();
                 pristine.extend_from_slice(&compact);
-                let buf: &mut [u16] =
-                    zerocopy::FromBytes::mut_from_bytes(&mut compact[..]).unwrap();
+                let buf: &mut [u16] = bytemuck::cast_slice_mut(&mut compact[..]);
                 let stride_i = (compact_stride / 2) as isize;
 
                 match (is_y, is_v) {

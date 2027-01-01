@@ -27,16 +27,16 @@ use crate::src::levels::BlockSize;
 use crate::src::levels::Mv;
 use crate::src::plain::BlockSizeByte;
 use crate::src::wrap_fn_ptr::wrap_fn_ptr;
+use bytemuck::AnyBitPattern;
+use bytemuck::Zeroable;
 use std::cmp;
 use std::marker::PhantomData;
 use std::mem;
 use std::ptr;
 #[cfg(use_asm)]
 use std::slice;
-use zerocopy::FromBytes;
-use zerocopy::FromZeros;
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, FromBytes)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, AnyBitPattern)]
 #[repr(C, packed)]
 pub struct RefMvsTemporalBlock {
     pub mv: Mv,
@@ -44,7 +44,7 @@ pub struct RefMvsTemporalBlock {
 }
 const _: () = assert!(mem::size_of::<RefMvsTemporalBlock>() == 5);
 
-#[derive(Clone, Copy, PartialEq, Eq, FromBytes)]
+#[derive(Clone, Copy, PartialEq, Eq, AnyBitPattern)]
 // In C, this is packed and is 2 bytes.
 // In Rust, being packed and aligned is tricky
 #[repr(C, align(2))]
@@ -59,14 +59,14 @@ impl From<[i8; 2]> for RefMvsRefPair {
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, FromBytes)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, AnyBitPattern)]
 #[repr(C)]
 pub struct RefMvsMvPair {
     pub mv: [Mv; 2],
 }
 const _: () = assert!(mem::size_of::<RefMvsMvPair>() == 8);
 
-#[derive(Clone, Copy, FromBytes)]
+#[derive(Clone, Copy, AnyBitPattern)]
 // In C, this is packed and is 12 bytes.
 // In Rust, being packed and aligned is tricky
 #[repr(C, align(4))]
@@ -1720,7 +1720,7 @@ pub(crate) fn rav1d_refmvs_init_frame(
         // so add `R_PAD` elements to avoid buffer overreads.
         let r_sz = 35 * 2 * n_blocks as usize * (1 + (n_frame_threads > 1) as usize) + R_PAD;
         let rp_proj_sz = 16 * n_blocks as usize;
-        rf.r.try_resize(r_sz, FromZeros::new_zeroed())
+        rf.r.try_resize(r_sz, Zeroable::zeroed())
             .map_err(|_| ENOMEM)?;
         rf.rp_proj
             .try_resize(rp_proj_sz, Default::default())

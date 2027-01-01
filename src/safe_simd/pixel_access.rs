@@ -29,7 +29,7 @@
 // forbid(unsafe_code) except in the `asm` build, whose FFI helpers need unsafe.
 #![cfg_attr(not(use_asm), forbid(unsafe_code))]
 
-use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Ref};
+use bytemuck::{AnyBitPattern, NoUninit};
 
 /// Get an immutable slice from a buffer at a given offset.
 #[inline(always)]
@@ -334,42 +334,30 @@ impl<T> Flex<T> for [T] {
 }
 
 /// Safely reinterpret a slice of `[Src; N]` as a slice of `[Dst; N]`
-/// when both types have the same size and both implement zerocopy traits.
+/// when both types have the same size and compatible bytemuck traits.
 ///
 /// This is used to convert `&[LeftPixelRow<BD::Pixel>]` to `&[LeftPixelRow<u8>]`
 /// or `&[LeftPixelRow<u16>]` in dispatch functions where the BPC is known at runtime.
 ///
 /// Returns None if the byte layout doesn't match (wrong element size).
 #[inline(always)]
-pub fn reinterpret_slice<Src: IntoBytes + Immutable, Dst: FromBytes + KnownLayout + Immutable>(
-    src: &[Src],
-) -> Option<&[Dst]> {
-    let bytes = src.as_bytes();
-    let r: Ref<&[u8], [Dst]> = Ref::from_bytes(bytes).ok()?;
-    Some(Ref::into_ref(r))
+pub fn reinterpret_slice<Src: NoUninit, Dst: AnyBitPattern>(src: &[Src]) -> Option<&[Dst]> {
+    bytemuck::try_cast_slice(src).ok()
 }
 
-/// Safely reinterpret a mutable slice using zerocopy.
+/// Safely reinterpret a mutable slice using bytemuck.
 #[inline(always)]
-pub fn reinterpret_slice_mut<
-    Src: IntoBytes + FromBytes + KnownLayout,
-    Dst: IntoBytes + FromBytes + KnownLayout,
->(
+pub fn reinterpret_slice_mut<Src: NoUninit + AnyBitPattern, Dst: NoUninit + AnyBitPattern>(
     src: &mut [Src],
 ) -> Option<&mut [Dst]> {
-    let bytes = src.as_mut_bytes();
-    <[Dst]>::mut_from_bytes(bytes).ok()
+    bytemuck::try_cast_slice_mut(src).ok()
 }
 
-/// Safely reinterpret a fixed-size array reference using zerocopy.
+/// Safely reinterpret a fixed-size array reference using bytemuck.
 /// The source and destination must have the same byte size.
 #[inline(always)]
-pub fn reinterpret_ref<Src: IntoBytes + Immutable, Dst: FromBytes + KnownLayout + Immutable>(
-    src: &Src,
-) -> Option<&Dst> {
-    let bytes = src.as_bytes();
-    let r: Ref<&[u8], Dst> = Ref::from_bytes(bytes).ok()?;
-    Some(Ref::into_ref(r))
+pub fn reinterpret_ref<Src: NoUninit, Dst: AnyBitPattern>(src: &Src) -> Option<&Dst> {
+    bytemuck::try_cast_ref(src).ok()
 }
 
 /// Convert a raw pixel pointer + stride into a `(&mut [T], base_offset)` pair.

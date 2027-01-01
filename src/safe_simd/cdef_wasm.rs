@@ -308,8 +308,7 @@ fn cdef_filter_block_simd_16bpc(
     // pixels, so halve the byte stride.
     let stride = block.byte_stride() / 2;
     let p_base = block.base();
-    let p_guard: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(block.as_mut_bytes())
-        .expect("dst alignment/size mismatch for u16 reinterpretation");
+    let p_guard: &mut [u16] = bytemuck::cast_slice_mut(block.as_mut_bytes());
 
     if pri_strength != 0 {
         let pri_tap = 4 - (pri_strength >> bitdepth_min_8 & 1);

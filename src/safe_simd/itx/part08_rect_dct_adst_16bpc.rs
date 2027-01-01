@@ -50,7 +50,7 @@ fn inv_txfm_add_dct_dct_4x8_16bpc_avx2_inner(
         let dst_off = y * stride_u16;
 
         // Load destination (4 u16 = 8 bytes)
-        let d = loadi64!(zerocopy::IntoBytes::as_bytes(&dst[dst_off..dst_off + 4]));
+        let d = loadi64!(bytemuck::cast_slice::<_, u8>(&dst[dst_off..dst_off + 4]));
         let d32 = _mm_unpacklo_epi16(d, zero);
 
         // Load and scale coefficients
@@ -66,7 +66,7 @@ fn inv_txfm_add_dct_dct_4x8_16bpc_avx2_inner(
         let packed = _mm_packus_epi32(clamped, clamped);
 
         storei64!(
-            zerocopy::IntoBytes::as_mut_bytes(&mut dst[dst_off..dst_off + 4]),
+            bytemuck::cast_slice_mut::<_, u8>(&mut dst[dst_off..dst_off + 4]),
             packed
         );
     }
@@ -553,7 +553,7 @@ fn inv_txfm_add_dct_dct_4x16_16bpc_avx2_inner(
     for y in 0..16 {
         let dst_off = y * stride_u16;
 
-        let d = loadi64!(zerocopy::IntoBytes::as_bytes(&dst[dst_off..dst_off + 4]));
+        let d = loadi64!(bytemuck::cast_slice::<_, u8>(&dst[dst_off..dst_off + 4]));
         let d32 = _mm_unpacklo_epi16(d, zero);
 
         let c = _mm_set_epi32(
@@ -568,7 +568,7 @@ fn inv_txfm_add_dct_dct_4x16_16bpc_avx2_inner(
         let packed = _mm_packus_epi32(clamped, clamped);
 
         storei64!(
-            zerocopy::IntoBytes::as_mut_bytes(&mut dst[dst_off..dst_off + 4]),
+            bytemuck::cast_slice_mut::<_, u8>(&mut dst[dst_off..dst_off + 4]),
             packed
         );
     }
@@ -2257,7 +2257,7 @@ macro_rules! impl_4x4_transform_16bpc {
             for y in 0..4 {
                 let dst_off = y * stride_u16;
 
-                let d = loadi64!(zerocopy::IntoBytes::as_bytes(&dst[dst_off..dst_off + 4]));
+                let d = loadi64!(bytemuck::cast_slice::<_, u8>(&dst[dst_off..dst_off + 4]));
                 let d32 = _mm_unpacklo_epi16(d, zero);
 
                 let c = _mm_set_epi32(
@@ -2272,7 +2272,7 @@ macro_rules! impl_4x4_transform_16bpc {
                 let packed = _mm_packus_epi32(clamped, clamped);
 
                 storei64!(
-                    zerocopy::IntoBytes::as_mut_bytes(&mut dst[dst_off..dst_off + 4]),
+                    bytemuck::cast_slice_mut::<_, u8>(&mut dst[dst_off..dst_off + 4]),
                     packed
                 );
             }

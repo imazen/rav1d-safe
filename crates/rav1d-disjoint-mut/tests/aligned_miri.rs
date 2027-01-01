@@ -9,12 +9,13 @@
 #![cfg(feature = "aligned")]
 
 use rav1d_disjoint_mut::DisjointMut;
+use rav1d_disjoint_mut::align::{A16, Aligned};
 
 /// Two disjoint mutable guards on an Aligned array, used concurrently.
 /// This triggers the as_mut_slice → &Aligned bug under Stacked Borrows.
 #[test]
 fn test_aligned_two_disjoint_mut_guards() {
-    let dm = DisjointMut::new(aligned::Aligned::<aligned::A16, _>([0u8; 64]));
+    let dm = DisjointMut::new(Aligned::<A16, _>::new([0u8; 64]));
     let mut g1 = dm.index_mut(0..32);
     let mut g2 = dm.index_mut(32..64);
     g1[0] = 1;
@@ -26,7 +27,7 @@ fn test_aligned_two_disjoint_mut_guards() {
 /// Same test with immut + mut disjoint guards.
 #[test]
 fn test_aligned_immut_and_mut_disjoint() {
-    let dm = DisjointMut::new(aligned::Aligned::<aligned::A16, _>([0u8; 64]));
+    let dm = DisjointMut::new(Aligned::<A16, _>::new([0u8; 64]));
     let g1 = dm.index(0..32);
     let mut g2 = dm.index_mut(32..64);
     g2[0] = 42;

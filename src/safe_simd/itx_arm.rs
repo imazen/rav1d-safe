@@ -8527,7 +8527,6 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
             use crate::include::common::bitdepth::BPC;
             use crate::src::levels::{self, TxfmSize};
             use crate::src::strided::Strided as _;
-            use zerocopy::IntoBytes;
 
             use archmage::SimdToken;
             let Some(token) = archmage::Arm64::summon() else {
@@ -8600,9 +8599,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
                 };
                 let has_dc_only = tx_type as u8 == levels::DCT_DCT;
                 let bd_c = bd.into_c();
-                let coeff_i32: &mut [i32] =
-                    zerocopy::FromBytes::mut_from_bytes(coeff.as_mut_bytes())
-                        .expect("coeff alignment/size mismatch for i32 reinterpretation");
+                let coeff_i32: &mut [i32] = bytemuck::cast_slice_mut(coeff);
 
                 // Guard policy: `for_rows_mut` takes ONE guard over the block's
                 // strided hull when tile threading is off, and one narrow guard
@@ -8687,9 +8684,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
                 let byte_stride_i = block.byte_stride();
                 let base = block.base();
                 let dst_u8: &mut [u8] = block.as_mut_bytes();
-                let coeff_i16: &mut [i16] =
-                    zerocopy::FromBytes::mut_from_bytes(coeff.as_mut_bytes())
-                        .expect("coeff alignment/size mismatch for i16 reinterpretation");
+                let coeff_i16: &mut [i16] = bytemuck::cast_slice_mut(coeff);
 
                 use super::itx_arm_neon_4x4::*;
                 let tx_t = tx_type as u8;
@@ -8875,9 +8870,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
                 let byte_stride_i = block.byte_stride();
                 let base = block.base();
                 let dst_u8: &mut [u8] = block.as_mut_bytes();
-                let coeff_i16: &mut [i16] =
-                    zerocopy::FromBytes::mut_from_bytes(coeff.as_mut_bytes())
-                        .expect("coeff alignment/size mismatch for i16 reinterpretation");
+                let coeff_i16: &mut [i16] = bytemuck::cast_slice_mut(coeff);
 
                 use super::itx_arm_neon_8x8::*;
                 let tx_t = tx_type as u8;
@@ -9044,9 +9037,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
                 let byte_stride_i = block.byte_stride();
                 let base = block.base();
                 let dst_u8: &mut [u8] = block.as_mut_bytes();
-                let coeff_i16: &mut [i16] =
-                    zerocopy::FromBytes::mut_from_bytes(coeff.as_mut_bytes())
-                        .expect("coeff alignment/size mismatch for i16 reinterpretation");
+                let coeff_i16: &mut [i16] = bytemuck::cast_slice_mut(coeff);
 
                 use super::itx_arm_neon_16x16::*;
                 let tx_t = tx_type as u8;
@@ -9213,9 +9204,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
                 let byte_stride_i = block.byte_stride();
                 let base = block.base();
                 let dst_u8: &mut [u8] = block.as_mut_bytes();
-                let coeff_i16: &mut [i16] =
-                    zerocopy::FromBytes::mut_from_bytes(coeff.as_mut_bytes())
-                        .expect("coeff alignment/size mismatch for i16 reinterpretation");
+                let coeff_i16: &mut [i16] = bytemuck::cast_slice_mut(coeff);
 
                 use super::itx_arm_neon_32::*;
                 let tx_t = tx_type as u8;
@@ -9254,9 +9243,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
                 let byte_stride_i = block.byte_stride();
                 let base = block.base();
                 let dst_u8: &mut [u8] = block.as_mut_bytes();
-                let coeff_i16: &mut [i16] =
-                    zerocopy::FromBytes::mut_from_bytes(coeff.as_mut_bytes())
-                        .expect("coeff alignment/size mismatch for i16 reinterpretation");
+                let coeff_i16: &mut [i16] = bytemuck::cast_slice_mut(coeff);
 
                 use super::itx_arm_neon_large_rect::*;
                 let tx_t = tx_type as u8;
@@ -9294,9 +9281,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
                 let byte_stride_i = block.byte_stride();
                 let base = block.base();
                 let dst_u8: &mut [u8] = block.as_mut_bytes();
-                let coeff_i16: &mut [i16] =
-                    zerocopy::FromBytes::mut_from_bytes(coeff.as_mut_bytes())
-                        .expect("coeff alignment/size mismatch for i16 reinterpretation");
+                let coeff_i16: &mut [i16] = bytemuck::cast_slice_mut(coeff);
 
                 use super::itx_arm_neon_large_rect::*;
                 let tx_t = tx_type as u8;
@@ -9335,9 +9320,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
                 let byte_stride_i = block.byte_stride();
                 let base = block.base();
                 let dst_u8: &mut [u8] = block.as_mut_bytes();
-                let coeff_i16: &mut [i16] =
-                    zerocopy::FromBytes::mut_from_bytes(coeff.as_mut_bytes())
-                        .expect("coeff alignment/size mismatch for i16 reinterpretation");
+                let coeff_i16: &mut [i16] = bytemuck::cast_slice_mut(coeff);
 
                 use super::itx_arm_neon_large_rect::*;
                 let tx_t = tx_type as u8;
@@ -9375,9 +9358,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
                 let byte_stride_i = block.byte_stride();
                 let base = block.base();
                 let dst_u8: &mut [u8] = block.as_mut_bytes();
-                let coeff_i16: &mut [i16] =
-                    zerocopy::FromBytes::mut_from_bytes(coeff.as_mut_bytes())
-                        .expect("coeff alignment/size mismatch for i16 reinterpretation");
+                let coeff_i16: &mut [i16] = bytemuck::cast_slice_mut(coeff);
 
                 use super::itx_arm_neon_large_rect::*;
                 let tx_t = tx_type as u8;
@@ -9421,9 +9402,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
                 let byte_stride_i = block.byte_stride();
                 let base = block.base();
                 let dst_u8: &mut [u8] = block.as_mut_bytes();
-                let coeff_i16: &mut [i16] =
-                    zerocopy::FromBytes::mut_from_bytes(coeff.as_mut_bytes())
-                        .expect("coeff alignment/size mismatch for i16 reinterpretation");
+                let coeff_i16: &mut [i16] = bytemuck::cast_slice_mut(coeff);
 
                 use super::itx_arm_neon_64::*;
                 let tx_t = tx_type as u8;
@@ -9461,9 +9440,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
                 let byte_stride_i = block.byte_stride();
                 let base = block.base();
                 let dst_u8: &mut [u8] = block.as_mut_bytes();
-                let coeff_i16: &mut [i16] =
-                    zerocopy::FromBytes::mut_from_bytes(coeff.as_mut_bytes())
-                        .expect("coeff alignment/size mismatch for i16 reinterpretation");
+                let coeff_i16: &mut [i16] = bytemuck::cast_slice_mut(coeff);
 
                 use super::itx_arm_neon_64::*;
                 let tx_t = tx_type as u8;
@@ -9501,9 +9478,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
                 let byte_stride_i = block.byte_stride();
                 let base = block.base();
                 let dst_u8: &mut [u8] = block.as_mut_bytes();
-                let coeff_i16: &mut [i16] =
-                    zerocopy::FromBytes::mut_from_bytes(coeff.as_mut_bytes())
-                        .expect("coeff alignment/size mismatch for i16 reinterpretation");
+                let coeff_i16: &mut [i16] = bytemuck::cast_slice_mut(coeff);
 
                 use super::itx_arm_neon_64::*;
                 let tx_t = tx_type as u8;
@@ -9541,9 +9516,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
                 let byte_stride_i = block.byte_stride();
                 let base = block.base();
                 let dst_u8: &mut [u8] = block.as_mut_bytes();
-                let coeff_i16: &mut [i16] =
-                    zerocopy::FromBytes::mut_from_bytes(coeff.as_mut_bytes())
-                        .expect("coeff alignment/size mismatch for i16 reinterpretation");
+                let coeff_i16: &mut [i16] = bytemuck::cast_slice_mut(coeff);
 
                 use super::itx_arm_neon_64::*;
                 let tx_t = tx_type as u8;
@@ -9581,9 +9554,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
                 let byte_stride_i = block.byte_stride();
                 let base = block.base();
                 let dst_u8: &mut [u8] = block.as_mut_bytes();
-                let coeff_i16: &mut [i16] =
-                    zerocopy::FromBytes::mut_from_bytes(coeff.as_mut_bytes())
-                        .expect("coeff alignment/size mismatch for i16 reinterpretation");
+                let coeff_i16: &mut [i16] = bytemuck::cast_slice_mut(coeff);
 
                 use super::itx_arm_neon_64::*;
                 let tx_t = tx_type as u8;
@@ -9625,7 +9596,6 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
     #[cfg(use_asm)]
     {
         use crate::src::levels::TxfmSize;
-        use zerocopy::IntoBytes;
 
         // Get transform dimensions for tracked guard
         let txfm = TxfmSize::from_repr(tx_size).unwrap_or_default();
@@ -9636,7 +9606,8 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
             .as_pic()
             .expect("owned recon band is never armed under `c-ffi`/`asm`");
         let (mut dst_guard, _dst_base) = dst.strided_slice_mut::<BD>(w, h);
-        let dst_ptr: *mut DynPixel = dst_guard.as_mut_bytes().as_mut_ptr() as *mut DynPixel;
+        let dst_ptr: *mut DynPixel =
+            bytemuck::cast_slice_mut::<_, u8>(&mut dst_guard).as_mut_ptr() as *mut DynPixel;
         let dst_stride = dst.stride();
         let coeff_len = coeff.len() as u16;
         let coeff_ptr = coeff.as_mut_ptr().cast();

@@ -1,6 +1,6 @@
 [package]
 name = "rav1d-disjoint-mut"
-version = "0.4.2"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Runtime-checked concurrent disjoint mutable access to contiguous storage"
@@ -28,9 +28,6 @@ exclude = [
 
 [features]
 default = ["std"]
-# Reserved no-op for 0.4.x semver compatibility; benchmarks now use zenbench in
-# [dev-dependencies] (queued for removal in 0.5.0).
-__bench = []
 std = []
 # Reserved: gates no code. Kept so manifests that name `instrument` keep resolving.
 instrument = ["std"]
@@ -59,20 +56,18 @@ __probe_sites = ["std"]
 # feature. See src/bounds_probe.rs.
 __probe_bounds = ["std", "__probe_sites"]
 # Aligned newtypes (Align4..64) and AlignedVec64 for SIMD-friendly layout.
-aligned = ["dep:aligned"]
+aligned = []
 # PicBuf: owned/borrowed byte buffer for DisjointMut (used by rav1d picture data).
 pic-buf = []
 
 [dependencies]
-aligned = { version = "0.4.3", default-features = false, optional = true }
-zerocopy = { version = "0.8.56", default-features = false }
+bytemuck = { version = "1.25", default-features = false, features = ["min_const_generics", "zeroable_maybe_uninit"] }
 
 [dev-dependencies]
 zenbench = { version = "0.1.12", default-features = false }
 
 [package.metadata.cargo-all-features]
 denylist = [
-    "__bench",
     "__probe_count",
     "__probe_wide",
     "__probe_usage",

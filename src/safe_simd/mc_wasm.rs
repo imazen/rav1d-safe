@@ -136,7 +136,7 @@ fn avg_16bpc_wasm128(
         let tmp1_row = &tmp1[row * w..][..w];
         let tmp2_row = &tmp2[row * w..][..w];
         let dst_row_bytes = &mut dst[row * dst_stride..][..w * 2];
-        let dst_row: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(dst_row_bytes).unwrap();
+        let dst_row: &mut [u16] = bytemuck::cast_slice_mut(dst_row_bytes);
 
         let mut col = 0usize;
 
@@ -313,7 +313,7 @@ fn w_avg_16bpc_wasm128(
         let tmp1_row = &tmp1[row * w..][..w];
         let tmp2_row = &tmp2[row * w..][..w];
         let dst_row_bytes = &mut dst[row * dst_stride..][..w * 2];
-        let dst_row: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(dst_row_bytes).unwrap();
+        let dst_row: &mut [u16] = bytemuck::cast_slice_mut(dst_row_bytes);
 
         let mut col = 0usize;
 
@@ -485,7 +485,7 @@ fn mask_16bpc_wasm128(
         let tmp2_row = &tmp2[row * w..][..w];
         let mask_row = &mask[row * w..][..w];
         let dst_row_bytes = &mut dst[row * dst_stride..][..w * 2];
-        let dst_row: &mut [u16] = zerocopy::FromBytes::mut_from_bytes(dst_row_bytes).unwrap();
+        let dst_row: &mut [u16] = bytemuck::cast_slice_mut(dst_row_bytes);
 
         let mut col = 0usize;
 
