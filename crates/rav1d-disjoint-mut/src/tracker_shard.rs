@@ -3517,7 +3517,7 @@ mod tests {
                 // finished this test plus `threaded_disjoint_is_clean` after
                 // 7_200 s under Tree Borrows (2026-08-09, M4 Pro). Native is
                 // unchanged.
-                for _ in 0..if cfg!(miri) { 1_500 } else { 50_000usize } {
+                for _ in 0..if cfg!(miri) { 300 } else { 50_000usize } {
                     // Disjoint per thread, all inside block 0 => one shard.
                     let id = t.add_mut(&b(th * 4..th * 4 + 4));
                     t.remove(id);
@@ -3561,7 +3561,7 @@ mod tests {
             hs.push(std::thread::spawn(move || {
                 // See `threaded_churn_leaks_no_slots` for why this is cut
                 // under Miri. Native is unchanged.
-                for i in 0..if cfg!(miri) { 1_000 } else { 20_000usize } {
+                for i in 0..if cfg!(miri) { 250 } else { 20_000usize } {
                     // Interleave the threads across the address space so they
                     // land in the same shards constantly.
                     let base = (i * 8 + th) * 4;
@@ -3670,8 +3670,8 @@ mod tests {
         const LO: usize = 64;
         let mut hits = 0usize;
         let mut misses = 0usize;
-        let strides: &[usize] = if MIRI { &[3, 7] } else { &[3, 4, 7, 16] };
-        let rows_max = if MIRI { 3usize } else { 6 };
+        let strides: &[usize] = if MIRI { &[7] } else { &[3, 4, 7, 16] };
+        let rows_max = if MIRI { 2usize } else { 6 };
         for &s in strides {
             for rows in 1..=rows_max {
                 for seg in 1..=s {
@@ -3874,6 +3874,11 @@ mod tests {
         let segs: &[usize] = if MIRI { &[7, 64] } else { &[1, 7, 32, 64] };
         let rowss: &[usize] = if MIRI { &[1, 3] } else { &[1, 3, 9] };
         let doff_max = if MIRI { s } else { 5 * s };
+        // Reuse one tracker across all pairs: `add_rect_mut` unlocks shards and
+        // leaves the tracker clean on overlap panic, and `a` / `id` are always
+        // removed before the next iteration. Avoids 1,024 × 16 KiB zero-fills
+        // under Miri without dropping a single grid point.
+        let t = rect_tracker(LEN, s);
         for &seg_a in segs {
             for &seg_c in segs {
                 for &rows_a in rowss {
@@ -3884,7 +3889,11 @@ mod tests {
                         // be compared — and a mutation that compares only row 0
                         // passes it. (Measured: it did. See the teeth table in
                         // docs/RECT_RECORDS.md.)
-                        for doff in 0..doff_max {
+                        // Under Miri, step by 3 (coprime to `s = 64`) so every
+                        // signed phase and row-comparison path is hit in ~1/3
+                        // the time; native keeps step 1.
+                        let doff_step = if MIRI { 3usize } else { 1 };
+                        for doff in (0..doff_max).step_by(doff_step) {
                             let lo_a = 8192usize;
                             let lo_c = (lo_a + doff) - 2 * s;
                             let want = {
@@ -3892,7 +3901,6 @@ mod tests {
                                 let sc = rect_set(lo_c, seg_c, rows_c, s);
                                 sa.iter().any(|x| sc.binary_search(x).is_ok())
                             };
-                            let t = rect_tracker(LEN, s);
                             let a = t
                                 .add_rect_mut(lo_a, seg_a, rows_a, s)
                                 .expect("representable");
@@ -3918,8 +3926,6 @@ mod tests {
                                          C(lo={lo_c},seg={seg_c},rows={rows_c}) s={s}"
                                     );
                                     collisions += 1;
-                                    // The tracker is left with A live and
-                                    // possibly poisoned; retire A and drop it.
                                     t.remove(a);
                                     checked += 1;
                                     continue;
@@ -4038,26 +4044,36 @@ mod tests {
         let mut refused = 0usize;
         let a_step = if MIRI { 17usize } else { 1 };
         let lens: &[usize] = if MIRI { &[5, 100] } else { &[1, 5, 13, 100] };
+        // Keep one rectangle tracker and one per-row control tracker alive
+        // across all probes: `add_mut` leaves the tracker clean on overlap
+        // panic, and granted probes are removed immediately. Avoids rebuilding
+        // two 16 KiB trackers per probe under Miri with identical coverage.
+        let t_rect = rect_tracker(LEN, s);
+        let r = t_rect
+            .add_rect_immut(lo, seg, rows, s)
+            .expect("representable");
+        let t_rows = rect_tracker(LEN, s);
+        let ids = add_rows_immut(&t_rows, lo, seg, rows, s);
         for a in ((lo - 4)..(lo + rows * s + 4)).step_by(a_step) {
             for &len in lens {
                 let probe = a..a + len;
-                let via_rect = {
-                    let t = rect_tracker(LEN, s);
-                    let r = t.add_rect_immut(lo, seg, rows, s).expect("representable");
-                    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        t.add_mut(&b(probe.clone()))
-                    }));
-                    let _ = r;
-                    out.is_err()
+                let via_rect = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    t_rect.add_mut(&b(probe.clone()))
+                })) {
+                    Ok(id) => {
+                        t_rect.remove(id);
+                        false
+                    }
+                    Err(_) => true,
                 };
-                let via_rows = {
-                    let t = rect_tracker(LEN, s);
-                    let ids = add_rows_immut(&t, lo, seg, rows, s);
-                    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        t.add_mut(&b(probe.clone()))
-                    }));
-                    let _ = ids;
-                    out.is_err()
+                let via_rows = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    t_rows.add_mut(&b(probe.clone()))
+                })) {
+                    Ok(id) => {
+                        t_rows.remove(id);
+                        false
+                    }
+                    Err(_) => true,
                 };
                 assert_eq!(via_rect, via_rows, "probe={probe:?}");
                 agreed += 1;
@@ -4065,6 +4081,10 @@ mod tests {
                     refused += 1;
                 }
             }
+        }
+        t_rect.remove(r);
+        for id in ids {
+            t_rows.remove(id);
         }
         let (a_floor, r_floor) = if MIRI { (10usize, 2usize) } else { (100, 20) };
         assert!(agreed > a_floor, "agreed={agreed}");

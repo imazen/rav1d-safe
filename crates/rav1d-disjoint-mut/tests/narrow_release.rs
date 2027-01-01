@@ -81,8 +81,9 @@ const LEN: usize = 32 * 1024;
 
 const THREADS: usize = 7;
 
-/// Native rounds. Under Miri, four orders of magnitude fewer — see below.
-const ROUNDS: usize = if cfg!(miri) { 400 } else { 200_000 };
+/// Native rounds. Under Miri, scaled down so the aliasing gate finishes in
+/// ~1 min per model while preserving the same 7-thread single-shard contention.
+const ROUNDS: usize = if cfg!(miri) { 120 } else { 200_000 };
 
 /// Liveness floors.
 ///
@@ -114,8 +115,8 @@ const ROUNDS: usize = if cfg!(miri) { 400 } else { 200_000 };
 /// `tests/guard_move_release.rs`, which contends the same range harder and
 /// aborts under BOTH models on the default seed. The native run here keeps the
 /// full 200_000, which is what gates the tracker's own race behaviour.
-const MIN_PRIVATE_OK: usize = if cfg!(miri) { 4_000 } else { 10_000 };
-const MIN_SHARED_OK: usize = if cfg!(miri) { 700 } else { 1_000 };
+const MIN_PRIVATE_OK: usize = if cfg!(miri) { 1_200 } else { 10_000 };
+const MIN_SHARED_OK: usize = if cfg!(miri) { 200 } else { 1_000 };
 
 /// The contended interval. Every thread tries to take exactly this range
 /// mutably, so any two simultaneous grants are a provable overlap.

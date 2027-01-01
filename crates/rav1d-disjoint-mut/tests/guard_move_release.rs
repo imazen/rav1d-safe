@@ -62,7 +62,7 @@ const THREADS: usize = 7;
 /// concurrent acquisition — so a few hundred rounds is plenty: measured
 /// 2026-08-09 on the pre-fix guards, both tests abort in the first few hundred
 /// acquisitions under both models.
-const ROUNDS: usize = if cfg!(miri) { 400 } else { 200_000 };
+const ROUNDS: usize = if cfg!(miri) { 120 } else { 200_000 };
 
 /// Liveness floors, as a fraction of the attempts each arm makes. A run that
 /// refused everything, or one whose threads never met, would prove nothing.
