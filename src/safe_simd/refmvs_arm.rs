@@ -3,21 +3,15 @@
 //! splat_mv: Fills rows of RefMvsBlock arrays with a single value.
 //! Uses 16-byte NEON stores for the 12-byte RefMvsBlock struct (with R_PAD overflow).
 
-#![cfg_attr(
-    not(any(feature = "asm", feature = "c-ffi", feature = "partial_asm")),
-    forbid(unsafe_code)
-)]
-#![cfg_attr(
-    any(feature = "asm", feature = "c-ffi", feature = "partial_asm"),
-    deny(unsafe_code)
-)]
+#![cfg_attr(not(any(use_asm, use_c_ffi, use_partial_asm)), forbid(unsafe_code))]
+#![cfg_attr(any(use_asm, use_c_ffi, use_partial_asm), deny(unsafe_code))]
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 use core::arch::aarch64::*;
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::align::Align16;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::refmvs::RefMvsBlock;
 
 /// ARM NEON implementation of splat_mv.
@@ -27,7 +21,7 @@ use crate::src::refmvs::RefMvsBlock;
 ///
 /// RefMvsBlock is 12 bytes. We use 16-byte stores at stride 12,
 /// which safely overwrites 4 bytes into the next element (or padding at end).
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 #[allow(unsafe_code)]
 pub unsafe extern "C" fn splat_mv_neon(
     rr: *mut *mut RefMvsBlock,

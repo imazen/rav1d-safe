@@ -1,7 +1,4 @@
-#![cfg_attr(
-    not(any(feature = "asm", feature = "partial_asm")),
-    forbid(unsafe_code)
-)]
+#![cfg_attr(not(any(use_asm, use_partial_asm)), forbid(unsafe_code))]
 use crate::src::const_fn::const_for;
 use bitflags::bitflags;
 use std::ffi::c_uint;
@@ -147,26 +144,36 @@ impl CpuFlags {
                 flags |= Self::AVX512ICL;
             }
 
-            // Slow gather detection requires raw_cpuid
-            #[cfg(any(feature = "asm", feature = "partial_asm"))]
+            // Slow gather detection for hand-written x86 assembly (Excavator through Zen 4).
+            #[cfg(any(use_asm, use_partial_asm))]
             {
                 /// Detect Excavator, Zen, Zen+, Zen 2, Zen 3, Zen 3+, Zen 4.
-                fn is_slow_gather() -> Option<()> {
-                    use raw_cpuid::CpuId;
-                    let cpu_id = CpuId::new();
+                fn is_slow_gather() -> bool {
+                    #[cfg(target_arch = "x86")]
+                    use core::arch::x86::__cpuid;
+                    #[cfg(target_arch = "x86_64")]
+                    use core::arch::x86_64::__cpuid;
 
-                    let vendor = cpu_id.get_vendor_info()?;
-                    let is_amd = vendor.as_str() == "AuthenticAMD";
-                    if !is_amd {
-                        return None;
+                    // SAFETY: Only called after `is_x86_feature_detected!("avx2")`
+                    // succeeded, which guarantees CPUID is supported on both
+                    // x86 and x86_64. `#[allow(unused_unsafe)]` preserves MSRV 1.89
+                    // compatibility (where `__cpuid` was `unsafe fn`).
+                    #[allow(unused_unsafe)]
+                    let leaf0 = unsafe { __cpuid(0) };
+                    let mut vendor = [0u8; 12];
+                    vendor[0..4].copy_from_slice(&leaf0.ebx.to_le_bytes());
+                    vendor[4..8].copy_from_slice(&leaf0.edx.to_le_bytes());
+                    vendor[8..12].copy_from_slice(&leaf0.ecx.to_le_bytes());
+                    if leaf0.eax < 1 {
+                        return false;
                     }
 
-                    let features = cpu_id.get_feature_info()?;
-                    let family = features.family_id();
-
-                    (family <= 0x19).then_some(())
+                    // SAFETY: `leaf0.eax >= 1`, so CPUID leaf 1 is valid.
+                    #[allow(unused_unsafe)]
+                    let leaf1 = unsafe { __cpuid(1) };
+                    is_slow_gather_cpuid(&vendor, leaf1.eax)
                 }
-                if flags.contains(Self::AVX2) && is_slow_gather().is_some() {
+                if flags.contains(Self::AVX2) && is_slow_gather() {
                     flags |= Self::SLOW_GATHER;
                 }
             }
@@ -463,7 +470,7 @@ pub fn rav1d_set_cpu_flags_mask(mask: c_uint) {
     rav1d_cpu_flags_mask.store(mask, Ordering::SeqCst);
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[unsafe(no_mangle)]
 #[cold]
 pub extern "C" fn dav1d_set_cpu_flags_mask(mask: c_uint) {
@@ -474,4 +481,49 @@ pub extern "C" fn dav1d_set_cpu_flags_mask(mask: c_uint) {
 #[cfg_attr(target_family = "wasm", allow(dead_code))] // thread count is clamped to 1 on wasm
 pub(crate) fn rav1d_num_logical_processors() -> NonZero<usize> {
     available_parallelism().unwrap_or(NonZero::new(1).unwrap())
+}
+
+#[cfg(any(
+    test,
+    all(
+        any(target_arch = "x86", target_arch = "x86_64"),
+        any(use_asm, use_partial_asm)
+    )
+))]
+fn is_slow_gather_cpuid(vendor: &[u8; 12], leaf1_eax: u32) -> bool {
+    if vendor != b"AuthenticAMD" {
+        return false;
+    }
+    let base_family = (leaf1_eax >> 8) & 0xf;
+    let ext_family = (leaf1_eax >> 20) & 0xff;
+    let family = if base_family < 0xf {
+        base_family
+    } else {
+        base_family + ext_family
+    };
+    family <= 0x19
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_slow_gather_cpuid;
+
+    fn make_eax(base_family: u32, ext_family: u32) -> u32 {
+        ((base_family & 0xf) << 8) | ((ext_family & 0xff) << 20)
+    }
+
+    #[test]
+    fn slow_gather_cpuid_matches_amd_family_cutoff() {
+        // Intel CPUs never set SLOW_GATHER regardless of family.
+        assert!(!is_slow_gather_cpuid(b"GenuineIntel", make_eax(0x6, 0x0)));
+        assert!(!is_slow_gather_cpuid(b"GenuineIntel", make_eax(0xf, 0xa)));
+
+        // AMD Excavator (0x15), Zen 1/2 (0x17), Zen 3/4 (0x19) -> slow gather.
+        assert!(is_slow_gather_cpuid(b"AuthenticAMD", make_eax(0xf, 0x6))); // 0x15
+        assert!(is_slow_gather_cpuid(b"AuthenticAMD", make_eax(0xf, 0x8))); // 0x17
+        assert!(is_slow_gather_cpuid(b"AuthenticAMD", make_eax(0xf, 0xa))); // 0x19
+
+        // AMD Zen 5 (0x1a) -> fast gather.
+        assert!(!is_slow_gather_cpuid(b"AuthenticAMD", make_eax(0xf, 0xb))); // 0x1a
+    }
 }

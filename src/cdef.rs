@@ -1,4 +1,4 @@
-#![cfg_attr(not(feature = "asm"), forbid(unsafe_code))]
+#![cfg_attr(not(use_asm), forbid(unsafe_code))]
 use crate::include::common::bitdepth::AsPrimitive;
 use crate::include::common::bitdepth::BitDepth;
 use crate::include::common::bitdepth::DynPixel;
@@ -21,26 +21,23 @@ type ptrdiff_t = isize;
 use std::cmp;
 use std::ffi::c_int;
 use std::ffi::c_uint;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use std::ptr;
 
-#[cfg(all(
-    feature = "asm",
-    not(any(target_arch = "riscv64", target_arch = "riscv32"))
-))]
+#[cfg(all(use_asm, not(any(target_arch = "riscv64", target_arch = "riscv32"))))]
 use crate::include::common::bitdepth::bd_fn;
 
-#[cfg(all(feature = "asm", any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(all(use_asm, any(target_arch = "x86", target_arch = "x86_64")))]
 use crate::include::common::bitdepth::{BPC, bpc_fn};
 
 #[cfg(all(
-    not(feature = "asm"),
-    feature = "asm",
+    not(use_asm),
+    use_asm,
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 use crate::include::common::bitdepth::BPC;
 
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 use crate::src::enum_map::DefaultValue;
 
 bitflags! {
@@ -77,7 +74,7 @@ pub type CdefBottom<'a> = WithOffset<PicOrBuf<'a, AlignedVec64<u8>>>;
 /// Direct dispatch for cdef filter - bypasses function pointer table.
 /// Selects optimal SIMD implementation at runtime based on CPU features.
 /// `variant`: 0 = 8x8 (444/luma), 1 = 4x8 (422), 2 = 4x4 (420)
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn cdef_direct<BD: BitDepth>(
     variant: usize,
     dst: PicOffset,
@@ -286,7 +283,7 @@ impl cdef::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let _ = variant;
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
                 let stride = dst.stride();
@@ -348,7 +345,7 @@ wrap_fn_ptr!(pub unsafe extern "C" fn cdef_dir(
 
 /// Direct dispatch for cdef_dir - bypasses function pointer table.
 /// Selects optimal SIMD implementation at runtime based on CPU features.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn cdef_dir_direct<BD: BitDepth>(dst: PicOffset, variance: &mut c_uint, bd: BD) -> c_int {
     // The direction search reads `dst` and writes nothing, so unlike the filter
     // oracle below it needs no save/restore: run both and compare. Without this
@@ -394,7 +391,7 @@ impl cdef_dir::Fn {
     #[allow(dead_code)]
     pub fn call<BD: BitDepth>(&self, dst: PicOffset, variance: &mut c_uint, bd: BD) -> c_int {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let dst_ptr = dst.as_ptr::<BD>().cast();
                 let dst_stride = dst.stride();
                 let bd = bd.into_c();
@@ -656,7 +653,7 @@ fn cdef_filter_block_rust<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`cdef::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn cdef_filter_block_c_erased<BD: BitDepth, const W: usize, const H: usize>(
     _dst_ptr: *mut DynPixel,
@@ -702,7 +699,7 @@ unsafe extern "C" fn cdef_filter_block_c_erased<BD: BitDepth, const W: usize, co
 /// # Safety
 ///
 /// Must be called by [`cdef_dir::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn cdef_find_dir_c_erased<BD: BitDepth>(
     _img_ptr: *const DynPixel,
@@ -790,7 +787,7 @@ fn cdef_find_dir_rust<BD: BitDepth>(img: PicOffset, variance: &mut c_uint, bd: B
 }
 
 #[deny(unsafe_op_in_unsafe_fn)]
-#[cfg(all(feature = "asm", any(target_arch = "arm", target_arch = "aarch64")))]
+#[cfg(all(use_asm, any(target_arch = "arm", target_arch = "aarch64")))]
 mod neon {
     use super::*;
 
@@ -947,7 +944,7 @@ mod neon {
 impl Rav1dCdefDSPContext {
     pub const fn default<BD: BitDepth>() -> Self {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 Self {
                     dir: cdef_dir::Fn::new(cdef_find_dir_c_erased::<BD>),
                     fb: [
@@ -965,7 +962,7 @@ impl Rav1dCdefDSPContext {
         }
     }
 
-    #[cfg(all(feature = "asm", any(target_arch = "x86", target_arch = "x86_64")))]
+    #[cfg(all(use_asm, any(target_arch = "x86", target_arch = "x86_64")))]
     #[inline(always)]
     const fn init_x86<BD: BitDepth>(mut self, flags: CpuFlags) -> Self {
         if matches!(BD::BPC, BPC::BPC8) {
@@ -1021,7 +1018,7 @@ impl Rav1dCdefDSPContext {
         self
     }
 
-    #[cfg(all(feature = "asm", any(target_arch = "arm", target_arch = "aarch64")))]
+    #[cfg(all(use_asm, any(target_arch = "arm", target_arch = "aarch64")))]
     #[inline(always)]
     const fn init_arm<BD: BitDepth>(mut self, flags: CpuFlags) -> Self {
         use self::neon::cdef_filter_neon_erased;
@@ -1040,7 +1037,7 @@ impl Rav1dCdefDSPContext {
 
     #[inline(always)]
     const fn init<BD: BitDepth>(self, flags: CpuFlags) -> Self {
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         {
             #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
             {

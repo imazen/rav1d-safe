@@ -13,7 +13,7 @@
 //!   is formally undefined behaviour under the Rust memory model; the tests use
 //!   `PlainData` elements only, which is the compile-time statement of "the
 //!   consequence is a wrong value".
-#![cfg(feature = "untracked")]
+#![cfg(all(feature = "untracked", not(feature = "forbid-untracked")))]
 
 use rav1d_disjoint_mut::DisjointMut;
 use std::panic::AssertUnwindSafe;

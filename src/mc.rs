@@ -1,4 +1,4 @@
-#![cfg_attr(not(feature = "asm"), forbid(unsafe_code))]
+#![cfg_attr(not(use_asm), forbid(unsafe_code))]
 use crate::include::common::bitdepth::AsPrimitive;
 use crate::include::common::bitdepth::BitDepth;
 use crate::include::common::bitdepth::DynPixel;
@@ -29,27 +29,23 @@ use crate::src::tables::dav1d_resize_filter;
 use crate::src::with_offset::WithOffset;
 use crate::src::wrap_fn_ptr::wrap_fn_ptr;
 use std::cmp;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use std::ffi::c_int;
 use std::iter;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use std::mem;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use std::ptr;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use std::slice;
-use to_method::To;
 
-#[cfg(all(
-    feature = "asm",
-    not(any(target_arch = "riscv64", target_arch = "riscv32"))
-))]
+#[cfg(all(use_asm, not(any(target_arch = "riscv64", target_arch = "riscv32"))))]
 use crate::include::common::bitdepth::bd_fn;
 
-#[cfg(all(feature = "asm", any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(all(use_asm, any(target_arch = "x86", target_arch = "x86_64")))]
 use crate::include::common::bitdepth::{BPC, bpc_fn};
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 use crate::include::common::bitdepth::bpc_fn;
 
 #[inline(never)]
@@ -119,7 +115,7 @@ fn filter_8tap<BD: BitDepth>(src: PicOffset, x: usize, f: &[i8; 8], stride: isiz
     let pixel = (0..f.len())
         .map(|y| {
             let px = *(src + x + (y as isize - 3) * stride).index::<BD>();
-            f[y] as i32 * px.to::<i32>()
+            f[y] as i32 * Into::<i32>::into(px)
         })
         .sum();
     FilterResult { pixel }
@@ -387,7 +383,7 @@ fn filter_bilin_mid(mid: &[[i16; MID_STRIDE]], x: usize, mxy: usize) -> FilterRe
 }
 
 fn filter_bilin<BD: BitDepth>(src: PicOffset, x: usize, mxy: usize, stride: isize) -> FilterResult {
-    let src = |y: isize, x: usize| -> i32 { (*(src + x + y * stride).index::<BD>()).to::<i32>() };
+    let src = |y: isize, x: usize| -> i32 { (*(src + x + y * stride).index::<BD>()).into() };
     let x0 = src(0, x);
     let x1 = src(1, x);
     let pixel = 16 * x0 + mxy as i32 * (x1 - x0);
@@ -626,7 +622,7 @@ fn mc_scalar_forced(_site: &str) -> bool {
 }
 
 /// Direct dispatch for avg - bypasses function pointer table.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn avg_direct<BD: BitDepth>(
     dst: PicOffset,
     tmp1: &[i16; COMPINTER_LEN],
@@ -654,7 +650,7 @@ fn avg_direct<BD: BitDepth>(
 }
 
 /// Direct dispatch for w_avg - bypasses function pointer table.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn w_avg_direct<BD: BitDepth>(
     dst: PicOffset,
     tmp1: &[i16; COMPINTER_LEN],
@@ -683,7 +679,7 @@ fn w_avg_direct<BD: BitDepth>(
 }
 
 /// Direct dispatch for mask - bypasses function pointer table.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn mask_direct<BD: BitDepth>(
     dst: PicOffset,
     tmp1: &[i16; COMPINTER_LEN],
@@ -712,7 +708,7 @@ fn mask_direct<BD: BitDepth>(
 }
 
 /// Direct dispatch for blend - bypasses function pointer table.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn blend_direct<BD: BitDepth>(
     dst: PicOffset,
     tmp: &[BD::Pixel; SCRATCH_INTER_INTRA_BUF_LEN],
@@ -735,7 +731,7 @@ fn blend_direct<BD: BitDepth>(
 }
 
 /// Direct dispatch for mc (put) - bypasses function pointer table.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn mc_put_direct<BD: BitDepth>(
     filter: Filter2d,
     dst: PicOffset,
@@ -818,7 +814,7 @@ fn mc_put_direct<BD: BitDepth>(
 }
 
 /// Direct dispatch for mct (prep) - bypasses function pointer table.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn mct_prep_direct<BD: BitDepth>(
     filter: Filter2d,
     tmp: &mut [i16],
@@ -901,7 +897,9 @@ fn mct_prep_direct<BD: BitDepth>(
 }
 
 /// Direct dispatch for mc_scaled (put_scaled) - bypasses function pointer table.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
+#[cold]
+#[inline(never)]
 fn mc_scaled_direct<BD: BitDepth>(
     filter: Filter2d,
     dst: PicOffset,
@@ -944,7 +942,9 @@ fn mc_scaled_direct<BD: BitDepth>(
 }
 
 /// Direct dispatch for mct_scaled (prep_scaled) - bypasses function pointer table.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
+#[cold]
+#[inline(never)]
 fn mct_scaled_direct<BD: BitDepth>(
     filter: Filter2d,
     tmp: &mut [i16],
@@ -988,7 +988,7 @@ fn mct_scaled_direct<BD: BitDepth>(
 }
 
 /// Direct dispatch for blend_dir (blend_h/blend_v) - bypasses function pointer table.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn blend_dir_direct<BD: BitDepth>(
     is_h: bool,
     dst: PicOffset,
@@ -1015,7 +1015,7 @@ fn blend_dir_direct<BD: BitDepth>(
 }
 
 /// Direct dispatch for w_mask - bypasses function pointer table.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn w_mask_direct<BD: BitDepth>(
     layout: Rav1dPixelLayoutSubSampled,
     dst: PicOffset,
@@ -1057,7 +1057,7 @@ fn w_mask_direct<BD: BitDepth>(
 }
 
 /// Direct dispatch for warp8x8 - bypasses function pointer table.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn warp8x8_direct<BD: BitDepth>(
     dst: PicOffset,
     src: PicOffset,
@@ -1081,7 +1081,7 @@ fn warp8x8_direct<BD: BitDepth>(
 }
 
 /// Direct dispatch for warp8x8t - bypasses function pointer table.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn warp8x8t_direct<BD: BitDepth>(
     tmp: &mut [i16],
     tmp_stride: usize,
@@ -1110,7 +1110,7 @@ fn warp8x8t_direct<BD: BitDepth>(
 }
 
 /// Direct dispatch for emu_edge - bypasses function pointer table.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn emu_edge_direct<BD: BitDepth>(
     bw: isize,
     bh: isize,
@@ -1141,7 +1141,7 @@ fn emu_edge_direct<BD: BitDepth>(
 }
 
 /// Direct dispatch for resize - bypasses function pointer table.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn resize_direct<BD: BitDepth>(
     dst: WithOffset<PicOrBuf<AlignedVec64<u8>>>,
     src: PicOffset,
@@ -1183,9 +1183,7 @@ fn avg_rust<BD: BitDepth>(
         let dst = dst + (y as isize * dst.pixel_stride::<BD>());
         let dst = &mut *dst.slice_mut::<BD>(w);
         for x in 0..w {
-            dst[x] = bd.iclip_pixel(
-                ((tmp1[y * w + x] as i32 + tmp2[y * w + x] as i32 + rnd) >> sh).to::<i32>(),
-            );
+            dst[x] = bd.iclip_pixel((tmp1[y * w + x] as i32 + tmp2[y * w + x] as i32 + rnd) >> sh);
         }
     }
 }
@@ -1567,7 +1565,8 @@ fn resize_rust<BD: BitDepth>(
             dst[dst_x] = bd.iclip_pixel(
                 -(0..f.len())
                     .map(|i| {
-                        f[i] as i32 * src[iclip(src_x + i as i32, 0, max) as usize].to::<i32>()
+                        f[i] as i32
+                            * Into::<i32>::into(src[iclip(src_x + i as i32, 0, max) as usize])
                     })
                     .sum::<i32>()
                     + 64
@@ -1608,7 +1607,7 @@ impl mc::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let _ = filter;
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
                 let dst_stride = dst.stride();
@@ -1663,7 +1662,7 @@ impl mc_scaled::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let _ = filter;
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
                 let dst_stride = dst.stride();
@@ -1710,7 +1709,7 @@ impl warp8x8::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
                 let dst_stride = dst.stride();
                 let src_ptr = src.as_ptr::<BD>().cast();
@@ -1757,7 +1756,7 @@ impl mct::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let _ = filter;
                 let tmp = tmp[..(w * h) as usize].as_mut_ptr();
                 let src_ptr = src.as_ptr::<BD>().cast();
@@ -1803,7 +1802,7 @@ impl mct_scaled::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let _ = filter;
                 let tmp = tmp[..(w * h) as usize].as_mut_ptr();
                 let src_ptr = src.as_ptr::<BD>().cast();
@@ -1845,7 +1844,7 @@ impl warp8x8t::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let tmp_len = tmp.len();
                 let tmp = tmp.as_mut_ptr();
                 let src_ptr = src.as_ptr::<BD>().cast();
@@ -1888,7 +1887,7 @@ impl avg::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
                 let dst_stride = dst.stride();
                 let bd = bd.into_c();
@@ -1928,7 +1927,7 @@ impl w_avg::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
                 let dst_stride = dst.stride();
                 let bd = bd.into_c();
@@ -1967,7 +1966,7 @@ impl mask::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
                 let dst_stride = dst.stride();
                 let mask = mask[..(w * h) as usize].as_ptr();
@@ -2010,7 +2009,7 @@ impl w_mask::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let _ = layout;
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
                 let dst_stride = dst.stride();
@@ -2046,7 +2045,7 @@ impl blend::Fn {
         mask: &[u8],
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
                 let dst_stride = dst.stride();
                 let tmp = ptr::from_ref(tmp).cast();
@@ -2081,7 +2080,7 @@ impl blend_dir::Fn {
         h: i32,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let _ = is_h;
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
                 let dst_stride = dst.stride();
@@ -2125,7 +2124,7 @@ impl emu_edge::Fn {
         src: &Rav1dPictureDataComponent,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let dst = dst.as_mut_ptr().cast();
                 let dst_stride = (dst_pxstride * mem::size_of::<BD::Pixel>()) as isize;
                 let src_ptr = src.as_strided_ptr::<BD>().cast();
@@ -2176,7 +2175,7 @@ impl resize::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
                 let dst_stride = dst.stride();
                 let src_ptr = src.as_ptr::<BD>().cast();
@@ -2222,7 +2221,7 @@ pub struct Rav1dMCDSPContext {
 ///
 /// Must be called by [`mc::Fn::call`].
 #[deny(unsafe_op_in_unsafe_fn)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 unsafe extern "C" fn put_c_erased<BD: BitDepth, const FILTER: usize>(
     _dst_ptr: *mut DynPixel,
     _dst_stride: isize,
@@ -2257,7 +2256,7 @@ unsafe extern "C" fn put_c_erased<BD: BitDepth, const FILTER: usize>(
 ///
 /// Must be called by [`mc_scaled::Fn::call`].
 #[deny(unsafe_op_in_unsafe_fn)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 unsafe extern "C" fn put_scaled_c_erased<BD: BitDepth, const FILTER: usize>(
     _dst_ptr: *mut DynPixel,
     _dst_stride: isize,
@@ -2296,7 +2295,7 @@ unsafe extern "C" fn put_scaled_c_erased<BD: BitDepth, const FILTER: usize>(
 ///
 /// Must be called by [`mct::Fn::call`].
 #[deny(unsafe_op_in_unsafe_fn)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 unsafe extern "C" fn prep_c_erased<BD: BitDepth, const FILTER: usize>(
     tmp: *mut i16,
     _src_ptr: *const DynPixel,
@@ -2329,7 +2328,7 @@ unsafe extern "C" fn prep_c_erased<BD: BitDepth, const FILTER: usize>(
 ///
 /// Must be called by [`mct_scaled::Fn::call`].
 #[deny(unsafe_op_in_unsafe_fn)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 unsafe extern "C" fn prep_scaled_c_erased<BD: BitDepth, const FILTER: usize>(
     tmp: *mut i16,
     _src_ptr: *const DynPixel,
@@ -2366,7 +2365,7 @@ unsafe extern "C" fn prep_scaled_c_erased<BD: BitDepth, const FILTER: usize>(
 ///
 /// Must be called by [`avg::Fn::call`].
 #[deny(unsafe_op_in_unsafe_fn)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 unsafe extern "C" fn avg_c_erased<BD: BitDepth>(
     _dst_ptr: *mut DynPixel,
     _dst_stride: isize,
@@ -2389,7 +2388,7 @@ unsafe extern "C" fn avg_c_erased<BD: BitDepth>(
 ///
 /// Must be called by [`w_avg::Fn::call`].
 #[deny(unsafe_op_in_unsafe_fn)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 unsafe extern "C" fn w_avg_c_erased<BD: BitDepth>(
     _dst_ptr: *mut DynPixel,
     _dst_stride: isize,
@@ -2413,7 +2412,7 @@ unsafe extern "C" fn w_avg_c_erased<BD: BitDepth>(
 ///
 /// Must be called by [`mask::Fn::call`].
 #[deny(unsafe_op_in_unsafe_fn)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 unsafe extern "C" fn mask_c_erased<BD: BitDepth>(
     _dst_ptr: *mut DynPixel,
     _dst_stride: isize,
@@ -2439,7 +2438,7 @@ unsafe extern "C" fn mask_c_erased<BD: BitDepth>(
 ///
 /// Must be called by [`w_mask::Fn::call`].
 #[deny(unsafe_op_in_unsafe_fn)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 unsafe extern "C" fn w_mask_c_erased<const SS_HOR: bool, const SS_VER: bool, BD: BitDepth>(
     _dst_ptr: *mut DynPixel,
     _dst_stride: isize,
@@ -2466,7 +2465,7 @@ unsafe extern "C" fn w_mask_c_erased<const SS_HOR: bool, const SS_VER: bool, BD:
 ///
 /// Must be called by [`blend::Fn::call`].
 #[deny(unsafe_op_in_unsafe_fn)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 unsafe extern "C" fn blend_c_erased<BD: BitDepth>(
     _dst_ptr: *mut DynPixel,
     _dst_stride: isize,
@@ -2491,7 +2490,7 @@ unsafe extern "C" fn blend_c_erased<BD: BitDepth>(
 ///
 /// Must be called by [`blend_dir::Fn::call`].
 #[deny(unsafe_op_in_unsafe_fn)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 unsafe extern "C" fn blend_v_c_erased<BD: BitDepth>(
     _dst_ptr: *mut DynPixel,
     _dst_stride: isize,
@@ -2513,7 +2512,7 @@ unsafe extern "C" fn blend_v_c_erased<BD: BitDepth>(
 ///
 /// Must be called by [`blend_dir::Fn::call`].
 #[deny(unsafe_op_in_unsafe_fn)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 unsafe extern "C" fn blend_h_c_erased<BD: BitDepth>(
     _dst_ptr: *mut DynPixel,
     _dst_stride: isize,
@@ -2535,7 +2534,7 @@ unsafe extern "C" fn blend_h_c_erased<BD: BitDepth>(
 ///
 /// Must be called by [`warp8x8::Fn::call`].
 #[deny(unsafe_op_in_unsafe_fn)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 unsafe extern "C" fn warp_affine_8x8_c_erased<BD: BitDepth>(
     _dst_ptr: *mut DynPixel,
     _dst_stride: isize,
@@ -2560,7 +2559,7 @@ unsafe extern "C" fn warp_affine_8x8_c_erased<BD: BitDepth>(
 ///
 /// Must be called by [`warp8x8t::Fn::call`].
 #[deny(unsafe_op_in_unsafe_fn)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 unsafe extern "C" fn warp_affine_8x8t_c_erased<BD: BitDepth>(
     tmp: *mut i16,
     tmp_stride: usize,
@@ -2582,7 +2581,7 @@ unsafe extern "C" fn warp_affine_8x8t_c_erased<BD: BitDepth>(
 }
 
 #[deny(unsafe_op_in_unsafe_fn)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 unsafe extern "C" fn emu_edge_c_erased<BD: BitDepth>(
     bw: isize,
     bh: isize,
@@ -2605,7 +2604,7 @@ unsafe extern "C" fn emu_edge_c_erased<BD: BitDepth>(
     emu_edge_rust::<BD>(bw, bh, iw, ih, x, y, dst, dst_stride, r#ref)
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 unsafe extern "C" fn resize_c_erased<BD: BitDepth>(
     _dst_ptr: *mut DynPixel,
     _dst_stride: isize,
@@ -2634,7 +2633,7 @@ unsafe extern "C" fn resize_c_erased<BD: BitDepth>(
 impl Rav1dMCDSPContext {
     pub const fn default<BD: BitDepth>() -> Self {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 Self {
                     mc: enum_map!(Filter2d => mc::Fn; match key {
                         Regular8Tap => mc::Fn::new(put_c_erased::<BD, {Regular8Tap as _}>),
@@ -2732,7 +2731,7 @@ impl Rav1dMCDSPContext {
         }
     }
 
-    #[cfg(all(feature = "asm", any(target_arch = "x86", target_arch = "x86_64")))]
+    #[cfg(all(use_asm, any(target_arch = "x86", target_arch = "x86_64")))]
     #[inline(always)]
     const fn init_x86<BD: BitDepth>(mut self, flags: CpuFlags) -> Self {
         if !flags.contains(CpuFlags::SSSE3) {
@@ -2871,7 +2870,7 @@ impl Rav1dMCDSPContext {
             });
 
             // Use safe SIMD implementations when safe-simd feature is enabled
-            #[cfg(not(feature = "asm"))]
+            #[cfg(not(use_asm))]
             {
                 use crate::include::common::bitdepth::BPC;
                 use crate::src::safe_simd::mc as safe_mc;
@@ -2880,13 +2879,13 @@ impl Rav1dMCDSPContext {
                     BPC::BPC16 => avg::decl_fn_safe!(safe_mc::avg_16bpc_v3),
                 };
             }
-            #[cfg(feature = "asm")]
+            #[cfg(use_asm)]
             {
                 self.avg = bd_fn!(avg::decl_fn, BD, avg, avx2);
             }
 
             // w_avg safe SIMD
-            #[cfg(not(feature = "asm"))]
+            #[cfg(not(use_asm))]
             {
                 use crate::include::common::bitdepth::BPC;
                 use crate::src::safe_simd::mc as safe_mc;
@@ -2895,13 +2894,13 @@ impl Rav1dMCDSPContext {
                     BPC::BPC16 => w_avg::decl_fn_safe!(safe_mc::w_avg_16bpc_v3),
                 };
             }
-            #[cfg(feature = "asm")]
+            #[cfg(use_asm)]
             {
                 self.w_avg = bd_fn!(w_avg::decl_fn, BD, w_avg, avx2);
             }
 
             // mask safe SIMD
-            #[cfg(not(feature = "asm"))]
+            #[cfg(not(use_asm))]
             {
                 use crate::include::common::bitdepth::BPC;
                 use crate::src::safe_simd::mc as safe_mc;
@@ -2910,13 +2909,13 @@ impl Rav1dMCDSPContext {
                     BPC::BPC16 => mask::decl_fn_safe!(safe_mc::mask_16bpc_v3),
                 };
             }
-            #[cfg(feature = "asm")]
+            #[cfg(use_asm)]
             {
                 self.mask = bd_fn!(mask::decl_fn, BD, mask, avx2);
             }
 
             // w_mask safe SIMD
-            #[cfg(not(feature = "asm"))]
+            #[cfg(not(use_asm))]
             {
                 use crate::include::common::bitdepth::BPC;
                 use crate::src::safe_simd::mc as safe_mc;
@@ -2933,7 +2932,7 @@ impl Rav1dMCDSPContext {
                     }),
                 };
             }
-            #[cfg(feature = "asm")]
+            #[cfg(use_asm)]
             {
                 self.w_mask = enum_map!(Rav1dPixelLayoutSubSampled => w_mask::Fn; match key {
                     I420 => bd_fn!(w_mask::decl_fn, BD, w_mask_420, avx2),
@@ -2943,7 +2942,7 @@ impl Rav1dMCDSPContext {
             }
 
             // blend safe SIMD
-            #[cfg(not(feature = "asm"))]
+            #[cfg(not(use_asm))]
             {
                 use crate::include::common::bitdepth::BPC;
                 use crate::src::safe_simd::mc as safe_mc;
@@ -2960,7 +2959,7 @@ impl Rav1dMCDSPContext {
                     BPC::BPC16 => blend_dir::decl_fn_safe!(safe_mc::blend_h_16bpc_v3),
                 };
             }
-            #[cfg(feature = "asm")]
+            #[cfg(use_asm)]
             {
                 self.blend = bd_fn!(blend::decl_fn, BD, blend, avx2);
                 self.blend_v = bd_fn!(blend_dir::decl_fn, BD, blend_v, avx2);
@@ -2968,7 +2967,7 @@ impl Rav1dMCDSPContext {
             }
 
             // mc (put_8tap) safe SIMD
-            #[cfg(not(feature = "asm"))]
+            #[cfg(not(use_asm))]
             {
                 use crate::include::common::bitdepth::BPC;
                 use crate::src::safe_simd::mc as safe_mc;
@@ -3086,7 +3085,7 @@ impl Rav1dMCDSPContext {
         self
     }
 
-    #[cfg(all(feature = "asm", any(target_arch = "arm", target_arch = "aarch64")))]
+    #[cfg(all(use_asm, any(target_arch = "arm", target_arch = "aarch64")))]
     #[inline(always)]
     const fn init_arm<BD: BitDepth>(mut self, flags: CpuFlags) -> Self {
         if !flags.contains(CpuFlags::NEON) {
@@ -3135,7 +3134,7 @@ impl Rav1dMCDSPContext {
         self.warp8x8t = bd_fn!(warp8x8t::decl_fn, BD, warp_affine_8x8t, neon);
         self.emu_edge = bd_fn!(emu_edge::decl_fn, BD, emu_edge, neon);
 
-        #[cfg(all(target_arch = "aarch64", feature = "asm_arm64_dotprod"))]
+        #[cfg(all(target_arch = "aarch64", use_asm_arm64_dotprod))]
         if BD::BITDEPTH == 8 && flags.contains(CpuFlags::DOTPROD) {
             self.mc = enum_map!(Filter2d => mc::Fn; match key {
                 Regular8Tap => bpc_fn!(mc::decl_fn, 8 bpc, put_8tap_regular, neon_dotprod),
@@ -3163,7 +3162,7 @@ impl Rav1dMCDSPContext {
             });
         }
 
-        #[cfg(all(target_arch = "aarch64", feature = "asm_arm64_i8mm"))]
+        #[cfg(all(target_arch = "aarch64", use_asm_arm64_i8mm))]
         if BD::BITDEPTH == 8 && flags.contains(CpuFlags::I8MM) {
             self.mc = enum_map!(Filter2d => mc::Fn; match key {
                 Regular8Tap => bpc_fn!(mc::decl_fn, 8 bpc, put_8tap_regular, neon_i8mm),
@@ -3191,7 +3190,7 @@ impl Rav1dMCDSPContext {
             });
         }
 
-        #[cfg(all(target_arch = "aarch64", feature = "asm_arm64_sve2"))]
+        #[cfg(all(target_arch = "aarch64", use_asm_arm64_sve2))]
         if BD::BITDEPTH == 16 && flags.contains(CpuFlags::SVE2) {
             self.mc = enum_map!(Filter2d => mc::Fn; match key {
                 Regular8Tap => bpc_fn!(mc::decl_fn, 16 bpc, put_8tap_regular, sve2),
@@ -3224,7 +3223,7 @@ impl Rav1dMCDSPContext {
 
     #[inline(always)]
     const fn init<BD: BitDepth>(self, flags: CpuFlags) -> Self {
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         {
             #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
             {
@@ -3252,12 +3251,12 @@ impl Rav1dMCDSPContext {
     test,
     target_arch = "x86_64",
     feature = "bitdepth_8",
-    not(feature = "asm"),
-    not(feature = "c-ffi")
+    not(use_asm),
+    not(use_c_ffi)
 ))]
 #[path = "mc_warp_scalar_tests.rs"]
 mod warp_scalar_tests;
 
-#[cfg(all(test, target_arch = "x86_64", not(feature = "c-ffi")))]
+#[cfg(all(test, target_arch = "x86_64", not(use_c_ffi)))]
 #[path = "mc_put_scalar_tests.rs"]
 mod put_scalar_tests;

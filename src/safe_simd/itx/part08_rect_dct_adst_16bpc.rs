@@ -78,7 +78,7 @@ fn inv_txfm_add_dct_dct_4x8_16bpc_avx2_inner(
 /// FFI wrapper for 4x8 DCT_DCT 16bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_4x8_16bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -195,7 +195,7 @@ fn inv_txfm_add_dct_dct_8x4_16bpc_avx2_inner(
 /// FFI wrapper for 8x4 DCT_DCT 16bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x4_16bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -323,7 +323,7 @@ fn inv_txfm_add_dct_dct_8x16_16bpc_avx2_inner(
 /// FFI wrapper for 8x16 DCT_DCT 16bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x16_16bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -473,7 +473,7 @@ fn inv_txfm_add_dct_dct_16x8_16bpc_avx2_inner(
 /// FFI wrapper for 16x8 DCT_DCT 16bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x8_16bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -580,7 +580,7 @@ fn inv_txfm_add_dct_dct_4x16_16bpc_avx2_inner(
 /// FFI wrapper for 4x16 DCT_DCT 16bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_4x16_16bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -712,7 +712,7 @@ fn inv_txfm_add_dct_dct_16x4_16bpc_avx2_inner(
 /// FFI wrapper for 16x4 DCT_DCT 16bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x4_16bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -860,7 +860,7 @@ fn inv_txfm_add_dct_dct_16x32_16bpc_avx2_inner(
 /// FFI wrapper for 16x32 DCT_DCT 16bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x32_16bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -1011,7 +1011,7 @@ fn inv_txfm_add_dct_dct_32x16_16bpc_avx2_inner(
 /// FFI wrapper for 32x16 DCT_DCT 16bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_32x16_16bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -1137,7 +1137,7 @@ fn inv_txfm_add_dct_dct_8x32_16bpc_avx2_inner(
 /// FFI wrapper for 8x32 DCT_DCT 16bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x32_16bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -1287,7 +1287,7 @@ fn inv_txfm_add_dct_dct_32x8_16bpc_avx2_inner(
 /// FFI wrapper for 32x8 DCT_DCT 16bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_32x8_16bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -1432,7 +1432,7 @@ fn inv_txfm_add_dct_dct_32x64_16bpc_avx2_inner(
 /// FFI wrapper for 32x64 DCT_DCT 16bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_32x64_16bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -1589,7 +1589,7 @@ fn inv_txfm_add_dct_dct_64x32_16bpc_avx2_inner(
 /// FFI wrapper for 64x32 DCT_DCT 16bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_64x32_16bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -1736,7 +1736,7 @@ fn inv_txfm_add_dct_dct_16x64_16bpc_avx2_inner(
 /// FFI wrapper for 16x64 DCT_DCT 16bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x64_16bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -1891,7 +1891,7 @@ fn inv_txfm_add_dct_dct_64x16_16bpc_avx2_inner(
 /// FFI wrapper for 64x16 DCT_DCT 16bpc
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_64x16_16bpc_v3(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2123,7 +2123,7 @@ macro_rules! impl_8x8_ffi_wrapper_16bpc {
     ($wrapper:ident, $inner:ident) => {
         #[cfg(target_arch = "x86_64")]
         #[archmage::rite(v3)]
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         pub unsafe extern "C" fn $wrapper(
             dst_ptr: *mut DynPixel,
             dst_stride: isize,
@@ -2330,7 +2330,7 @@ macro_rules! impl_4x4_ffi_wrapper_16bpc {
     ($wrapper:ident, $inner:ident) => {
         #[cfg(target_arch = "x86_64")]
         #[archmage::rite(v3)]
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         pub unsafe extern "C" fn $wrapper(
             dst_ptr: *mut DynPixel,
             dst_stride: isize,
@@ -2346,20 +2346,11 @@ macro_rules! impl_4x4_ffi_wrapper_16bpc {
             let stride = dst_stride as usize;
             let px_stride = stride / 2;
 
-            let dst_slice = unsafe {
-                std::slice::from_raw_parts_mut(dst_ptr as *mut u16, 4 * px_stride)
-            };
-            let coeff_slice =
-                unsafe { std::slice::from_raw_parts_mut(coeff as *mut i32, 16) };
+            let dst_slice =
+                unsafe { std::slice::from_raw_parts_mut(dst_ptr as *mut u16, 4 * px_stride) };
+            let coeff_slice = unsafe { std::slice::from_raw_parts_mut(coeff as *mut i32, 16) };
 
-            $inner(
-                _token,
-                dst_slice,
-                stride,
-                coeff_slice,
-                eob,
-                bitdepth_max,
-            );
+            $inner(_token, dst_slice, stride, coeff_slice, eob, bitdepth_max);
         }
     };
 }
@@ -2584,7 +2575,7 @@ macro_rules! impl_16x16_ffi_wrapper_16bpc {
     ($wrapper:ident, $inner:ident) => {
         #[cfg(target_arch = "x86_64")]
         #[archmage::rite(v3)]
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         pub unsafe extern "C" fn $wrapper(
             dst_ptr: *mut DynPixel,
             dst_stride: isize,
@@ -2643,4 +2634,3 @@ impl_16x16_ffi_wrapper_16bpc!(
     inv_txfm_add_flipadst_adst_16x16_16bpc_v3,
     inv_txfm_add_flipadst_adst_16x16_16bpc_avx2_inner
 );
-

@@ -6,7 +6,7 @@
 //! bias seam is fragile; on x86 the argon conformance corpus catches the same
 //! class of divergence via `decode_md5`.
 
-#![cfg(all(test, target_arch = "x86_64", not(feature = "asm")))]
+#![cfg(all(test, target_arch = "x86_64", not(use_asm)))]
 
 use crate::include::common::bitdepth::{BitDepth, BitDepth16};
 use crate::include::dav1d::picture::Rav1dPictureDataComponent;

@@ -2,7 +2,7 @@
 //!
 //! These call the `extern "C"` functions directly from Rust to verify
 //! error handling, lifecycle, and edge cases without needing a C compiler.
-#![cfg(feature = "c-ffi")]
+#![cfg(all(feature = "c-ffi", not(feature = "forbid-unsafe")))]
 
 mod ivf_parser;
 

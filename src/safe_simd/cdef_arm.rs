@@ -47,14 +47,8 @@
 //! picture row at all: the only picture reads are the padding copies above, and
 //! each of those is bounded to the columns it actually touches.
 
-#![cfg_attr(
-    not(any(feature = "asm", feature = "c-ffi", feature = "partial_asm")),
-    forbid(unsafe_code)
-)]
-#![cfg_attr(
-    any(feature = "asm", feature = "c-ffi", feature = "partial_asm"),
-    deny(unsafe_code)
-)]
+#![cfg_attr(not(any(use_asm, use_c_ffi, use_partial_asm)), forbid(unsafe_code))]
+#![cfg_attr(any(use_asm, use_c_ffi, use_partial_asm), deny(unsafe_code))]
 #![allow(unused_imports)]
 #![allow(clippy::too_many_arguments)]
 
@@ -85,7 +79,7 @@ use crate::src::strided::Strided as _;
 use crate::src::tables::dav1d_cdef_directions;
 use crate::src::with_offset::WithOffset;
 // Used only by the `extern "C"` dispatch wrappers, which are asm-gated.
-#[cfg_attr(not(all(feature = "asm", target_arch = "aarch64")), allow(dead_code))]
+#[cfg_attr(not(all(use_asm, target_arch = "aarch64")), allow(dead_code))]
 #[allow(non_camel_case_types)]
 type ptrdiff_t = isize;
 
@@ -1358,7 +1352,7 @@ fn cdef_find_dir_16bpc_inner(img: PicOffset, variance: &mut c_uint, bitdepth_max
 // FFI WRAPPERS
 // ============================================================================
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn cdef_filter_8x8_8bpc_neon(
     dst_ptr: *mut DynPixel,
     stride: ptrdiff_t,
@@ -1395,7 +1389,7 @@ pub unsafe extern "C" fn cdef_filter_8x8_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn cdef_filter_4x8_8bpc_neon(
     dst_ptr: *mut DynPixel,
     stride: ptrdiff_t,
@@ -1432,7 +1426,7 @@ pub unsafe extern "C" fn cdef_filter_4x8_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn cdef_filter_4x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     stride: ptrdiff_t,
@@ -1469,7 +1463,7 @@ pub unsafe extern "C" fn cdef_filter_4x4_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn cdef_find_dir_8bpc_neon_ffi(
     _dst_ptr: *const DynPixel,
     _dst_stride: ptrdiff_t,
@@ -1481,7 +1475,7 @@ pub unsafe extern "C" fn cdef_find_dir_8bpc_neon_ffi(
     cdef_find_dir_8bpc_inner(img, variance)
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn cdef_filter_8x8_16bpc_neon(
     dst_ptr: *mut DynPixel,
     stride: ptrdiff_t,
@@ -1519,7 +1513,7 @@ pub unsafe extern "C" fn cdef_filter_8x8_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn cdef_filter_4x8_16bpc_neon(
     dst_ptr: *mut DynPixel,
     stride: ptrdiff_t,
@@ -1557,7 +1551,7 @@ pub unsafe extern "C" fn cdef_filter_4x8_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn cdef_filter_4x4_16bpc_neon(
     dst_ptr: *mut DynPixel,
     stride: ptrdiff_t,
@@ -1595,7 +1589,7 @@ pub unsafe extern "C" fn cdef_filter_4x4_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn cdef_find_dir_16bpc_neon_ffi(
     _dst_ptr: *const DynPixel,
     _dst_stride: ptrdiff_t,

@@ -44,7 +44,7 @@ macro_rules! impl_itxfm_direct_dispatch {
     ) => {
         paste::paste! {
             #[allow(non_upper_case_globals)]
-            #[cfg(feature = "asm")]
+            #[cfg(use_asm)]
             fn $fn_name(
                 tx_size: usize,
                 tx_type: usize,
@@ -218,7 +218,7 @@ impl_itxfm_direct_dispatch!(
 /// dc = (dc + (1 << shift >> 1)) >> shift
 /// dc = (dc * 181 + 128 + 2048) >> 12
 /// ```
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
 fn dc_only_compute(coeff0: i32, rect2: bool, shift: u32) -> i32 {
@@ -235,7 +235,7 @@ fn dc_only_compute(coeff0: i32, rect2: bool, shift: u32) -> i32 {
 
 /// Look up the per-size `shift` value for the DC-only formula. Matches the
 /// `shift` table in `inv_txfm_add_rust` (src/itx.rs).
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
 fn dc_only_shift(w: usize, h: usize) -> u32 {
@@ -257,7 +257,7 @@ fn dc_only_shift(w: usize, h: usize) -> u32 {
 
 /// DC-only fast path for 8bpc DCT_DCT (eob == 0). Broadcasts the precomputed
 /// `dc` scalar across the block and adds + clamps with SIMD.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 #[cfg(target_arch = "x86_64")]
 #[arcane]
 fn dc_only_add_8bpc(
@@ -337,7 +337,7 @@ fn dc_only_add_8bpc(
 
 /// DC-only fast path for 16bpc DCT_DCT (eob == 0). 16bpc uses u16 pixels and
 /// per-pixel clamp to `bitdepth_max` (1023 for 10-bit, 4095 for 12-bit).
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 #[cfg(target_arch = "x86_64")]
 #[arcane]
 fn dc_only_add_16bpc(
@@ -415,7 +415,7 @@ fn dc_only_add_16bpc(
 /// 8bpc dispatch: calls inner SIMD functions directly with slices.
 /// Arcane functions take (token, dst, stride_usize, coeff, eob, bdmax).
 /// Scalar functions take (dst, base, stride_isize, coeff, eob, bdmax).
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 #[cfg(target_arch = "x86_64")]
 #[allow(non_upper_case_globals)]
 fn itxfm_dispatch_8bpc(
@@ -467,7 +467,14 @@ fn itxfm_dispatch_8bpc(
     macro_rules! arcane {
         ($func:ident) => {{
             let hull = (h - 1) * stride_u + w;
-            $func(token, &mut dst[base..base + hull], stride_u, coeff, eob, bdmax);
+            $func(
+                token,
+                &mut dst[base..base + hull],
+                stride_u,
+                coeff,
+                eob,
+                bdmax,
+            );
             return true;
         }};
     }
@@ -691,7 +698,7 @@ fn itxfm_dispatch_8bpc(
 
 /// 16bpc dispatch: calls inner SIMD functions directly with slices.
 /// All arcane functions take (token, dst: &mut [u16], byte_stride: usize, coeff, eob, bdmax).
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 #[cfg(target_arch = "x86_64")]
 #[allow(non_upper_case_globals)]
 fn itxfm_dispatch_16bpc(
@@ -737,7 +744,15 @@ fn itxfm_dispatch_16bpc(
         // Convert byte_stride to u16 pixel stride
         let px_stride = byte_stride / 2;
         let hull = (h - 1) * px_stride + w;
-        dc_only_add_16bpc(token, &mut dst[base..base + hull], px_stride, w, h, dc, bdmax);
+        dc_only_add_16bpc(
+            token,
+            &mut dst[base..base + hull],
+            px_stride,
+            w,
+            h,
+            dc,
+            bdmax,
+        );
         return true;
     }
 
@@ -746,7 +761,14 @@ fn itxfm_dispatch_16bpc(
     macro_rules! arcane {
         ($func:ident) => {{
             let hull = (h - 1) * (byte_stride / 2) + w;
-            $func(token, &mut dst[base..base + hull], byte_stride, coeff, eob, bdmax);
+            $func(
+                token,
+                &mut dst[base..base + hull],
+                byte_stride,
+                coeff,
+                eob,
+                bdmax,
+            );
             return true;
         }};
     }
@@ -1024,7 +1046,7 @@ fn itxfm_dispatch_16bpc(
 ///
 /// Calls inner SIMD functions directly with slices — no FFI wrappers, no raw pointers.
 /// Returns `true` if a SIMD implementation handled the call.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 pub fn itxfm_add_dispatch<BD: BitDepth>(
     tx_size: usize,
     tx_type: usize,
@@ -1095,7 +1117,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
 ///
 /// Takes safe Rust types, creates raw pointers internally, dispatches to the
 /// right SIMD function. Returns `true` if a SIMD implementation handled the call.
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[allow(unsafe_code)]
 pub fn itxfm_add_dispatch<BD: BitDepth>(
     tx_size: usize,

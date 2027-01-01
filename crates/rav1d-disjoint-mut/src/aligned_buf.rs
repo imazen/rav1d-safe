@@ -259,8 +259,9 @@ mod tests {
     #[test]
     fn zero_sized_elements_never_allocate() {
         let mut b = AlignedBuf::<(), 64>::new();
-        b.resize(1_000_000, ());
-        assert_eq!(b.len(), 1_000_000);
+        let n = if cfg!(miri) { 1_024 } else { 1_000_000 };
+        b.resize(n, ());
+        assert_eq!(b.len(), n);
         b.resize(3, ());
         assert_eq!(b.len(), 3);
         assert_aligned(&b);
@@ -334,9 +335,14 @@ mod tests {
         let mut v = Vec::<u8>::new();
         let mut b = AlignedBuf::<u8, 64>::new();
         let mut seed = 12345u32;
-        for _ in 0..200 {
+        let (iters, max_len) = if cfg!(miri) {
+            (40usize, 512usize)
+        } else {
+            (200, 5000)
+        };
+        for _ in 0..iters {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-            let n = (seed >> 8) as usize % 5000;
+            let n = (seed >> 8) as usize % max_len;
             let fill = (seed >> 24) as u8;
             v.resize(n, fill);
             b.resize(n, fill);

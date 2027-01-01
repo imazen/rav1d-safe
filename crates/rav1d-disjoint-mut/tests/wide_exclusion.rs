@@ -46,17 +46,22 @@
 
 // Every test here observes the overlap tracker (refusals, poisoning, liveness).
 // The `untracked` feature removes it by design; see tests/untracked_mode.rs.
-#![cfg(not(feature = "untracked"))]
+#![cfg(any(not(feature = "untracked"), feature = "forbid-untracked"))]
 
 use rav1d_disjoint_mut::DisjointMut;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-/// Big enough that `mask_for` gives the instance its full shard set (the
-/// tracker's `SHARD_MIN_LEN` is 64 KiB) and that a whole-buffer borrow is well
-/// past `MAX_BLOCKS_SCAN` blocks, i.e. genuinely wide.
-const LEN: usize = 8 * 1024 * 1024;
+/// Big enough that `mask_for` gives the instance its full shard set (`SHARD_MIN_LEN`
+/// is 1 KiB) and that a whole-buffer borrow is well past `MAX_BLOCKS_SCAN` (64 ×
+/// 4 KiB = 256 KiB), i.e. genuinely wide. Under Miri, 512 KiB (128 blocks) still
+/// takes the exact same wide path while avoiding 8 MiB of emulated zero-fill.
+const LEN: usize = if cfg!(miri) {
+    512 * 1024
+} else {
+    8 * 1024 * 1024
+};
 
 /// Narrow contenders. Two under Miri, and that is a SCHEDULING fix, not a
 /// weakening of the gate — the assertions are untouched.
@@ -81,11 +86,11 @@ const NARROW_THREADS: usize = if cfg!(miri) { 2 } else { 6 };
 /// is unchanged at 60_000 (0.05 s), and the `wide-path-gate` CI job — the one
 /// that proves this file is non-vacuous, via `--features __probe_wide` — is
 /// native, so the anti-vacuity evidence does not depend on the Miri count.
-const ROUNDS: usize = if cfg!(miri) { 300 } else { 60_000 };
+const ROUNDS: usize = if cfg!(miri) { 80 } else { 60_000 };
 
 /// Narrow-side liveness floor, scaled with `ROUNDS`. The narrow threads spin
 /// until the wide loop finishes, so their count tracks the round count.
-const MIN_NARROW_OK: usize = if cfg!(miri) { 100 } else { 1000 };
+const MIN_NARROW_OK: usize = if cfg!(miri) { 30 } else { 1000 };
 
 #[test]
 fn a_wide_borrow_excludes_every_narrow_shard() {

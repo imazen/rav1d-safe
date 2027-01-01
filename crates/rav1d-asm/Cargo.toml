@@ -33,6 +33,10 @@ asm = []
 asm_arm64_dotprod = ["asm"]
 asm_arm64_i8mm = ["asm"]
 asm_arm64_sve2 = ["asm"]
+# Pure safe-Rust override: disables all assembly compilation and static linking
+# even when `asm` or `partial_asm` is enabled via Cargo feature unification or
+# `--all-features`.
+forbid-unsafe = []
 # Internal contract used by `rav1d-safe` to access `src/arm/asm-offsets.h` for
 # compile-time struct offset verification. Not part of a public API.
 __internals = []

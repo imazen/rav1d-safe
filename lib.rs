@@ -22,6 +22,23 @@
 //!     Ok(frames)
 //! }
 //! ```
+//!
+//! # Enforcing safe Rust with `forbid-unsafe`
+//!
+//! Cargo features are additive across a dependency graph. Enable `forbid-unsafe`
+//! in an application or workspace to override `asm`, `partial_asm`, `c-ffi`,
+//! `untracked`, and `asm_arm64_*` even if another dependency enables them:
+//!
+//! - Forces `#![forbid(unsafe_code)]` across `rav1d-safe` and suppresses all
+//!   `asm`, `partial_asm`, `c-ffi`, and `untracked` code paths (including C ABI
+//!   symbol exports and `extern crate rav1d_asm`).
+//! - Propagates `rav1d-asm?/forbid-unsafe` (weak dependency feature: does not
+//!   pull `rav1d-asm` into default builds, and suppresses all NASM/C assembly
+//!   compilation and linking if another dependency activates `rav1d-asm`).
+//! - Propagates `rav1d-disjoint-mut/forbid-untracked` so runtime borrow-overlap
+//!   tracking stays unconditionally enabled.
+//! - [`enabled_features()`] reports `forbid-unsafe` and `safety:forbid-unsafe`
+//!   (and omits overridden `asm`/`partial_asm`/`c-ffi`/`untracked` tokens).
 
 #![allow(non_upper_case_globals)]
 #![cfg_attr(target_arch = "arm", feature(stdarch_arm_feature_detection))]
@@ -29,15 +46,20 @@
     any(target_arch = "riscv32", target_arch = "riscv64"),
     feature(stdarch_riscv_feature_detection)
 )]
-// Crate-wide forbid(unsafe_code) unless `asm`, `partial_asm`, or `c-ffi` is enabled.
+// Crate-wide forbid(unsafe_code) unless `asm`, `partial_asm`, or `c-ffi` is enabled
+// (and always active when `forbid-unsafe` is enabled, overriding all other features).
 // All unsafe must live in separate crates (rav1d-disjoint-mut, rav1d-align, etc.)
-// or be gated behind cfg(feature = "asm") / cfg(feature = "c-ffi").
-// forbid cannot be overridden by #[allow] — any unsafe in the default build is a hard error.
+// or be gated behind cfg(use_asm) / cfg(use_c_ffi).
+// forbid cannot be overridden by #[allow] — any unsafe in the default or
+// `forbid-unsafe` build is a hard error.
 #![cfg_attr(
-    not(any(feature = "asm", feature = "partial_asm", feature = "c-ffi")),
+    any(
+        feature = "forbid-unsafe",
+        not(any(use_asm, use_partial_asm, use_c_ffi))
+    ),
     forbid(unsafe_code)
 )]
-#![cfg_attr(any(feature = "asm", feature = "c-ffi"), deny(unsafe_op_in_unsafe_fn))]
+#![cfg_attr(any(use_asm, use_c_ffi), deny(unsafe_op_in_unsafe_fn))]
 // Clippy lint policy: suppress pervasive C-port patterns at crate level,
 // enable everything else. Each lint has a reason and warning count.
 //
@@ -80,14 +102,8 @@
 #![allow(clippy::clone_on_copy)] // new in clippy 1.87+: explicit .clone() on Copy types
 #![allow(clippy::option_map_unit_fn)] // new in clippy 1.87+: .map(|x| side_effect)
 #![allow(clippy::unnecessary_lazy_evaluations)] // new in clippy 1.87+: .unwrap_or_else(|| val)
-#![cfg_attr(
-    any(feature = "asm", feature = "c-ffi"),
-    deny(clippy::undocumented_unsafe_blocks)
-)]
-#![cfg_attr(
-    any(feature = "asm", feature = "c-ffi"),
-    deny(clippy::missing_safety_doc)
-)]
+#![cfg_attr(any(use_asm, use_c_ffi), deny(clippy::undocumented_unsafe_blocks))]
+#![cfg_attr(any(use_asm, use_c_ffi), deny(clippy::missing_safety_doc))]
 
 #[cfg(not(any(feature = "bitdepth_8", feature = "bitdepth_16")))]
 compile_error!(
@@ -97,7 +113,7 @@ compile_error!(
 // Ensure the optional `rav1d-asm` archive is linked whenever `asm` or
 // `partial_asm` is enabled, even on targets where no Rust item from
 // `rav1d_asm` is directly referenced.
-#[cfg(any(feature = "asm", feature = "partial_asm"))]
+#[cfg(any(use_asm, use_partial_asm))]
 extern crate rav1d_asm as _;
 
 // The dav1d-shaped header types and constants are a complete C-port table; the Rust API only
@@ -111,7 +127,7 @@ mod include {
         pub(crate) mod intops;
         pub(crate) mod validate;
     } // mod common
-    #[cfg_attr(feature = "c-ffi", allow(unsafe_code))]
+    #[cfg_attr(use_c_ffi, allow(unsafe_code))]
     pub mod dav1d {
         pub mod common;
         pub mod data;
@@ -134,11 +150,11 @@ mod src {
 
     // Core primitives
     pub(crate) mod align;
-    #[cfg(feature = "c-ffi")]
+    #[cfg(use_c_ffi)]
     pub(crate) mod assume;
-    #[cfg_attr(feature = "c-ffi", allow(unsafe_code))]
+    #[cfg_attr(use_c_ffi, allow(unsafe_code))]
     pub(crate) mod c_arc;
-    #[cfg_attr(feature = "c-ffi", allow(unsafe_code))]
+    #[cfg_attr(use_c_ffi, allow(unsafe_code))]
     pub(crate) mod c_box;
     // `pub` ONLY under the measurement probe, so `examples/x86_tier_census.rs`
     // can read `cpu::tier_census`. A default build keeps it `pub(crate)` — the
@@ -153,20 +169,20 @@ mod src {
     mod in_range;
     pub(super) mod internal;
     mod intra_edge;
-    #[cfg_attr(not(feature = "c-ffi"), deny(unsafe_code))]
-    #[cfg_attr(feature = "c-ffi", allow(unsafe_code))]
+    #[cfg_attr(not(use_c_ffi), deny(unsafe_code))]
+    #[cfg_attr(use_c_ffi, allow(unsafe_code))]
     pub(crate) mod log;
     pub(crate) mod pixels;
     pub(crate) mod plain;
-    #[cfg(any(feature = "asm", feature = "c-ffi"))]
+    #[cfg(any(use_asm, use_c_ffi))]
     #[allow(unsafe_code)]
     pub mod send_sync_non_null;
     mod tables;
 
     // Data/picture management
     mod data;
-    #[cfg_attr(not(feature = "c-ffi"), deny(unsafe_code))]
-    #[cfg_attr(feature = "c-ffi", allow(unsafe_code))]
+    #[cfg_attr(not(use_c_ffi), deny(unsafe_code))]
+    #[cfg_attr(use_c_ffi, allow(unsafe_code))]
     mod picture;
     // LAYOUT-NOISE CONTROL, measurement only: see src/text_pad.rs.
     #[cfg(feature = "__pad_far")]
@@ -183,29 +199,29 @@ mod src {
     mod mc;
     mod pal;
     mod recon;
-    #[cfg_attr(feature = "asm", allow(unsafe_code))]
+    #[cfg_attr(use_asm, allow(unsafe_code))]
     mod refmvs;
 
     // Entropy coding (inline SIMD, safe on both x86_64 and aarch64 when asm off)
-    #[cfg_attr(feature = "asm", allow(unsafe_code))]
+    #[cfg_attr(use_asm, allow(unsafe_code))]
     mod msac;
 
     // Safe SIMD implementations (internal, not part of the public API)
-    #[cfg(not(feature = "asm"))]
+    #[cfg(not(use_asm))]
     pub(crate) mod safe_simd;
 
     // Rust core API (rav1d_open, rav1d_send_data, etc.)
-    #[cfg_attr(not(feature = "c-ffi"), deny(unsafe_code))]
-    #[cfg_attr(feature = "c-ffi", allow(unsafe_code))]
+    #[cfg_attr(not(use_c_ffi), deny(unsafe_code))]
+    #[cfg_attr(use_c_ffi, allow(unsafe_code))]
     pub(crate) mod lib;
 
     // C FFI wrappers (dav1d_* extern "C" functions)
-    #[cfg(feature = "c-ffi")]
+    #[cfg(use_c_ffi)]
     #[allow(unsafe_code)]
     pub mod dav1d_api;
 
     // === Modules WITHOUT unsafe_code (enforced by deny) ===
-    #[cfg(all(feature = "asm", any(target_arch = "arm", target_arch = "aarch64")))]
+    #[cfg(all(use_asm, any(target_arch = "arm", target_arch = "aarch64")))]
     mod arm_asm_offsets;
     mod cdef_apply;
     mod cdf;
@@ -298,7 +314,7 @@ pub mod __internal {
 
     /// The dav1d-shaped C API as Rust items (`c-ffi`). C callers use the exported `dav1d_*`
     /// symbols; this module is only for in-repository Rust tests.
-    #[cfg(feature = "c-ffi")]
+    #[cfg(use_c_ffi)]
     pub mod ffi {
         pub use crate::include::dav1d::common::Dav1dDataProps;
         pub use crate::include::dav1d::data::Dav1dData;

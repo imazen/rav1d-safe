@@ -1,11 +1,6 @@
 // Exercise production dispatch against the real scalar fallback, including
 // scan boundaries, coefficient clearing, and pixels outside the output block.
-#[cfg(all(
-    test,
-    target_arch = "x86_64",
-    feature = "bitdepth_8",
-    not(feature = "c-ffi")
-))]
+#[cfg(all(test, target_arch = "x86_64", feature = "bitdepth_8", not(use_c_ffi)))]
 mod mixed_parity_tests {
     use super::*;
     use crate::include::common::bitdepth::BitDepth8;
@@ -241,20 +236,12 @@ mod mixed_parity_tests {
 
     #[test]
     fn test_mixed_rect4x16_dispatch_matches_scalar() {
-        sweep(
-            TxfmSize::R4x16,
-            &[0, 1, 7, 8, 15, 16, 31, 32, 63],
-            4032,
-        );
+        sweep(TxfmSize::R4x16, &[0, 1, 7, 8, 15, 16, 31, 32, 63], 4032);
     }
 
     #[test]
     fn test_mixed_rect16x4_dispatch_matches_scalar() {
-        sweep(
-            TxfmSize::R16x4,
-            &[0, 1, 7, 8, 15, 16, 31, 32, 63],
-            4032,
-        );
+        sweep(TxfmSize::R16x4, &[0, 1, 7, 8, 15, 16, 31, 32, 63], 4032);
     }
 
     #[test]
@@ -404,12 +391,7 @@ mod mixed_parity_tests {
 // Same harness for the 16bpc (10/12-bit) path: u16 pixels, i32 coefficients,
 // bitdepth_max 1023 (10-bit) and 4095 (12-bit). Covers the mixed transform
 // types that were previously scalar-only at 16bpc.
-#[cfg(all(
-    test,
-    target_arch = "x86_64",
-    feature = "bitdepth_16",
-    not(feature = "c-ffi")
-))]
+#[cfg(all(test, target_arch = "x86_64", feature = "bitdepth_16", not(use_c_ffi)))]
 mod mixed_parity_tests_16bpc {
     use super::*;
     use crate::include::common::bitdepth::BitDepth16;
@@ -663,20 +645,12 @@ mod mixed_parity_tests_16bpc {
 
     #[test]
     fn test_mixed_16bpc_rect4x16_dispatch_matches_scalar() {
-        sweep(
-            TxfmSize::R4x16,
-            &[0, 1, 7, 8, 15, 16, 31, 32, 63],
-            8064,
-        );
+        sweep(TxfmSize::R4x16, &[0, 1, 7, 8, 15, 16, 31, 32, 63], 8064);
     }
 
     #[test]
     fn test_mixed_16bpc_rect16x4_dispatch_matches_scalar() {
-        sweep(
-            TxfmSize::R16x4,
-            &[0, 1, 7, 8, 15, 16, 31, 32, 63],
-            8064,
-        );
+        sweep(TxfmSize::R16x4, &[0, 1, 7, 8, 15, 16, 31, 32, 63], 8064);
     }
 
     #[test]

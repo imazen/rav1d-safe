@@ -29,7 +29,7 @@ container handling and color conversion. See the
 Add to your `Cargo.toml`:
 ```toml
 [dependencies]
-rav1d-safe = "0.8.1"
+rav1d-safe = "0.8.2"
 ```
 
 Decode an AV1 bitstream:
@@ -196,7 +196,7 @@ With `threads >= 2` or `threads == 0`, the decoder uses tile threading to parall
 **Tile threading works in the default `forbid(unsafe_code)` build.** No special feature flags needed:
 
 ```toml
-rav1d-safe = { version = "0.8.1", features = ["bitdepth_8", "bitdepth_16"] }
+rav1d-safe = { version = "0.8.2", features = ["bitdepth_8", "bitdepth_16"] }
 ```
 
 Still-image scaling depends on the encoded tile layout. A single-tile image
@@ -264,6 +264,19 @@ Enabling `c-ffi`, `asm` or `partial_asm` removes the crate-wide prohibition (tho
 features contain `unsafe` FFI wrappers). `c-ffi` implies `untracked`; `asm` implies
 `c-ffi`; `partial_asm` also implies `untracked`. The SIMD kernels themselves stay
 safe Rust in every mode.
+
+Enabling **`forbid-unsafe`** overrides `asm`, `partial_asm`, `c-ffi`, `untracked`,
+and `asm_arm64_*` even when another crate in the dependency graph enables them via
+Cargo feature unification (or `--all-features`):
+- Keeps crate-wide `#![forbid(unsafe_code)]` unconditionally active and compiles
+  only the Pure safe-Rust decoder (no C FFI symbols, no `extern crate rav1d_asm`).
+- Propagates `rav1d-asm?/forbid-unsafe` (weak dependency: does not pull `rav1d-asm`
+  into default builds; if another dependency pulls it in, `rav1d-asm/build.rs`
+  skips NASM/`cc` and compiles/links zero assembly).
+- Propagates `rav1d-disjoint-mut/forbid-untracked` so runtime borrow-overlap
+  tracking stays unconditionally enabled even if `untracked` was unified in.
+- `rav1d_safe::enabled_features()` reports `forbid-unsafe` and
+  `safety:forbid-unsafe` (omitting any overridden unsafe/untracked feature tokens).
 
 `untracked` is an opt-in race-tolerant fast mode: it turns off the `DisjointMut`
 overlap tracker and, under tile threading, uses zero-copy pixel access. **Slice
@@ -402,10 +415,11 @@ cargo test --release
 |---------|---------|-------------|
 | `bitdepth_8` | on | 8-bit pixel support |
 | `bitdepth_16` | on | 10/12-bit pixel support |
+| `forbid-unsafe` | off | Overrides `asm`, `partial_asm`, `c-ffi`, `untracked`, and `asm_arm64_*` even under Cargo feature unification; enforces `#![forbid(unsafe_code)]`, disables assembly compilation in `rav1d-asm`, and keeps `rav1d-disjoint-mut` overlap tracking enabled |
 | `untracked` | off | Race-tolerant fast mode: no `DisjointMut` overlap tracking, zero-copy pixel access under tile threading; bounds checks stay on. See [UNTRACKED_MODE.md](docs/UNTRACKED_MODE.md) |
-| `partial_asm` | off | ASM for entropy decoding (msac) and loopfilter only; safe SIMD everything else. Implies `untracked` |
+| `partial_asm` | off | ASM for entropy decoding (msac) and loopfilter only (via optional `rav1d-asm`); safe SIMD everything else. Implies `untracked` |
 | `c-ffi` | off | C API entry points (`dav1d_*` symbols). Implies `untracked` |
-| `asm` | off | Full hand-written assembly. Implies `c-ffi` |
+| `asm` | off | Full hand-written assembly (via optional `rav1d-asm`). Implies `c-ffi` |
 
 Safety chain: `default` (`forbid(unsafe_code)`, overlap-checked, tile and frame threading) -> `untracked` (no overlap tracking) -> `c-ffi` -> `asm`. Each level relaxes the safety constraint. The bounds-unchecked mode the former `unchecked` feature added was removed: skipping bounds checks measured 0% (within +-1.7%, both signs). The deprecated `unchecked` feature alias was removed in 0.7.0; use `untracked` instead.
 

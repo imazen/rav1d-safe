@@ -1,4 +1,4 @@
-#![cfg(all(test, target_arch = "x86_64", not(feature = "asm")))]
+#![cfg(all(test, target_arch = "x86_64", not(use_asm)))]
 
 //! Full-domain parity for the safe 8bpc MC kernels on x86_64: every AV1 inter
 //! block size, every non-bilinear 8tap filter combination plus bilinear, and
@@ -146,9 +146,9 @@ fn put_cell(
             my,
             bd,
         );
-        #[cfg(not(feature = "c-ffi"))]
+        #[cfg(not(use_c_ffi))]
         dst_comp.copy_pixels_to::<BitDepth8>(&mut dispatch_px);
-        #[cfg(feature = "c-ffi")]
+        #[cfg(use_c_ffi)]
         {
             drop(dst_comp);
             dispatch_px.copy_from_slice(&stage);
@@ -261,9 +261,9 @@ fn put_cell(
                 bd,
             ),
         }
-        #[cfg(not(feature = "c-ffi"))]
+        #[cfg(not(use_c_ffi))]
         dst_comp.copy_pixels_to::<BitDepth8>(&mut scalar_px);
-        #[cfg(feature = "c-ffi")]
+        #[cfg(use_c_ffi)]
         {
             drop(dst_comp);
             scalar_px.copy_from_slice(&stage);
@@ -572,7 +572,7 @@ fn pair_window_arithmetic_fits_i16_for_all_filter_rows() {
 /// The row-batched optimization must also walk backwards within the complete
 /// bounded source window; a suffix starting at row zero cannot do that.
 #[test]
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 fn reversed_source_rows_match_scalar_for_all_8tap_filters() {
     use crate::include::dav1d::picture::Rav1dPictureDataComponentInner;
     use crate::src::with_offset::WithOffset;

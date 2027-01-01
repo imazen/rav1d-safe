@@ -1,11 +1,5 @@
-#![cfg_attr(
-    not(any(feature = "asm", feature = "c-ffi", feature = "partial_asm")),
-    forbid(unsafe_code)
-)]
-#![cfg_attr(
-    any(feature = "asm", feature = "c-ffi", feature = "partial_asm"),
-    deny(unsafe_code)
-)]
+#![cfg_attr(not(any(use_asm, use_c_ffi, use_partial_asm)), forbid(unsafe_code))]
+#![cfg_attr(any(use_asm, use_c_ffi, use_partial_asm), deny(unsafe_code))]
 //! Safe SIMD implementation of pal_idx_finish using AVX2.
 //!
 //! Packs pairs of palette indices (4-bit each) into single bytes:
@@ -20,7 +14,7 @@ use crate::src::safe_simd::pixel_access::Flex;
 use archmage::{Desktop64, arcane};
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use std::ffi::c_int;
 
 /// Inner implementation using archmage for safe SIMD.
@@ -178,7 +172,7 @@ pub fn pal_idx_finish_dispatch(
 }
 
 /// AVX2 implementation of pal_idx_finish - FFI wrapper (asm dispatch only).
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn pal_idx_finish_v3(
     dst: *mut u8,

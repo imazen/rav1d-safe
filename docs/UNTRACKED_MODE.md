@@ -86,7 +86,14 @@ removal applies.
 ## Caveats
 
 * Cargo feature unification: any crate in the graph enabling `untracked`
-  enables it for all. Do not enable it in a library.
+  enables it for all. Do not enable it in a library. Applications can defend
+  against transitive `untracked`, `c-ffi`, `partial_asm`, or `asm` activation
+  by enabling `rav1d-safe`'s `forbid-unsafe` feature (which overrides all of
+  them back to Pure safe-Rust tracked mode and activates
+  `rav1d-asm?/forbid-unsafe` + `rav1d-disjoint-mut/forbid-untracked`), or by
+  enabling `rav1d-disjoint-mut/forbid-untracked` directly (which restores
+  runtime overlap tracking; `rav1d-safe` checks `DisjointMut::is_checked()`
+  so its row-guard and frame-delay policies stay consistent with tracking).
 * `docs/SOUNDNESS_AND_PERFORMANCE.md` says no distributable feature should
   silently turn safe calls into unchecked accesses. This one is opt-in, keeps
   bounds checks and has a compile-time element contract, but it is still UB by

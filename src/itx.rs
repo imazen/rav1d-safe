@@ -1,4 +1,4 @@
-#![cfg_attr(not(feature = "asm"), forbid(unsafe_code))]
+#![cfg_attr(not(use_asm), forbid(unsafe_code))]
 use strum::EnumCount;
 
 use crate::include::common::bitdepth::AsPrimitive;
@@ -47,21 +47,18 @@ use crate::src::levels::V_DCT;
 use crate::src::levels::V_FLIPADST;
 use crate::src::levels::WHT_WHT;
 use crate::src::owned_recon::ReconDst;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use crate::src::strided::Strided as _;
 use crate::src::wrap_fn_ptr::wrap_fn_ptr;
 use std::cmp;
 use std::num::NonZeroUsize;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use std::slice;
 
-#[cfg(all(
-    feature = "asm",
-    not(any(target_arch = "riscv64", target_arch = "riscv32"))
-))]
+#[cfg(all(use_asm, not(any(target_arch = "riscv64", target_arch = "riscv32"))))]
 use crate::include::common::bitdepth::bd_fn;
 
-#[cfg(all(feature = "asm", any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(all(use_asm, any(target_arch = "x86", target_arch = "x86_64")))]
 use crate::include::common::bitdepth::bpc_fn;
 
 pub type Itx1dFn = fn(c: &mut [i32], stride: NonZeroUsize, min: i32, max: i32);
@@ -399,7 +396,7 @@ fn inv_txfm_add_dyn<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`itxfm::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn inv_txfm_add_c_erased<
     const W: usize,
@@ -429,7 +426,7 @@ unsafe extern "C" fn inv_txfm_add_c_erased<
 /// `pub(crate)` so a differential test can use the REAL reference as its
 /// oracle instead of transcribing one. A transcribed oracle can drift from
 /// this function; this cannot.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 pub(crate) fn itxfm_add_scalar_fallback<BD: BitDepth>(
     tx_size: usize,
     tx_type: TxfmType,
@@ -556,7 +553,7 @@ impl itxfm::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let _ = (tx_size, tx_type);
                 let dst = dst.as_pic().expect("owned recon band is never armed under `c-ffi`/`asm`");
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
@@ -706,10 +703,7 @@ fn inv_txfm_add_wht_wht_4x4_rust<BD: BitDepth>(
     }
 }
 
-#[cfg(all(
-    feature = "asm",
-    not(any(target_arch = "riscv64", target_arch = "riscv32"))
-))]
+#[cfg(all(use_asm, not(any(target_arch = "riscv64", target_arch = "riscv32"))))]
 macro_rules! assign_itx_fn {
     ($c:ident, $BD:ty, $w:literal, $h:literal, $type:ident, $type_enum:ident, $ext:ident) => {{
         use paste::paste;
@@ -723,7 +717,7 @@ macro_rules! assign_itx_fn {
     }};
 }
 
-#[cfg(all(feature = "asm", any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(all(use_asm, any(target_arch = "x86", target_arch = "x86_64")))]
 macro_rules! assign_itx_bpc_fn {
     ($c:ident, $w:literal, $h:literal, $type:ident, $type_enum:ident, $bpc:literal bpc, $ext:ident) => {{
         use paste::paste;
@@ -737,19 +731,19 @@ macro_rules! assign_itx_bpc_fn {
     }};
 }
 
-#[cfg(all(feature = "asm", any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(all(use_asm, any(target_arch = "x86", target_arch = "x86_64")))]
 macro_rules! assign_itx1_bpc_fn {
     ($c:ident, $w:literal, $h:literal, $bpc:literal bpc, $ext:ident) => {{
         assign_itx_bpc_fn!($c, $w, $h, dct_dct, DCT_DCT, $bpc bpc, $ext)
     }};
 }
 
-#[cfg(all(feature = "asm", any(target_arch = "arm", target_arch = "aarch64")))]
+#[cfg(all(use_asm, any(target_arch = "arm", target_arch = "aarch64")))]
 macro_rules! assign_itx1_fn {
     ($c:ident, $BD:ty, $w:literal, $h:literal, $ext:ident) => {{ assign_itx_fn!($c, BD, $w, $h, dct_dct, DCT_DCT, $ext) }};
 }
 
-#[cfg(all(feature = "asm", any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(all(use_asm, any(target_arch = "x86", target_arch = "x86_64")))]
 macro_rules! assign_itx2_bpc_fn {
     ($c:ident, $w:literal, $h:literal, $bpc:literal bpc, $ext:ident) => {{
         assign_itx1_bpc_fn!($c, $w, $h, $bpc bpc, $ext);
@@ -757,7 +751,7 @@ macro_rules! assign_itx2_bpc_fn {
     }};
 }
 
-#[cfg(all(feature = "asm", any(target_arch = "arm", target_arch = "aarch64")))]
+#[cfg(all(use_asm, any(target_arch = "arm", target_arch = "aarch64")))]
 macro_rules! assign_itx2_fn {
     ($c:ident, $BD:ty, $w:literal, $h:literal, $ext:ident) => {{
         assign_itx1_fn!($c, BD, $w, $h, $ext);
@@ -765,7 +759,7 @@ macro_rules! assign_itx2_fn {
     }};
 }
 
-#[cfg(all(feature = "asm", any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(all(use_asm, any(target_arch = "x86", target_arch = "x86_64")))]
 macro_rules! assign_itx12_bpc_fn {
     ($c:ident, $w:literal, $h:literal, $bpc:literal bpc, $ext:ident) => {{
         assign_itx2_bpc_fn!($c, $w, $h, $bpc bpc, $ext);
@@ -782,7 +776,7 @@ macro_rules! assign_itx12_bpc_fn {
     }};
 }
 
-#[cfg(all(feature = "asm", any(target_arch = "arm", target_arch = "aarch64")))]
+#[cfg(all(use_asm, any(target_arch = "arm", target_arch = "aarch64")))]
 macro_rules! assign_itx12_fn {
     ($c:ident, $BD:ty, $w:literal, $h:literal, $ext:ident) => {{
         assign_itx2_fn!($c, BD, $w, $h, $ext);
@@ -799,7 +793,7 @@ macro_rules! assign_itx12_fn {
     }};
 }
 
-#[cfg(all(feature = "asm", any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(all(use_asm, any(target_arch = "x86", target_arch = "x86_64")))]
 macro_rules! assign_itx16_bpc_fn {
     ($c:ident, $w:literal, $h:literal, $bpc:literal bpc, $ext:ident) => {{
         assign_itx12_bpc_fn!($c, $w, $h, $bpc bpc, $ext);
@@ -810,7 +804,7 @@ macro_rules! assign_itx16_bpc_fn {
     }};
 }
 
-#[cfg(all(feature = "asm", any(target_arch = "arm", target_arch = "aarch64")))]
+#[cfg(all(use_asm, any(target_arch = "arm", target_arch = "aarch64")))]
 macro_rules! assign_itx16_fn {
     ($c:ident, $BD:ty, $w:literal, $h:literal, $ext:ident) => {{
         assign_itx12_fn!($c, BD, $w, $h, $ext);
@@ -822,7 +816,7 @@ macro_rules! assign_itx16_fn {
 }
 
 impl Rav1dInvTxfmDSPContext {
-    #[cfg(feature = "asm")]
+    #[cfg(use_asm)]
     const fn assign<const W: usize, const H: usize, BD: BitDepth>(mut self) -> Self {
         let tx = TxfmSize::from_wh(W, H) as usize;
 
@@ -873,7 +867,7 @@ impl Rav1dInvTxfmDSPContext {
     }
 
     pub const fn default<BD: BitDepth>() -> Self {
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         {
             let mut c = Self {
                 itxfm_add: [[itxfm::Fn::DEFAULT; N_TX_TYPES_PLUS_LL]; TxfmSize::COUNT],
@@ -904,7 +898,7 @@ impl Rav1dInvTxfmDSPContext {
 
         // In the neither build (no asm, no c-ffi), function pointers are unit structs.
         // Dispatch is handled entirely by safe_simd::itx::itxfm_add_dispatch.
-        #[cfg(not(feature = "asm"))]
+        #[cfg(not(use_asm))]
         {
             Self {
                 itxfm_add: [[itxfm::Fn::DEFAULT; N_TX_TYPES_PLUS_LL]; TxfmSize::COUNT],
@@ -912,7 +906,7 @@ impl Rav1dInvTxfmDSPContext {
         }
     }
 
-    #[cfg(all(feature = "asm", any(target_arch = "x86", target_arch = "x86_64")))]
+    #[cfg(all(use_asm, any(target_arch = "x86", target_arch = "x86_64")))]
     #[inline(always)]
     const fn init_x86<BD: BitDepth>(mut self, flags: CpuFlags, bpc: u8) -> Self {
         if !flags.contains(CpuFlags::SSE2) {
@@ -1089,7 +1083,7 @@ impl Rav1dInvTxfmDSPContext {
         self
     }
 
-    #[cfg(all(feature = "asm", any(target_arch = "arm", target_arch = "aarch64")))]
+    #[cfg(all(use_asm, any(target_arch = "arm", target_arch = "aarch64")))]
     #[inline(always)]
     const fn init_arm<BD: BitDepth>(mut self, flags: CpuFlags, bpc: u8) -> Self {
         if !flags.contains(CpuFlags::NEON) {
@@ -1134,7 +1128,7 @@ impl Rav1dInvTxfmDSPContext {
     /// Uses Rust intrinsics instead. Handles both 8bpc and 16bpc.
     #[inline(always)]
     const fn init<BD: BitDepth>(self, flags: CpuFlags, bpc: u8) -> Self {
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         {
             #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
             {

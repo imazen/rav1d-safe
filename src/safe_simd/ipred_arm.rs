@@ -3,14 +3,8 @@
 //! Replaces hand-written assembly with safe Rust intrinsics.
 
 #![allow(unused)]
-#![cfg_attr(
-    not(any(feature = "asm", feature = "c-ffi", feature = "partial_asm")),
-    forbid(unsafe_code)
-)]
-#![cfg_attr(
-    any(feature = "asm", feature = "c-ffi", feature = "partial_asm"),
-    deny(unsafe_code)
-)]
+#![cfg_attr(not(any(use_asm, use_c_ffi, use_partial_asm)), forbid(unsafe_code))]
+#![cfg_attr(any(use_asm, use_c_ffi, use_partial_asm), deny(unsafe_code))]
 
 #[cfg(target_arch = "aarch64")]
 use core::arch::aarch64::*;
@@ -29,7 +23,7 @@ use crate::include::common::bitdepth::DynPixel;
 use crate::include::dav1d::picture::PicOffset;
 use crate::src::ffi_safe::FFISafe;
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 mod ffi {
     use super::*;
 
@@ -1013,24 +1007,24 @@ mod ffi {
     }
 } // mod ffi
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub use ffi::*;
 
 // ============================================================================
 // Safe dispatch wrapper for aarch64 NEON
 // ============================================================================
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 use crate::include::common::bitdepth::BitDepth;
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 use crate::src::internal::SCRATCH_EDGE_LEN;
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 use crate::src::strided::Strided as _;
 
 /// Safe dispatch for intra prediction on ARM. Returns true if SIMD was used.
 /// NEON is always available on aarch64, so this always returns true for
 /// supported modes and false only for unimplemented modes (Z1, Z2, Z3, FILTER).
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 #[allow(unsafe_code)]
 pub fn intra_pred_dispatch<BD: BitDepth>(
     mode: usize,
@@ -1564,7 +1558,7 @@ fn cfl_row_16bpc_neon(
 // safe (non-`c-ffi`) mode — in `c-ffi` mode `wrap_buf` is zero-copy and there
 // is nothing to copy back. `asm` implies `c-ffi`, so this still excludes every
 // configuration the old gate did, plus `--features c-ffi` on its own.
-#[cfg(all(test, target_arch = "aarch64", not(feature = "c-ffi")))]
+#[cfg(all(test, target_arch = "aarch64", not(use_c_ffi)))]
 mod cfl_parity {
     //! Differential parity for `cfl_pred_dispatch` against the scalar
     //! `src/ipred.rs::cfl_pred` it replaces.
@@ -2080,7 +2074,7 @@ pub fn cfl_ac_dispatch<BD: crate::include::common::bitdepth::BitDepth>(
     true
 }
 
-#[cfg(all(test, target_arch = "aarch64", not(feature = "asm")))]
+#[cfg(all(test, target_arch = "aarch64", not(use_asm)))]
 mod cfl_ac_parity {
     //! Differential parity for `cfl_ac_dispatch` against the scalar
     //! `src/ipred.rs::cfl_ac_rust` it replaces.

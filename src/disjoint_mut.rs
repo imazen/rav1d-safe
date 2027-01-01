@@ -13,7 +13,7 @@ pub(crate) use rav1d_disjoint_mut::DisjointMut;
 pub(crate) use rav1d_disjoint_mut::DisjointMutArcSlice;
 pub(crate) use rav1d_disjoint_mut::DisjointMutGuard;
 pub(crate) use rav1d_disjoint_mut::DisjointMutSlice;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 pub(crate) use rav1d_disjoint_mut::ExternalAsMutPtr;
 pub(crate) use rav1d_disjoint_mut::PlainData;
 pub(crate) use rav1d_disjoint_mut::SliceBounds;

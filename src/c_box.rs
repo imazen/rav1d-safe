@@ -1,24 +1,24 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use crate::src::send_sync_non_null::SendSyncNonNull;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::ffi::c_void;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::marker::PhantomData;
 use std::ops::Deref;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::pin::Pin;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::ptr::NonNull;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::ptr::drop_in_place;
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 pub type FnFree = unsafe extern "C" fn(ptr: *const u8, cookie: Option<SendSyncNonNull<c_void>>);
 
 /// A `free` "closure", i.e. a [`FnFree`] and an enclosed context [`Self::cookie`].
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[derive(Debug)]
 pub struct Free {
     pub free: FnFree,
@@ -33,7 +33,7 @@ pub struct Free {
     pub cookie: Option<SendSyncNonNull<c_void>>,
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl Free {
     /// # Safety
     ///
@@ -48,7 +48,7 @@ impl Free {
 }
 
 /// Same as [`core::ptr::Unique`].
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[derive(Debug)]
 pub struct Unique<T: ?Sized> {
     pointer: NonNull<T>,
@@ -60,12 +60,12 @@ pub struct Unique<T: ?Sized> {
     _marker: PhantomData<T>,
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 /// SAFETY: [`Unique`] is [`Send`] if `T: `[`Send`]
 /// because the data it references is unaliased.
 unsafe impl<T: Send + ?Sized> Send for Unique<T> {}
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 /// SAFETY: [`Unique`] is [`Sync`] if `T: `[`Sync`]
 unsafe impl<T: Sync + ?Sized> Sync for Unique<T> {}
 
@@ -78,7 +78,7 @@ unsafe impl<T: Sync + ?Sized> Sync for Unique<T> {}
 #[derive(Debug)]
 pub enum CBox<T: ?Sized> {
     Rust(Box<T>),
-    #[cfg(feature = "c-ffi")]
+    #[cfg(use_c_ffi)]
     C {
         /// # SAFETY:
         ///
@@ -91,7 +91,7 @@ pub enum CBox<T: ?Sized> {
 }
 
 // Without c-ffi, CBox is always CBox::Rust(Box<T>), so AsRef just delegates to Box.
-#[cfg(not(feature = "c-ffi"))]
+#[cfg(not(use_c_ffi))]
 impl<T: ?Sized> AsRef<T> for CBox<T> {
     fn as_ref(&self) -> &T {
         let Self::Rust(r#box) = self;
@@ -99,7 +99,7 @@ impl<T: ?Sized> AsRef<T> for CBox<T> {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl<T: ?Sized> AsRef<T> for CBox<T> {
     fn as_ref(&self) -> &T {
         match self {
@@ -123,7 +123,7 @@ impl<T: ?Sized> Deref for CBox<T> {
 
 // Without c-ffi, CBox::Rust(Box<T>) doesn't need a custom Drop — Box handles it.
 // Only the C variant needs custom Drop to call the C free function.
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl<T: ?Sized> Drop for CBox<T> {
     fn drop(&mut self) {
         match self {
@@ -149,7 +149,7 @@ impl<T: ?Sized> CBox<T> {
     /// until `free.free` is called on it, which must deallocate it.
     /// `free.free` is always called with `free.cookie`,
     /// which must be accessed thread-safely.
-    #[cfg(feature = "c-ffi")]
+    #[cfg(use_c_ffi)]
     pub unsafe fn from_c(data: NonNull<T>, free: Free) -> Self {
         Self::C {
             data: Unique {
@@ -168,7 +168,7 @@ impl<T: ?Sized> CBox<T> {
     ///
     /// Only available with c-ffi, where CArc uses `Arc<Pin<CBox<T>>>`.
     /// Without c-ffi, CArc uses `Arc<Box<T>>` directly and doesn't need Pin.
-    #[cfg(feature = "c-ffi")]
+    #[cfg(use_c_ffi)]
     pub fn into_pin(self) -> Pin<Self> {
         // With c-ffi, CBox::C variant contains Unique<T> which is !Unpin,
         // but the data is never moved until Drop, making Pin sound.
@@ -182,7 +182,7 @@ impl<T: ?Sized> CBox<T> {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl<T: ?Sized> From<CBox<T>> for Pin<CBox<T>> {
     fn from(value: CBox<T>) -> Self {
         value.into_pin()

@@ -85,11 +85,11 @@ use crate::src::refmvs::Rav1dRefmvsDSPContext;
 use crate::src::refmvs::RefMvsFrame;
 use crate::src::refmvs::RefMvsTemporalBlock;
 use crate::src::refmvs::RefmvsTile;
+use crate::src::relaxed_atomic::Atom;
+use crate::src::relaxed_atomic::Atomic;
 use crate::src::relaxed_atomic::RelaxedAtomic;
 use crate::src::thread_task::Rav1dTaskIndex;
 use crate::src::thread_task::Rav1dTasks;
-use atomig::Atom;
-use atomig::Atomic;
 #[allow(non_camel_case_types)]
 type ptrdiff_t = isize;
 use parking_lot::Condvar;
@@ -740,8 +740,23 @@ impl Rav1dFrameContextBdFn {
     }
 }
 
-#[derive(Clone, Copy, Default, Atom)]
+#[derive(Clone, Copy, Default)]
 pub struct CodedBlockInfo(i16);
+
+impl Atom for CodedBlockInfo {
+    type Repr = i16;
+    type Storage = std::sync::atomic::AtomicI16;
+
+    #[inline(always)]
+    fn pack(self) -> i16 {
+        self.0
+    }
+
+    #[inline(always)]
+    fn unpack(src: i16) -> Self {
+        Self(src)
+    }
+}
 
 impl CodedBlockInfo {
     const TXTP_BITS: u8 = (TxfmType::BITS - WHT_WHT.leading_zeros()) as u8;
@@ -1224,11 +1239,14 @@ pub enum TileStateRef {
 
 impl Atom for TileStateRef {
     type Repr = u8;
+    type Storage = std::sync::atomic::AtomicU8;
 
+    #[inline(always)]
     fn pack(self) -> Self::Repr {
         self as u8
     }
 
+    #[inline(always)]
     fn unpack(src: Self::Repr) -> Self {
         Self::from_repr(src).unwrap_or_default()
     }
@@ -1291,7 +1309,7 @@ pub struct ScratchLapInter([u8; SCRATCH_COMPINTER_SIZE]);
 impl ScratchLapInter {
     // Only the c-ffi wrap_buf path writes through this POD array; the default
     // build routes lap scratch through `pooled_scratch_component`.
-    #[cfg(feature = "c-ffi")]
+    #[cfg(use_c_ffi)]
     pub fn lap_mut<BD: BitDepth>(&mut self) -> &mut [BD::Pixel; SCRATCH_LAP_LEN] {
         FromBytes::mut_from_prefix(&mut self.0).unwrap().0
     }
@@ -1308,7 +1326,7 @@ pub const EMU_EDGE_LEN: usize = 320 * (256 + 7);
 pub struct ScratchEmuEdge([u8; EMU_EDGE_LEN * 2]);
 
 impl ScratchEmuEdge {
-    #[cfg(feature = "c-ffi")]
+    #[cfg(use_c_ffi)]
     pub fn buf_mut<BD: BitDepth>(&mut self) -> &mut [BD::Pixel; EMU_EDGE_LEN] {
         FromBytes::mut_from_prefix(&mut self.0).unwrap().0
     }
@@ -1349,7 +1367,7 @@ pub const SCRATCH_INTER_INTRA_BUF_LEN: usize = 64 * 64;
 pub struct ScratchInterIntraBuf([u16; SCRATCH_INTER_INTRA_BUF_LEN * 2]);
 
 impl ScratchInterIntraBuf {
-    #[cfg(feature = "c-ffi")]
+    #[cfg(use_c_ffi)]
     pub fn buf_mut<BD: BitDepth>(&mut self) -> &mut [BD::Pixel; SCRATCH_INTER_INTRA_BUF_LEN] {
         FromBytes::mut_from_prefix(IntoBytes::as_mut_bytes(&mut self.0))
             .unwrap()

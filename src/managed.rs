@@ -771,7 +771,7 @@ pub enum ReceiveStatus {
 ///
 /// Slice bounds checks stay on. See `docs/UNTRACKED_MODE.md`.
 pub const fn is_untracked() -> bool {
-    cfg!(feature = "untracked")
+    cfg!(use_untracked)
 }
 
 /// The core's send / get-picture entry points inline very large call chains
@@ -1949,17 +1949,22 @@ impl MasteringDisplay {
 /// ```
 pub fn enabled_features() -> String {
     let mut features = Vec::new();
+    let effective_untracked =
+        cfg!(use_untracked) && !rav1d_disjoint_mut::DisjointMut::new([0u8; 0]).is_checked();
 
-    if cfg!(feature = "asm") {
+    if cfg!(feature = "forbid-unsafe") {
+        features.push("forbid-unsafe");
+    }
+    if cfg!(use_asm) {
         features.push("asm");
     }
-    if cfg!(feature = "partial_asm") {
+    if cfg!(use_partial_asm) {
         features.push("partial_asm");
     }
-    if cfg!(feature = "c-ffi") {
+    if cfg!(use_c_ffi) {
         features.push("c-ffi");
     }
-    if cfg!(feature = "untracked") {
+    if effective_untracked {
         features.push("untracked");
     }
     if cfg!(feature = "bitdepth_8") {
@@ -1970,13 +1975,13 @@ pub fn enabled_features() -> String {
     }
 
     // Safety level summary
-    if cfg!(feature = "asm") {
+    if cfg!(use_asm) {
         features.push("safety:asm");
-    } else if cfg!(feature = "partial_asm") {
+    } else if cfg!(use_partial_asm) {
         features.push("safety:partial-asm");
-    } else if cfg!(feature = "c-ffi") {
+    } else if cfg!(use_c_ffi) {
         features.push("safety:c-ffi");
-    } else if cfg!(feature = "untracked") {
+    } else if effective_untracked {
         features.push("safety:untracked");
     } else {
         features.push("safety:forbid-unsafe");
@@ -1985,13 +1990,48 @@ pub fn enabled_features() -> String {
     features.join(", ")
 }
 
+#[cfg(all(test, feature = "forbid-unsafe"))]
+#[test]
+fn forbid_unsafe_overrides_all_unsafe_and_untracked_features() {
+    let feats = enabled_features();
+    let tokens: Vec<&str> = feats.split(", ").collect();
+    assert!(tokens.contains(&"forbid-unsafe"), "features={feats}");
+    assert!(tokens.contains(&"safety:forbid-unsafe"), "features={feats}");
+    for forbidden in [
+        "asm",
+        "partial_asm",
+        "c-ffi",
+        "untracked",
+        "safety:asm",
+        "safety:partial-asm",
+        "safety:c-ffi",
+        "safety:untracked",
+    ] {
+        assert!(!tokens.contains(&forbidden), "features={feats}");
+    }
+    assert!(!is_untracked());
+    let dm = rav1d_disjoint_mut::DisjointMut::new(vec![0u8; 16]);
+    assert!(
+        dm.is_checked(),
+        "DisjointMut must stay tracked under forbid-unsafe"
+    );
+    let _g1 = dm.index_mut(0..8);
+    let overlap = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _g2 = dm.index_mut(4..12);
+    }));
+    assert!(
+        overlap.is_err(),
+        "overlapping mut borrows must panic under forbid-unsafe"
+    );
+}
+
 // The automatic frame delay; runs in both the tracked and untracked builds.
 #[cfg(test)]
 #[path = "managed/frame_delay_tests.rs"]
 mod frame_delay_tests;
 
 // Asserts the compact-copy policy, which `untracked` replaces with zero-copy guards.
-#[cfg(all(test, not(feature = "untracked")))]
+#[cfg(all(test, not(use_untracked)))]
 #[path = "managed/frame_tile_tests.rs"]
 mod frame_tile_tests;
 

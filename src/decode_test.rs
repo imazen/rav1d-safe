@@ -207,9 +207,9 @@ mod tests {
 
         let (hash, frame_count) = decode_ivf_to_hash(&ivf_path);
 
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         let mode = "asm";
-        #[cfg(not(feature = "asm"))]
+        #[cfg(not(use_asm))]
         let mode = "safe-simd";
 
         eprintln!("Decoded {} frames in {} mode", frame_count, mode);

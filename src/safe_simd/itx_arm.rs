@@ -5,14 +5,8 @@
 
 #![allow(unused_imports)]
 #![allow(clippy::too_many_arguments)]
-#![cfg_attr(
-    not(any(feature = "asm", feature = "c-ffi", feature = "partial_asm")),
-    forbid(unsafe_code)
-)]
-#![cfg_attr(
-    any(feature = "asm", feature = "c-ffi", feature = "partial_asm"),
-    deny(unsafe_code)
-)]
+#![cfg_attr(not(any(use_asm, use_c_ffi, use_partial_asm)), forbid(unsafe_code))]
+#![cfg_attr(any(use_asm, use_c_ffi, use_partial_asm), deny(unsafe_code))]
 // This module pairs every NEON kernel with the scalar reference implementation it
 // was derived from (`*_inner` functions, the DCT/ADST coefficient tables, the
 // generic `resolve_1d`/`shift_for` engine). Those references have exactly two
@@ -30,7 +24,7 @@
 // out. Item-scoped non-ASM test allowances account for partial benchmark
 // coverage; dead-code linting stays active for the assembly wrappers.
 #![cfg_attr(
-    not(all(target_arch = "aarch64", any(feature = "asm", test))),
+    not(all(target_arch = "aarch64", any(use_asm, test))),
     allow(dead_code)
 )]
 
@@ -49,7 +43,7 @@ use crate::include::common::intops::iclip;
 use crate::include::dav1d::picture::PicOffset;
 use crate::src::ffi_safe::FFISafe;
 #[allow(non_camel_case_types)]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 type ptrdiff_t = isize;
 
 // ============================================================================
@@ -125,7 +119,7 @@ pub(crate) fn inv_txfm_add_wht_wht_4x4_8bpc_inner(
 
 /// WHT 4x4 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_wht_wht_4x4_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -196,13 +190,13 @@ fn inv_txfm_add_wht_wht_4x4_16bpc_inner(
 // ============================================================================
 
 /// DCT4 1D transform constants
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 const DCT4_C1: i32 = 2896; // cos(pi/8) * 4096
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 const DCT4_C2: i32 = 2896; // cos(3pi/8) * 4096
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 const DCT4_C3: i32 = 1567; // sin(pi/8) * 4096
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 const DCT4_C4: i32 = 3784; // sin(3pi/8) * 4096
 
 /// DCT4 1D transform
@@ -279,7 +273,7 @@ pub(crate) fn inv_txfm_add_dct_dct_4x4_8bpc_inner(
 
 /// DCT 4x4 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_4x4_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -333,19 +327,19 @@ fn inv_txfm_add_dct_dct_4x4_16bpc_inner(
 // ============================================================================
 
 /// DCT8 1D transform constants
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 const COS_PI_1_16: i32 = 4017; // cos(pi/16) * 4096
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 const COS_PI_2_16: i32 = 3784; // cos(2*pi/16) * 4096
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 const COS_PI_3_16: i32 = 3406; // cos(3*pi/16) * 4096
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 const COS_PI_4_16: i32 = 2896; // cos(4*pi/16) * 4096 = sqrt(2)/2 * 4096
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 const COS_PI_5_16: i32 = 2276; // cos(5*pi/16) * 4096
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 const COS_PI_6_16: i32 = 1567; // cos(6*pi/16) * 4096
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 const COS_PI_7_16: i32 = 799; // cos(7*pi/16) * 4096
 
 /// DCT8 1D transform
@@ -435,7 +429,7 @@ fn inv_txfm_add_dct_dct_8x8_8bpc_inner(
 
 /// DCT 8x8 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_8x8_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -591,7 +585,7 @@ fn inv_txfm_add_dct_dct_16x16_8bpc_inner(
 
 /// DCT 16x16 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_16x16_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -671,7 +665,7 @@ pub(crate) fn inv_txfm_add_identity_identity_4x4_8bpc_inner(
 
 /// Identity 4x4 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_identity_identity_4x4_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -728,7 +722,7 @@ fn inv_txfm_add_identity_identity_8x8_8bpc_inner(
 
 /// Identity 8x8 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_identity_identity_8x8_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -755,7 +749,7 @@ fn inv_txfm_add_identity_identity_8x8_16bpc_inner(
 
 /// Identity 16x16 transform for 8bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_identity_identity_16x16_8bpc_inner(
     dst: &mut [u8],
     dst_base: usize,
@@ -786,7 +780,7 @@ fn inv_txfm_add_identity_identity_16x16_8bpc_inner(
 
 /// Identity 16x16 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_identity_identity_16x16_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -903,7 +897,7 @@ pub(crate) fn inv_txfm_add_adst_adst_4x4_8bpc_inner(
 
 /// ADST 4x4 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_adst_adst_4x4_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -1017,7 +1011,7 @@ fn adst8_1d(input: &[i32; 8]) -> [i32; 8] {
 
 /// ADST 8x8 transform for 8bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_adst_adst_8x8_8bpc_inner(
     dst: &mut [u8],
     dst_base: usize,
@@ -1062,7 +1056,7 @@ fn inv_txfm_add_adst_adst_8x8_8bpc_inner(
 
 /// ADST 8x8 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_adst_adst_8x8_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -1164,7 +1158,7 @@ pub(crate) fn inv_txfm_add_flipadst_flipadst_4x4_8bpc_inner(
 
 /// FlipADST 4x4 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_flipadst_flipadst_4x4_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -1314,7 +1308,7 @@ pub(crate) fn inv_txfm_add_adst_dct_4x4_8bpc_inner(
 
 /// DCT-ADST 4x4 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_adst_4x4_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -1362,7 +1356,7 @@ fn inv_txfm_add_dct_adst_4x4_16bpc_inner(
 
 /// ADST-DCT 4x4 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_adst_dct_4x4_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -1508,7 +1502,7 @@ pub(crate) fn inv_txfm_add_flipadst_dct_4x4_8bpc_inner(
 
 /// DCT-FLIPADST 4x4 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_flipadst_4x4_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -1556,7 +1550,7 @@ fn inv_txfm_add_dct_flipadst_4x4_16bpc_inner(
 
 /// FLIPADST-DCT 4x4 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_flipadst_dct_4x4_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -1702,7 +1696,7 @@ pub(crate) fn inv_txfm_add_flipadst_adst_4x4_8bpc_inner(
 
 /// ADST-FLIPADST 4x4 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_adst_flipadst_4x4_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -1750,7 +1744,7 @@ fn inv_txfm_add_adst_flipadst_4x4_16bpc_inner(
 
 /// FLIPADST-ADST 4x4 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_flipadst_adst_4x4_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -1800,7 +1794,7 @@ fn inv_txfm_add_flipadst_adst_4x4_16bpc_inner(
 // FFI WRAPPERS
 // ============================================================================
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_wht_wht_4x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -1851,7 +1845,7 @@ pub unsafe extern "C" fn inv_txfm_add_wht_wht_4x4_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_wht_wht_4x4_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -1889,7 +1883,7 @@ pub unsafe extern "C" fn inv_txfm_add_wht_wht_4x4_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_4x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -1939,7 +1933,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_4x4_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_4x4_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -1978,7 +1972,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_4x4_16bpc_neon(
 }
 
 // DCT_DCT 8x8 FFI Wrappers
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x8_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2028,7 +2022,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x8_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x8_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2067,7 +2061,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x8_16bpc_neon(
 }
 
 // DCT_DCT 16x16 FFI Wrappers
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x16_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2104,7 +2098,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x16_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x16_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2143,7 +2137,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x16_16bpc_neon(
 }
 
 // IDENTITY FFI Wrappers
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_4x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2193,7 +2187,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_4x4_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_4x4_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2231,7 +2225,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_4x4_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_8x8_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2281,7 +2275,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_8x8_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_8x8_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2319,7 +2313,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_8x8_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_16x16_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2356,7 +2350,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_16x16_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_16x16_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2395,7 +2389,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_16x16_16bpc_neon(
 }
 
 // ADST_ADST FFI Wrappers
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_adst_adst_4x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2445,7 +2439,7 @@ pub unsafe extern "C" fn inv_txfm_add_adst_adst_4x4_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_adst_adst_4x4_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2483,7 +2477,7 @@ pub unsafe extern "C" fn inv_txfm_add_adst_adst_4x4_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_adst_adst_8x8_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2533,7 +2527,7 @@ pub unsafe extern "C" fn inv_txfm_add_adst_adst_8x8_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_adst_adst_8x8_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2572,7 +2566,7 @@ pub unsafe extern "C" fn inv_txfm_add_adst_adst_8x8_16bpc_neon(
 }
 
 // FLIPADST_FLIPADST FFI Wrappers
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_flipadst_flipadst_4x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2622,7 +2616,7 @@ pub unsafe extern "C" fn inv_txfm_add_flipadst_flipadst_4x4_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_flipadst_flipadst_4x4_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2661,7 +2655,7 @@ pub unsafe extern "C" fn inv_txfm_add_flipadst_flipadst_4x4_16bpc_neon(
 }
 
 // DCT_ADST and ADST_DCT FFI Wrappers
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_adst_4x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2711,7 +2705,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_adst_4x4_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_adst_4x4_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2749,7 +2743,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_adst_4x4_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_adst_dct_4x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2799,7 +2793,7 @@ pub unsafe extern "C" fn inv_txfm_add_adst_dct_4x4_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_adst_dct_4x4_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2838,7 +2832,7 @@ pub unsafe extern "C" fn inv_txfm_add_adst_dct_4x4_16bpc_neon(
 }
 
 // DCT_FLIPADST and FLIPADST_DCT FFI Wrappers
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_flipadst_4x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2888,7 +2882,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_flipadst_4x4_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_flipadst_4x4_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2926,7 +2920,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_flipadst_4x4_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_flipadst_dct_4x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -2976,7 +2970,7 @@ pub unsafe extern "C" fn inv_txfm_add_flipadst_dct_4x4_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_flipadst_dct_4x4_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -3015,7 +3009,7 @@ pub unsafe extern "C" fn inv_txfm_add_flipadst_dct_4x4_16bpc_neon(
 }
 
 // ADST_FLIPADST and FLIPADST_ADST FFI Wrappers
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_adst_flipadst_4x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -3065,7 +3059,7 @@ pub unsafe extern "C" fn inv_txfm_add_adst_flipadst_4x4_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_adst_flipadst_4x4_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -3103,7 +3097,7 @@ pub unsafe extern "C" fn inv_txfm_add_adst_flipadst_4x4_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_flipadst_adst_4x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -3153,7 +3147,7 @@ pub unsafe extern "C" fn inv_txfm_add_flipadst_adst_4x4_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_flipadst_adst_4x4_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -3197,7 +3191,7 @@ pub unsafe extern "C" fn inv_txfm_add_flipadst_adst_4x4_16bpc_neon(
 
 /// DCT 4x8 transform for 8bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_4x8_8bpc_inner(
     dst: &mut [u8],
     dst_base: usize,
@@ -3245,7 +3239,7 @@ fn inv_txfm_add_dct_dct_4x8_8bpc_inner(
 
 /// DCT 4x8 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_4x8_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -3291,7 +3285,7 @@ fn inv_txfm_add_dct_dct_4x8_16bpc_inner(
 
 /// DCT 8x4 transform for 8bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_8x4_8bpc_inner(
     dst: &mut [u8],
     dst_base: usize,
@@ -3339,7 +3333,7 @@ fn inv_txfm_add_dct_dct_8x4_8bpc_inner(
 
 /// DCT 8x4 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_8x4_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -3389,7 +3383,7 @@ fn inv_txfm_add_dct_dct_8x4_16bpc_inner(
 
 /// DCT 8x16 transform for 8bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_8x16_8bpc_inner(
     dst: &mut [u8],
     dst_base: usize,
@@ -3436,7 +3430,7 @@ fn inv_txfm_add_dct_dct_8x16_8bpc_inner(
 
 /// DCT 8x16 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_8x16_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -3481,7 +3475,7 @@ fn inv_txfm_add_dct_dct_8x16_16bpc_inner(
 
 /// DCT 16x8 transform for 8bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_16x8_8bpc_inner(
     dst: &mut [u8],
     dst_base: usize,
@@ -3528,7 +3522,7 @@ fn inv_txfm_add_dct_dct_16x8_8bpc_inner(
 
 /// DCT 16x8 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_16x8_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -3577,7 +3571,7 @@ fn inv_txfm_add_dct_dct_16x8_16bpc_inner(
 
 /// DCT-ADST 8x8 transform for 8bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_adst_8x8_8bpc_inner(
     dst: &mut [u8],
     dst_base: usize,
@@ -3622,7 +3616,7 @@ fn inv_txfm_add_dct_adst_8x8_8bpc_inner(
 
 /// ADST-DCT 8x8 transform for 8bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_adst_dct_8x8_8bpc_inner(
     dst: &mut [u8],
     dst_base: usize,
@@ -3667,7 +3661,7 @@ fn inv_txfm_add_adst_dct_8x8_8bpc_inner(
 
 /// DCT-ADST 8x8 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_adst_8x8_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -3712,7 +3706,7 @@ fn inv_txfm_add_dct_adst_8x8_16bpc_inner(
 
 /// ADST-DCT 8x8 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_adst_dct_8x8_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -3759,7 +3753,7 @@ fn inv_txfm_add_adst_dct_8x8_16bpc_inner(
 // RECTANGULAR FFI WRAPPERS
 // ============================================================================
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_4x8_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -3796,7 +3790,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_4x8_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_4x8_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -3834,7 +3828,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_4x8_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -3871,7 +3865,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x4_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x4_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -3909,7 +3903,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x4_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x16_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -3946,7 +3940,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x16_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x16_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -3984,7 +3978,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x16_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x8_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -4021,7 +4015,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x8_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x8_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -4060,7 +4054,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x8_16bpc_neon(
 }
 
 // 8x8 Hybrid FFI Wrappers
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_adst_8x8_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -4110,7 +4104,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_adst_8x8_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_adst_8x8_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -4148,7 +4142,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_adst_8x8_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_adst_dct_8x8_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -4198,7 +4192,7 @@ pub unsafe extern "C" fn inv_txfm_add_adst_dct_8x8_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_adst_dct_8x8_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -4348,7 +4342,7 @@ fn inv_txfm_add_dct_dct_32x32_8bpc_inner(
 
 /// DCT 32x32 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_32x32_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -4397,7 +4391,7 @@ fn inv_txfm_add_dct_dct_32x32_16bpc_inner(
 
 /// DCT 4x16 transform for 8bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_4x16_8bpc_inner(
     dst: &mut [u8],
     dst_base: usize,
@@ -4445,7 +4439,7 @@ fn inv_txfm_add_dct_dct_4x16_8bpc_inner(
 
 /// DCT 4x16 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_4x16_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -4491,7 +4485,7 @@ fn inv_txfm_add_dct_dct_4x16_16bpc_inner(
 
 /// DCT 16x4 transform for 8bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_16x4_8bpc_inner(
     dst: &mut [u8],
     dst_base: usize,
@@ -4539,7 +4533,7 @@ fn inv_txfm_add_dct_dct_16x4_8bpc_inner(
 
 /// DCT 16x4 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_16x4_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -4589,7 +4583,7 @@ fn inv_txfm_add_dct_dct_16x4_16bpc_inner(
 
 /// DCT 16x32 transform for 8bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_16x32_8bpc_inner(
     dst: &mut [u8],
     dst_base: usize,
@@ -4636,7 +4630,7 @@ fn inv_txfm_add_dct_dct_16x32_8bpc_inner(
 
 /// DCT 16x32 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_16x32_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -4681,7 +4675,7 @@ fn inv_txfm_add_dct_dct_16x32_16bpc_inner(
 
 /// DCT 32x16 transform for 8bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_32x16_8bpc_inner(
     dst: &mut [u8],
     dst_base: usize,
@@ -4728,7 +4722,7 @@ fn inv_txfm_add_dct_dct_32x16_8bpc_inner(
 
 /// DCT 32x16 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_32x16_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -4775,7 +4769,7 @@ fn inv_txfm_add_dct_dct_32x16_16bpc_inner(
 // LARGER SIZE FFI WRAPPERS
 // ============================================================================
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 #[archmage::rite(neon)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_32x32_8bpc_neon(
     dst_ptr: *mut DynPixel,
@@ -4819,7 +4813,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_32x32_8bpc_neon(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 #[archmage::rite(neon)]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_32x32_16bpc_neon(
     dst_ptr: *mut DynPixel,
@@ -4864,7 +4858,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_32x32_16bpc_neon(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_4x16_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -4901,7 +4895,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_4x16_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_4x16_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -4939,7 +4933,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_4x16_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -4976,7 +4970,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x4_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x4_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -5014,7 +5008,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x4_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x32_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -5051,7 +5045,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x32_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x32_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -5089,7 +5083,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x32_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_32x16_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -5126,7 +5120,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_32x16_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_32x16_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -5207,7 +5201,7 @@ fn dct64_1d(input: &[i32; 64]) -> [i32; 64] {
 
 /// DCT 64x64 transform for 8bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_64x64_8bpc_inner(
     dst: &mut [u8],
     dst_base: usize,
@@ -5254,7 +5248,7 @@ fn inv_txfm_add_dct_dct_64x64_8bpc_inner(
 
 /// DCT 64x64 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_64x64_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -5303,7 +5297,7 @@ fn inv_txfm_add_dct_dct_64x64_16bpc_inner(
 
 /// DCT 8x32 transform for 8bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_8x32_8bpc_inner(
     dst: &mut [u8],
     dst_base: usize,
@@ -5350,7 +5344,7 @@ fn inv_txfm_add_dct_dct_8x32_8bpc_inner(
 
 /// DCT 8x32 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_8x32_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -5395,7 +5389,7 @@ fn inv_txfm_add_dct_dct_8x32_16bpc_inner(
 
 /// DCT 32x8 transform for 8bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_32x8_8bpc_inner(
     dst: &mut [u8],
     dst_base: usize,
@@ -5442,7 +5436,7 @@ fn inv_txfm_add_dct_dct_32x8_8bpc_inner(
 
 /// DCT 32x8 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_32x8_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -5491,7 +5485,7 @@ fn inv_txfm_add_dct_dct_32x8_16bpc_inner(
 
 /// DCT 32x64 transform for 8bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_32x64_8bpc_inner(
     dst: &mut [u8],
     dst_base: usize,
@@ -5536,7 +5530,7 @@ fn inv_txfm_add_dct_dct_32x64_8bpc_inner(
 
 /// DCT 32x64 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_32x64_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -5581,7 +5575,7 @@ fn inv_txfm_add_dct_dct_32x64_16bpc_inner(
 
 /// DCT 64x32 transform for 8bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_64x32_8bpc_inner(
     dst: &mut [u8],
     dst_base: usize,
@@ -5626,7 +5620,7 @@ fn inv_txfm_add_dct_dct_64x32_8bpc_inner(
 
 /// DCT 64x32 transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_64x32_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -5673,7 +5667,7 @@ fn inv_txfm_add_dct_dct_64x32_16bpc_inner(
 // LARGE SIZE FFI WRAPPERS
 // ============================================================================
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_64x64_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -5710,7 +5704,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_64x64_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_64x64_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -5748,7 +5742,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_64x64_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x32_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -5785,7 +5779,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x32_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x32_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -5823,7 +5817,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_8x32_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_32x8_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -5860,7 +5854,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_32x8_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_32x8_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -5898,7 +5892,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_32x8_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_32x64_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -5935,7 +5929,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_32x64_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_32x64_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -5973,7 +5967,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_32x64_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_64x32_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -6010,7 +6004,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_64x32_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_64x32_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -6061,7 +6055,7 @@ fn identity4_1d_arm(c: &mut [i32], stride: usize) {
 }
 
 #[inline(always)]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn identity8_1d_arm(c: &mut [i32], stride: usize) {
     for i in 0..8 {
         c[i * stride] *= 2;
@@ -6069,7 +6063,7 @@ fn identity8_1d_arm(c: &mut [i32], stride: usize) {
 }
 
 #[inline(always)]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn identity16_1d_arm(c: &mut [i32], stride: usize) {
     for i in 0..16 {
         c[i * stride] *= 2;
@@ -6077,7 +6071,7 @@ fn identity16_1d_arm(c: &mut [i32], stride: usize) {
 }
 
 #[inline(always)]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn identity32_1d_arm(c: &mut [i32], stride: usize) {
     for i in 0..32 {
         c[i * stride] *= 4;
@@ -6096,7 +6090,7 @@ fn rect2_scale(v: i32) -> i32 {
 
 /// Generic rectangular identity transform for 8bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn identity_rect_8bpc_inner<const W: usize, const H: usize>(
     dst: &mut [u8],
     dst_base: usize,
@@ -6143,7 +6137,7 @@ fn identity_rect_8bpc_inner<const W: usize, const H: usize>(
 
 /// Generic rectangular identity transform for 16bpc
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn identity_rect_16bpc_inner<const W: usize, const H: usize>(
     dst: &mut [u16],
     dst_base: usize,
@@ -6192,7 +6186,7 @@ fn identity_rect_16bpc_inner<const W: usize, const H: usize>(
 // RECTANGULAR IDENTITY_IDENTITY FFI WRAPPERS - 16BPC ONLY
 // ============================================================================
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_4x8_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -6233,7 +6227,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_4x8_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_8x4_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -6274,7 +6268,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_8x4_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_4x16_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -6315,7 +6309,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_4x16_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_16x4_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -6356,7 +6350,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_16x4_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_8x16_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -6397,7 +6391,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_8x16_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_16x8_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -6442,7 +6436,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_16x8_16bpc_neon(
 // RECTANGULAR IDENTITY_IDENTITY - 8BPC + 16BPC
 // ============================================================================
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_8x32_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -6482,7 +6476,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_8x32_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_8x32_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -6523,7 +6517,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_8x32_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_32x8_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -6563,7 +6557,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_32x8_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_32x8_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -6604,7 +6598,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_32x8_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_16x32_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -6644,7 +6638,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_16x32_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_16x32_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -6685,7 +6679,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_16x32_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_32x16_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -6725,7 +6719,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_32x16_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_32x16_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -6766,7 +6760,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_32x16_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 #[archmage::rite(neon)]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_32x32_8bpc_neon(
     dst_ptr: *mut DynPixel,
@@ -6810,7 +6804,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_identity_32x32_8bpc_neon(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 #[archmage::rite(neon)]
 pub unsafe extern "C" fn inv_txfm_add_identity_identity_32x32_16bpc_neon(
     dst_ptr: *mut DynPixel,
@@ -7101,7 +7095,7 @@ pub(crate) fn inv_txfm_add_identity_flipadst_4x4_8bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_identity_4x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -7151,7 +7145,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_identity_4x4_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_dct_4x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -7201,7 +7195,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_dct_4x4_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_adst_identity_4x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -7251,7 +7245,7 @@ pub unsafe extern "C" fn inv_txfm_add_adst_identity_4x4_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_adst_4x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -7301,7 +7295,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_adst_4x4_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_flipadst_identity_4x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -7351,7 +7345,7 @@ pub unsafe extern "C" fn inv_txfm_add_flipadst_identity_4x4_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_identity_flipadst_4x4_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -7406,7 +7400,7 @@ pub unsafe extern "C" fn inv_txfm_add_identity_flipadst_4x4_8bpc_neon(
 // ============================================================================
 
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_16x64_8bpc_inner(
     dst: &mut [u8],
     dst_base: usize,
@@ -7450,7 +7444,7 @@ fn inv_txfm_add_dct_dct_16x64_8bpc_inner(
 }
 
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_16x64_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -7494,7 +7488,7 @@ fn inv_txfm_add_dct_dct_16x64_16bpc_inner(
 }
 
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_64x16_8bpc_inner(
     dst: &mut [u8],
     dst_base: usize,
@@ -7538,7 +7532,7 @@ fn inv_txfm_add_dct_dct_64x16_8bpc_inner(
 }
 
 #[autoversion]
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_dct_dct_64x16_16bpc_inner(
     dst: &mut [u16],
     dst_base: usize,
@@ -7581,7 +7575,7 @@ fn inv_txfm_add_dct_dct_64x16_16bpc_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x64_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -7618,7 +7612,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x64_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x64_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -7656,7 +7650,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_16x64_16bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_64x16_8bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -7693,7 +7687,7 @@ pub unsafe extern "C" fn inv_txfm_add_dct_dct_64x16_8bpc_neon(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 pub unsafe extern "C" fn inv_txfm_add_dct_dct_64x16_16bpc_neon(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -7743,12 +7737,12 @@ use crate::src::itx_1d::*;
 use std::cmp;
 use std::num::NonZeroUsize;
 
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 type Itx1dFn = fn(&mut [i32], NonZeroUsize, i32, i32);
 
 /// Generic 8bpc inverse transform: apply row_fn across rows, then col_fn down columns,
 /// then add residuals to dst pixels.
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_generic_8bpc(
     dst: &mut [u8],
     dst_base: usize,
@@ -7846,7 +7840,7 @@ fn inv_txfm_add_generic_8bpc(
 }
 
 /// Generic 16bpc inverse transform
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn inv_txfm_add_generic_16bpc(
     dst: &mut [u16],
     dst_base: usize,
@@ -7944,7 +7938,7 @@ fn inv_txfm_add_generic_16bpc(
 }
 
 /// Resolve a 1D transform function by type and size
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn resolve_1d(txfm: &str, n: usize) -> Itx1dFn {
     match (txfm, n) {
         ("dct", 4) => rav1d_inv_dct4_1d_c,
@@ -7966,7 +7960,7 @@ fn resolve_1d(txfm: &str, n: usize) -> Itx1dFn {
     }
 }
 
-#[cfg_attr(all(test, not(feature = "asm")), allow(dead_code))]
+#[cfg_attr(all(test, not(use_asm)), allow(dead_code))]
 fn shift_for(w: usize, h: usize) -> u8 {
     match (w, h) {
         (4, 4) => 0,
@@ -8000,7 +7994,7 @@ fn shift_for(w: usize, h: usize) -> u8 {
 macro_rules! gen_itx_arm {
     ($row_name:ident, $col_name:ident, $w:literal, $h:literal, $is_dct_dct:expr) => {
         paste::paste! {
-            #[cfg(all(feature = "asm", target_arch = "aarch64"))]
+            #[cfg(all(use_asm, target_arch = "aarch64"))]
             pub unsafe extern "C" fn [<inv_txfm_add_ $row_name _ $col_name _ $w x $h _8bpc_neon>](
                 dst_ptr: *mut DynPixel, dst_stride: isize, coeff: *mut DynCoef,
                 eob: i32, bitdepth_max: i32, _coeff_len: u16,
@@ -8028,7 +8022,7 @@ macro_rules! gen_itx_arm {
                 }
             }
 
-            #[cfg(all(feature = "asm", target_arch = "aarch64"))]
+            #[cfg(all(use_asm, target_arch = "aarch64"))]
             pub unsafe extern "C" fn [<inv_txfm_add_ $row_name _ $col_name _ $w x $h _16bpc_neon>](
                 dst_ptr: *mut DynPixel, dst_stride: isize, coeff: *mut DynCoef,
                 eob: i32, bitdepth_max: i32, _coeff_len: u16,
@@ -8064,7 +8058,7 @@ macro_rules! gen_itx_arm {
 macro_rules! gen_itx_arm_8bpc {
     ($row_name:ident, $col_name:ident, $w:literal, $h:literal, $is_dct_dct:expr) => {
         paste::paste! {
-            #[cfg(all(feature = "asm", target_arch = "aarch64"))]
+            #[cfg(all(use_asm, target_arch = "aarch64"))]
             pub unsafe extern "C" fn [<inv_txfm_add_ $row_name _ $col_name _ $w x $h _8bpc_neon>](
                 dst_ptr: *mut DynPixel, dst_stride: isize, coeff: *mut DynCoef,
                 eob: i32, bitdepth_max: i32, _coeff_len: u16,
@@ -8099,7 +8093,7 @@ macro_rules! gen_itx_arm_8bpc {
 macro_rules! gen_itx_arm_16bpc {
     ($row_name:ident, $col_name:ident, $w:literal, $h:literal, $is_dct_dct:expr) => {
         paste::paste! {
-            #[cfg(all(feature = "asm", target_arch = "aarch64"))]
+            #[cfg(all(use_asm, target_arch = "aarch64"))]
             pub unsafe extern "C" fn [<inv_txfm_add_ $row_name _ $col_name _ $w x $h _16bpc_neon>](
                 dst_ptr: *mut DynPixel, dst_stride: isize, coeff: *mut DynCoef,
                 eob: i32, bitdepth_max: i32, _coeff_len: u16,
@@ -8327,7 +8321,7 @@ macro_rules! impl_itxfm_direct_dispatch {
         h_flipadst_fn: $h_flipadst_fn:ident, v_flipadst_fn: $v_flipadst_fn:ident
     ) => {
         paste::paste! {
-            #[cfg(feature = "asm")]
+            #[cfg(use_asm)]
             #[allow(non_upper_case_globals)]
             fn $fn_name(
                 tx_size: usize,
@@ -8502,7 +8496,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
     //
     // When asm feature is not enabled, dispatch to NEON inner functions directly
     // for transform sizes that have been ported. Fall back to scalar for the rest.
-    #[cfg(not(feature = "asm"))]
+    #[cfg(not(use_asm))]
     {
         #[cfg(target_arch = "aarch64")]
         {
@@ -9604,7 +9598,7 @@ pub fn itxfm_add_dispatch<BD: BitDepth>(
         }
     }
 
-    #[cfg(feature = "asm")]
+    #[cfg(use_asm)]
     {
         use crate::src::levels::TxfmSize;
         use zerocopy::IntoBytes;

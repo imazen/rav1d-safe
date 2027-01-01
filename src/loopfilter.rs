@@ -1080,7 +1080,7 @@ impl<'a, 'b, BD: BitDepth> LfBlock<'a, 'b, BD> {
     /// [`Self::close`] are untouched by the choice.
     #[inline]
     fn filter_run(&mut self, params: &[(u8, u8, u8, c_int)], wd: c_int, bd: BD) {
-        #[cfg(all(target_arch = "aarch64", not(feature = "asm")))]
+        #[cfg(all(target_arch = "aarch64", not(use_asm)))]
         {
             use zerocopy::IntoBytes as _;
             if crate::src::safe_simd::loopfilter_arm::lf_compact_run_neon(
@@ -1109,7 +1109,7 @@ impl<'a, 'b, BD: BitDepth> LfBlock<'a, 'b, BD> {
     /// answers the same question, not a looser one.
     #[inline(always)]
     fn changed_span(&self, row: usize) -> Option<(usize, usize)> {
-        #[cfg(all(target_arch = "aarch64", not(feature = "asm")))]
+        #[cfg(all(target_arch = "aarch64", not(use_asm)))]
         {
             use zerocopy::IntoBytes as _;
             if let Some(span) = crate::src::safe_simd::loopfilter_arm::lf_diff_span(
@@ -1725,7 +1725,7 @@ mod compact_window {
     const STRIDE: usize = 384;
     /// Only the two guard-backed tests allocate a whole plane, and those are
     /// not built under `untracked` (no borrow tracker to observe).
-    #[cfg(not(feature = "untracked"))]
+    #[cfg(not(use_untracked))]
     const ROWS: usize = 256;
     /// The last 4-column group of the row.
     const COL: usize = STRIDE - 4;
@@ -1750,7 +1750,7 @@ mod compact_window {
     /// row borrow these tests take at a `src/loopfilter.rs` site (ceiling 32
     /// B) before the window check runs. Same idiom as
     /// `row_guard_policy_tests::in_child_process` in `picture.rs`.
-    #[cfg(not(feature = "untracked"))]
+    #[cfg(not(use_untracked))]
     fn in_child_process(name: &str, marker: &str, body: impl FnOnce()) {
         if std::env::var_os("RAV1D_LF_WINDOW_CHILD").is_some() {
             assert!(
@@ -1854,7 +1854,7 @@ mod compact_window {
     /// would fail outright. The window geometry itself is covered
     /// unconditionally by the two tests above. `asm` implies `c-ffi` implies
     /// `untracked` (which `asm` implies), so the CI `asm` leg takes this branch.
-    #[cfg(not(feature = "untracked"))]
+    #[cfg(not(use_untracked))]
     #[test]
     fn issue_524_h_window_does_not_collide_with_the_next_rows_stitch() {
         in_child_process(
@@ -1909,7 +1909,7 @@ mod compact_window {
     /// used before #524 — and requires it to panic.
     ///
     /// Gated with its twin: `untracked` removes the tracker this asserts on.
-    #[cfg(not(feature = "untracked"))]
+    #[cfg(not(use_untracked))]
     #[test]
     fn issue_524_harness_detects_a_window_that_does_lap() {
         in_child_process(
@@ -1956,7 +1956,7 @@ mod compact_window {
 /// group count) cell is covered, and the pixel generator sweeps noise
 /// amplitude so each cell exercises the no-filter, narrow, hev, flat and wide
 /// branches rather than only whichever one random data happens to hit.
-#[cfg(all(test, target_arch = "aarch64", not(feature = "asm")))]
+#[cfg(all(test, target_arch = "aarch64", not(use_asm)))]
 mod neon_parity {
     use super::*;
     use crate::include::common::bitdepth::BitDepth8;

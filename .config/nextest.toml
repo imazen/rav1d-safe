@@ -31,11 +31,12 @@ retries = 0
 slow-timeout = { period = "300s", terminate-after = 10 }
 
 [profile.miri]
-# Miri runs `concurrent_disjoint_is_never_refused` (~50-60 min under Tree Borrows)
-# without weakening the test; give it a 120-min ceiling while keeping native `ci` at 50 min.
+# Every Miri shard runs well under 10 min under both Stacked and Tree Borrows;
+# a 15-min ceiling (300s × 3) catches genuine deadlocks fast without burning
+# hours of runner time.
 fail-fast = false
 retries = 0
-slow-timeout = { period = "300s", terminate-after = 24 }
+slow-timeout = { period = "300s", terminate-after = 3 }
 
 # Heavy multi-threaded decode tests spin up their own worker pools; running
 # several at once across separate processes oversubscribes small CI runners.

@@ -5,14 +5,8 @@
 //! - fgy_32x32xn: NEON SIMD inner loop for grain application
 //! - fguv_32x32xn: NEON SIMD inner loop for chroma grain application
 
-#![cfg_attr(
-    not(any(feature = "asm", feature = "c-ffi", feature = "partial_asm")),
-    forbid(unsafe_code)
-)]
-#![cfg_attr(
-    any(feature = "asm", feature = "c-ffi", feature = "partial_asm"),
-    deny(unsafe_code)
-)]
+#![cfg_attr(not(any(use_asm, use_c_ffi, use_partial_asm)), forbid(unsafe_code))]
+#![cfg_attr(any(use_asm, use_c_ffi, use_partial_asm), deny(unsafe_code))]
 
 #[cfg(target_arch = "aarch64")]
 use core::arch::aarch64::*;
@@ -28,33 +22,21 @@ use std::ffi::c_int;
 use std::ffi::c_uint;
 
 // Used only by the `extern "C"` dispatch wrappers, which are asm-gated.
-#[cfg_attr(not(all(feature = "asm", target_arch = "aarch64")), allow(dead_code))]
+#[cfg_attr(not(all(use_asm, target_arch = "aarch64")), allow(dead_code))]
 #[allow(non_camel_case_types)]
 type intptr_t = isize;
-#[cfg_attr(not(all(feature = "asm", target_arch = "aarch64")), allow(dead_code))]
+#[cfg_attr(not(all(use_asm, target_arch = "aarch64")), allow(dead_code))]
 #[allow(non_camel_case_types)]
 type ptrdiff_t = isize;
 
-#[cfg_attr(
-    not(all(feature = "asm", target_arch = "aarch64")),
-    allow(unused_imports)
-)]
+#[cfg_attr(not(all(use_asm, target_arch = "aarch64")), allow(unused_imports))]
 use crate::include::common::bitdepth::{DynEntry, DynPixel, DynScaling};
-#[cfg_attr(
-    not(all(feature = "asm", target_arch = "aarch64")),
-    allow(unused_imports)
-)]
+#[cfg_attr(not(all(use_asm, target_arch = "aarch64")), allow(unused_imports))]
 use crate::include::dav1d::headers::Dav1dFilmGrainData;
 use crate::include::dav1d::headers::Rav1dFilmGrainData;
-#[cfg_attr(
-    not(all(feature = "asm", target_arch = "aarch64")),
-    allow(unused_imports)
-)]
+#[cfg_attr(not(all(use_asm, target_arch = "aarch64")), allow(unused_imports))]
 use crate::include::dav1d::picture::PicOffset;
-#[cfg_attr(
-    not(all(feature = "asm", target_arch = "aarch64")),
-    allow(unused_imports)
-)]
+#[cfg_attr(not(all(use_asm, target_arch = "aarch64")), allow(unused_imports))]
 use crate::src::ffi_safe::FFISafe;
 use crate::src::filmgrain::{FG_BLOCK_SIZE, GRAIN_HEIGHT, GRAIN_WIDTH};
 use crate::src::internal::GrainLut;
@@ -133,7 +115,7 @@ fn generate_grain_y_inner_8bpc(buf: &mut GrainLut<i8>, data: &Rav1dFilmGrainData
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn generate_grain_y_8bpc_neon(
     buf: *mut GrainLut<DynEntry>,
     data: &Dav1dFilmGrainData,
@@ -184,7 +166,7 @@ fn generate_grain_y_inner_16bpc(buf: &mut GrainLut<i16>, data: &Rav1dFilmGrainDa
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn generate_grain_y_16bpc_neon(
     buf: *mut GrainLut<DynEntry>,
     data: &Dav1dFilmGrainData,
@@ -254,7 +236,7 @@ fn generate_grain_uv_inner_8bpc(
 
 macro_rules! gen_grain_uv_8bpc {
     ($name:ident, $is_subx:expr, $is_suby:expr) => {
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         pub unsafe extern "C" fn $name(
             buf: *mut GrainLut<DynEntry>,
             buf_y: *const GrainLut<DynEntry>,
@@ -337,7 +319,7 @@ fn generate_grain_uv_inner_16bpc(
 
 macro_rules! gen_grain_uv_16bpc {
     ($name:ident, $is_subx:expr, $is_suby:expr) => {
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         pub unsafe extern "C" fn $name(
             buf: *mut GrainLut<DynEntry>,
             buf_y: *const GrainLut<DynEntry>,
@@ -438,7 +420,7 @@ fn fgy_row_neon_8bpc(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 fn fgy_inner_8bpc(
     dst: &mut [u8],
     src: &[u8],
@@ -618,7 +600,7 @@ fn fgy_inner_8bpc_rows(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn fgy_32x32xn_8bpc_neon(
     dst_row_ptr: *mut DynPixel,
     src_row_ptr: *const DynPixel,
@@ -706,7 +688,7 @@ fn fgy_row_neon_16bpc(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 fn fgy_inner_16bpc(
     dst: &mut [u16],
     src: &[u16],
@@ -894,7 +876,7 @@ fn fgy_inner_16bpc_rows(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 pub unsafe extern "C" fn fgy_32x32xn_16bpc_neon(
     dst_row_ptr: *mut DynPixel,
     src_row_ptr: *const DynPixel,
@@ -1043,7 +1025,7 @@ fn compute_uv_scaling_val(
     scaling[val as usize]
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 fn fguv_inner_8bpc(
     dst: &mut [u8],
     src: &[u8],
@@ -1256,7 +1238,7 @@ fn fguv_inner_8bpc_rows(
 // 8bpc fguv FFI wrappers
 macro_rules! fguv_8bpc_wrapper {
     ($name:ident, $is_sx:expr, $is_sy:expr) => {
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         pub unsafe extern "C" fn $name(
             dst_row_ptr: *mut DynPixel,
             src_row_ptr: *const DynPixel,
@@ -1318,7 +1300,7 @@ fguv_8bpc_wrapper!(fguv_32x32xn_i444_8bpc_neon, false, false);
 // fguv_32x32xn - 16bpc (scalar with NEON add/clamp)
 // ============================================================================
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 fn fguv_inner_16bpc(
     dst: &mut [u16],
     src: &[u16],
@@ -1499,7 +1481,7 @@ fn fguv_inner_16bpc_rows(
 
 macro_rules! fguv_16bpc_wrapper {
     ($name:ident, $is_sx:expr, $is_sy:expr) => {
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         pub unsafe extern "C" fn $name(
             dst_row_ptr: *mut DynPixel,
             src_row_ptr: *const DynPixel,
@@ -1577,7 +1559,7 @@ trait GrainRows<P> {
     fn with_row(&mut self, y: usize, x: usize, w: usize, f: impl FnOnce(&mut [P], &[P], &[P]));
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 struct SliceGrainRows<'a, P> {
     dst: &'a mut [P],
     src: &'a [P],
@@ -1585,7 +1567,7 @@ struct SliceGrainRows<'a, P> {
     luma: Option<(&'a [P], isize, usize, usize)>,
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 impl<P> GrainRows<P> for SliceGrainRows<'_, P> {
     #[inline]
     fn with_row(&mut self, y: usize, x: usize, w: usize, f: impl FnOnce(&mut [P], &[P], &[P])) {

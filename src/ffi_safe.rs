@@ -34,7 +34,7 @@ impl<'a, T> FFISafe<'a, T> {
     /// # Safety
     ///
     /// `this` must have been returned from [`Self::new_mut`].
-    #[cfg(any(asm_fn_ptrs, feature = "c-ffi"))]
+    #[cfg(any(asm_fn_ptrs, use_c_ffi))]
     #[allow(unsafe_code)]
     pub unsafe fn _get_mut(this: *mut Self) -> &'a mut T {
         // SAFETY: `this` originally was a `&'a mut T` in `Self::new_mut`.

@@ -1,4 +1,4 @@
-#![cfg_attr(not(feature = "asm"), forbid(unsafe_code))]
+#![cfg_attr(not(use_asm), forbid(unsafe_code))]
 use crate::include::common::bitdepth::AsPrimitive;
 use crate::include::common::bitdepth::BPC;
 use crate::include::common::bitdepth::BitDepth;
@@ -24,24 +24,23 @@ use std::ffi::c_uint;
 use std::iter;
 use std::mem;
 use std::ops::Add;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use std::slice;
-use to_method::To;
 use zerocopy::FromBytes;
 use zerocopy::Immutable;
 use zerocopy::IntoBytes;
 use zerocopy::KnownLayout;
 
 #[cfg(all(
-    feature = "asm",
+    use_asm,
     any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")
 ))]
 use crate::include::common::bitdepth::bd_fn;
 
-#[cfg(all(feature = "asm", any(target_arch = "x86", target_arch = "x86_64")))]
+#[cfg(all(use_asm, any(target_arch = "x86", target_arch = "x86_64")))]
 use crate::include::common::bitdepth::bpc_fn;
 
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 use crate::src::enum_map::DefaultValue;
 
 bitflags! {
@@ -128,7 +127,7 @@ wrap_fn_ptr!(pub unsafe extern "C" fn loop_restoration_filter(
 ) -> ());
 
 /// Scalar-only loop restoration filter.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn lr_filter_scalar<BD: BitDepth>(
     variant: usize,
     dst: PicOffset,
@@ -155,7 +154,7 @@ fn lr_filter_scalar<BD: BitDepth>(
 /// Direct dispatch for loop restoration filter - bypasses function pointer table.
 /// Selects optimal SIMD implementation at runtime based on CPU features.
 /// `variant`: 0 = wiener7, 1 = wiener5, 2 = sgr_5x5, 3 = sgr_3x3, 4 = sgr_mix
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn lr_filter_direct<BD: BitDepth>(
     variant: usize,
     dst: PicOffset,
@@ -295,7 +294,7 @@ impl loop_restoration_filter::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let _ = variant;
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
                 let dst_stride = dst.stride();
@@ -505,7 +504,7 @@ pub(crate) fn padding<BD: BitDepth>(
 /// [`offset_from`].
 ///
 /// [`offset_from`]: https://doc.rust-lang.org/stable/std/primitive.pointer.html#method.offset_from
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 fn reconstruct_lpf_offset<BD: BitDepth>(
     lpf: &DisjointMut<AlignedVec64<u8>>,
     ptr: *const BD::Pixel,
@@ -517,7 +516,7 @@ fn reconstruct_lpf_offset<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`loop_restoration_filter::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn wiener_c_erased<BD: BitDepth>(
     _p_ptr: *mut DynPixel,
@@ -588,11 +587,11 @@ fn wiener_rust<BD: BitDepth>(
             let mut sum = 1 << bitdepth + 6;
 
             if BD::BPC == BPC::BPC8 {
-                sum += tmp[i + 3].to::<i32>() * 128;
+                sum += Into::<i32>::into(tmp[i + 3]) * 128;
             }
 
             for (&tmp, &filter) in iter::zip(&tmp[i..i + 7], &filter[0][..7]) {
-                sum += tmp.to::<i32>() * filter as c_int;
+                sum += Into::<i32>::into(tmp) * filter as c_int;
             }
 
             hor[i] = iclip(sum + rounding_off_h >> round_bits_h, 0, clip_limit - 1) as u16;
@@ -946,7 +945,7 @@ fn selfguided_filter<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`loop_restoration_filter::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn sgr_5x5_c_erased<BD: BitDepth>(
     _p_ptr: *mut DynPixel,
@@ -1023,7 +1022,7 @@ fn sgr_5x5_rust<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`loop_restoration_filter::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn sgr_3x3_c_erased<BD: BitDepth>(
     _p_ptr: *mut DynPixel,
@@ -1095,7 +1094,7 @@ fn sgr_3x3_rust<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`loop_restoration_filter::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn sgr_mix_c_erased<BD: BitDepth>(
     _p_ptr: *mut DynPixel,
@@ -1169,7 +1168,7 @@ fn sgr_mix_rust<BD: BitDepth>(
 }
 
 #[deny(unsafe_op_in_unsafe_fn)]
-#[cfg(all(feature = "asm", target_arch = "arm"))]
+#[cfg(all(use_asm, target_arch = "arm"))]
 mod neon {
     use super::*;
 
@@ -1786,7 +1785,7 @@ mod neon {
 }
 
 #[deny(unsafe_op_in_unsafe_fn)]
-#[cfg(all(feature = "asm", target_arch = "aarch64"))]
+#[cfg(all(use_asm, target_arch = "aarch64"))]
 mod neon {
     use super::*;
 
@@ -3523,7 +3522,7 @@ mod neon {
 }
 
 #[deny(unsafe_op_in_unsafe_fn)]
-#[cfg(all(feature = "asm", any(target_arch = "arm", target_arch = "aarch64")))]
+#[cfg(all(use_asm, any(target_arch = "arm", target_arch = "aarch64")))]
 mod neon_erased {
     use super::*;
 
@@ -3618,7 +3617,7 @@ mod neon_erased {
 impl Rav1dLoopRestorationDSPContext {
     pub const fn default<BD: BitDepth>() -> Self {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 Self {
                     wiener: [loop_restoration_filter::Fn::new(wiener_c_erased::<BD>); 2],
                     sgr: [
@@ -3636,7 +3635,7 @@ impl Rav1dLoopRestorationDSPContext {
         }
     }
 
-    #[cfg(all(feature = "asm", any(target_arch = "x86", target_arch = "x86_64")))]
+    #[cfg(all(use_asm, any(target_arch = "x86", target_arch = "x86_64")))]
     #[inline(always)]
     const fn init_x86<BD: BitDepth>(mut self, flags: CpuFlags, bpc: u8) -> Self {
         if !flags.contains(CpuFlags::SSE2) {
@@ -3719,7 +3718,7 @@ impl Rav1dLoopRestorationDSPContext {
         self
     }
 
-    #[cfg(all(feature = "asm", any(target_arch = "arm", target_arch = "aarch64")))]
+    #[cfg(all(use_asm, any(target_arch = "arm", target_arch = "aarch64")))]
     #[inline(always)]
     const fn init_arm<BD: BitDepth>(mut self, flags: CpuFlags, bpc: u8) -> Self {
         if !flags.contains(CpuFlags::NEON) {
@@ -3752,7 +3751,7 @@ impl Rav1dLoopRestorationDSPContext {
     }
     #[inline(always)]
     const fn init<BD: BitDepth>(self, flags: CpuFlags, bpc: u8) -> Self {
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         {
             #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
             {

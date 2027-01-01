@@ -1,16 +1,14 @@
-#[cfg(feature = "c-ffi")]
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
+#[cfg(use_c_ffi)]
 use crate::include::dav1d::common::Dav1dDataProps;
 use crate::include::dav1d::common::Rav1dDataProps;
 use crate::src::c_arc::CArc;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use crate::src::c_arc::RawCArc;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::ptr::NonNull;
-#[cfg(feature = "c-ffi")]
-use to_method::To as _;
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[derive(Default)]
 #[repr(C)]
 pub struct Dav1dData {
@@ -27,7 +25,7 @@ pub(crate) struct Rav1dData {
     pub m: Rav1dDataProps,
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl From<Dav1dData> for Rav1dData {
     fn from(value: Dav1dData) -> Self {
         let Dav1dData {
@@ -46,14 +44,14 @@ impl From<Dav1dData> for Rav1dData {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl From<Rav1dData> for Dav1dData {
     fn from(value: Rav1dData) -> Self {
         let Rav1dData { data, m } = value;
         Self {
             data: data
                 .as_ref()
-                .map(|data| data.as_ref().to::<NonNull<[u8]>>().cast()),
+                .map(|data| NonNull::from(data.as_ref()).cast()),
             sz: data.as_ref().map(|data| data.len()).unwrap_or_default(),
             r#ref: data.map(|data| data.into_raw()),
             m: m.into(),

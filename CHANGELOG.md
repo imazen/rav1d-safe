@@ -9,9 +9,16 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
 ### Breaking changes (enqueued for next breaking release / 0.9.0)
 - `Error` (already `#[non_exhaustive]` since `0.8.0`): replace the `Error::Other(...)` string reports for resource-limit refusals (`Settings::frame_size_limit` / `ERANGE` and `Settings::max_picture_bytes` / `EPICLIMIT`) with dedicated typed `Error` limit variant(s) so callers can match limit rejections directly instead of inspecting error strings.
 
+## [0.8.2] - 2026-12-31
+
+### Added
+- Add `forbid-unsafe` feature overriding `asm`, `partial_asm`, `c-ffi`, `untracked`, and `asm_arm64_*` even under Cargo feature unification or `--all-features`: enforces `#![forbid(unsafe_code)]`, disables assembly compilation in `rav1d-asm` when present (`rav1d-asm?/forbid-unsafe`), and keeps `rav1d-disjoint-mut` overlap tracking enabled (`rav1d-disjoint-mut/forbid-untracked`).
+
 ### Changed
 - Move optional `cc` and `nasm-rs` build dependencies out of `rav1d-safe`'s default build into the optional `rav1d-asm` helper crate (`__internals`-gated, enabled only by the `asm` / `partial_asm` features), so default Pure safe-Rust builds compile without build-script toolchains.
+- Remove five direct dependencies (`atomig` / `atomig-macro`, `likely_stable` / `rustc_version` / `semver`, `raw-cpuid`, `assert_matches`, and `to_method`) — 8 fewer crates, 1 fewer proc-macro, and 1 fewer build script in default builds with verified performance parity.
 - Support `Settings::max_picture_bytes` in managed `asm`, `partial_asm`, and `c-ffi` builds via the default picture allocator (custom C `Dav1dPicAllocator` callbacks remain outside the budget).
+- Bump `rav1d-disjoint-mut` dependency to `0.4.2` (removes optional `criterion` from production dependencies and adds `forbid-untracked`).
 
 ### Fixed
 - Sync upstream `dav1d` and `rav1d` assembly and decoder updates.

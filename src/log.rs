@@ -1,22 +1,22 @@
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use crate::src::send_sync_non_null::SendSyncNonNull;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::ffi::c_char;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::ffi::c_uint;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::ffi::c_void;
 use std::fmt;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::io::stderr;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::io::stdout;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::ptr::fn_addr_eq;
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 pub type Dav1dLoggerCallback = unsafe extern "C" fn(
     // [`Dav1dLogger::cookie`].
     cookie: Option<SendSyncNonNull<c_void>>,
@@ -26,7 +26,7 @@ pub type Dav1dLoggerCallback = unsafe extern "C" fn(
     args: ...
 );
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[derive(Clone)]
 #[repr(C)]
 pub struct Dav1dLogger {
@@ -45,7 +45,7 @@ pub struct Dav1dLogger {
     callback: Option<Dav1dLoggerCallback>,
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl Dav1dLogger {
     /// # Safety
     ///
@@ -62,7 +62,7 @@ impl Dav1dLogger {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl fmt::Write for Dav1dLogger {
     fn write_str(&mut self, s: &str) -> fmt::Result {
         let callback = self.callback.unwrap();
@@ -89,9 +89,9 @@ impl fmt::Write for Dav1dLogger {
 
 #[derive(Clone, Default)]
 pub(crate) enum Rav1dLogger {
-    #[cfg(feature = "c-ffi")]
+    #[cfg(use_c_ffi)]
     Dav1d(Dav1dLogger),
-    #[cfg(feature = "c-ffi")]
+    #[cfg(use_c_ffi)]
     Stdout,
     #[default]
     Stderr,
@@ -121,12 +121,12 @@ impl Rav1dLog for Rav1dLogger {
     #[inline(never)]
     fn write_fmt(&self, args: fmt::Arguments) {
         match self {
-            #[cfg(feature = "c-ffi")]
+            #[cfg(use_c_ffi)]
             // The `dav1d.clone()` is because [`fmt::Write::write_fmt`] takes `&mut`
             // even though we don't need it to.
             // [`Dav1dLogger`] is trivial to [`Clone`], though, so we can just do that.
             Self::Dav1d(dav1d) => dav1d.clone().write_fmt(args).unwrap(),
-            #[cfg(feature = "c-ffi")]
+            #[cfg(use_c_ffi)]
             Self::Stdout => stdout().write_fmt(args).unwrap(),
             Self::Stderr => stderr().write_fmt(args).unwrap(),
         }
@@ -144,7 +144,7 @@ impl Rav1dLog for Option<Rav1dLogger> {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 mod marker {
     use super::*;
 
@@ -179,7 +179,7 @@ mod marker {
     };
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl From<Dav1dLogger> for Option<Rav1dLogger> {
     fn from(logger: Dav1dLogger) -> Self {
         let Dav1dLogger { cookie, callback } = logger;
@@ -192,7 +192,7 @@ impl From<Dav1dLogger> for Option<Rav1dLogger> {
     }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 impl From<Option<Rav1dLogger>> for Dav1dLogger {
     fn from(logger: Option<Rav1dLogger>) -> Self {
         let cookie = match &logger {

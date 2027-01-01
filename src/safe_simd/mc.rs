@@ -1,13 +1,7 @@
 //! Safe SIMD implementations of motion compensation functions
 #![allow(dead_code)]
-#![cfg_attr(
-    not(any(feature = "asm", feature = "c-ffi", feature = "partial_asm")),
-    forbid(unsafe_code)
-)]
-#![cfg_attr(
-    any(feature = "asm", feature = "c-ffi", feature = "partial_asm"),
-    deny(unsafe_code)
-)]
+#![cfg_attr(not(any(use_asm, use_c_ffi, use_partial_asm)), forbid(unsafe_code))]
+#![cfg_attr(any(use_asm, use_c_ffi, use_partial_asm), deny(unsafe_code))]
 //!
 //! These replace the hand-written assembly in src/x86/mc_*.asm
 //!
@@ -45,10 +39,7 @@ use crate::src::strided::Strided as _;
 
 use std::cell::Cell;
 
-#[cfg(any(
-    target_arch = "x86_64",
-    all(target_arch = "aarch64", not(feature = "asm"))
-))]
+#[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", not(use_asm))))]
 #[path = "mc_reference.rs"]
 pub(super) mod reference;
 
@@ -225,7 +216,7 @@ fn avg_8bpc_avx2_safe(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn avg_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -424,7 +415,7 @@ fn avg_16bpc_avx2_safe(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn avg_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -577,7 +568,7 @@ fn avg_16bpc_avx512_safe(
 /// # Safety
 ///
 /// Same as avg_8bpc_v3.
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "sse4.1")]
 pub unsafe extern "C" fn avg_8bpc_sse4(
     dst_ptr: *mut DynPixel,
@@ -601,7 +592,7 @@ pub unsafe extern "C" fn avg_8bpc_sse4(
 ///
 /// - dst_ptr must be valid for writing w*h bytes
 /// - tmp1 and tmp2 must contain at least w*h elements
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 pub unsafe extern "C" fn avg_scalar(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -728,7 +719,7 @@ fn w_avg_8bpc_avx2_safe(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn w_avg_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -912,7 +903,7 @@ fn w_avg_16bpc_avx2_safe(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn w_avg_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -1026,7 +1017,7 @@ fn w_avg_16bpc_avx512_safe(
 /// # Safety
 ///
 /// Same as w_avg_8bpc_v3.
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 pub unsafe extern "C" fn w_avg_scalar(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -1187,7 +1178,7 @@ fn mask_8bpc_avx2_safe(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn mask_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -1547,7 +1538,7 @@ fn mask_16bpc_avx2_safe(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn mask_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -1581,7 +1572,7 @@ pub unsafe extern "C" fn mask_16bpc_v3(
 }
 
 /// Scalar fallback for mask
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 pub unsafe extern "C" fn mask_scalar(
     dst_ptr: *mut DynPixel,
     dst_stride: isize,
@@ -1698,7 +1689,7 @@ fn blend_8bpc_avx2_safe(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn blend_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -1794,7 +1785,7 @@ fn blend_16bpc_avx2_safe(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn blend_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -1923,7 +1914,7 @@ fn blend_v_8bpc_avx2_safe(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn blend_v_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -2035,7 +2026,7 @@ fn blend_h_8bpc_avx2_safe(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn blend_h_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -2129,7 +2120,7 @@ fn blend_v_16bpc_avx2_safe(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn blend_v_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -2218,7 +2209,7 @@ fn blend_h_16bpc_avx2_safe(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn blend_h_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -2767,7 +2758,7 @@ fn h_filter_rows_8tap_8bpc_avx512_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn h_filter_8tap_8bpc_v3(dst: *mut i16, src: *const u8, w: usize, filter: &[i8; 8], sh: u8) {
@@ -2949,7 +2940,7 @@ fn v_filter_8tap_8bpc_avx2_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn v_filter_8tap_8bpc_v3(
@@ -3447,7 +3438,7 @@ fn h_filter_rows_8tap_8bpc_put_avx512_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn h_filter_8tap_8bpc_put_v3(
@@ -3719,7 +3710,7 @@ fn v_filter_8tap_8bpc_direct_avx512_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn v_filter_8tap_8bpc_direct_v3(
@@ -4066,7 +4057,7 @@ pub(crate) fn put_8tap_8bpc_avx512_impl_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn put_8tap_8bpc_impl_v3(
@@ -4103,7 +4094,7 @@ unsafe fn put_8tap_8bpc_impl_v3(
 }
 
 /// Generic put_8tap function wrapper with Filter2d const generic
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn put_8tap_8bpc_avx2<const FILTER: usize>(
     dst_ptr: *mut DynPixel,
@@ -4132,7 +4123,7 @@ pub unsafe extern "C" fn put_8tap_8bpc_avx2<const FILTER: usize>(
 // Specific filter type wrappers for dispatch table
 // These are needed because decl_fn_safe! requires concrete functions, not generics
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn put_8tap_regular_8bpc_avx2_inner(
     _token: Desktop64,
@@ -4166,7 +4157,7 @@ unsafe fn put_8tap_regular_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_8tap_regular_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -4202,7 +4193,7 @@ pub unsafe extern "C" fn put_8tap_regular_8bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn put_8tap_regular_smooth_8bpc_avx2_inner(
     _token: Desktop64,
@@ -4236,7 +4227,7 @@ unsafe fn put_8tap_regular_smooth_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_8tap_regular_smooth_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -4272,7 +4263,7 @@ pub unsafe extern "C" fn put_8tap_regular_smooth_8bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn put_8tap_regular_sharp_8bpc_avx2_inner(
     _token: Desktop64,
@@ -4306,7 +4297,7 @@ unsafe fn put_8tap_regular_sharp_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_8tap_regular_sharp_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -4342,7 +4333,7 @@ pub unsafe extern "C" fn put_8tap_regular_sharp_8bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn put_8tap_smooth_regular_8bpc_avx2_inner(
     _token: Desktop64,
@@ -4376,7 +4367,7 @@ unsafe fn put_8tap_smooth_regular_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_8tap_smooth_regular_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -4412,7 +4403,7 @@ pub unsafe extern "C" fn put_8tap_smooth_regular_8bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn put_8tap_smooth_8bpc_avx2_inner(
     _token: Desktop64,
@@ -4446,7 +4437,7 @@ unsafe fn put_8tap_smooth_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_8tap_smooth_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -4482,7 +4473,7 @@ pub unsafe extern "C" fn put_8tap_smooth_8bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn put_8tap_smooth_sharp_8bpc_avx2_inner(
     _token: Desktop64,
@@ -4516,7 +4507,7 @@ unsafe fn put_8tap_smooth_sharp_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_8tap_smooth_sharp_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -4552,7 +4543,7 @@ pub unsafe extern "C" fn put_8tap_smooth_sharp_8bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn put_8tap_sharp_regular_8bpc_avx2_inner(
     _token: Desktop64,
@@ -4586,7 +4577,7 @@ unsafe fn put_8tap_sharp_regular_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_8tap_sharp_regular_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -4622,7 +4613,7 @@ pub unsafe extern "C" fn put_8tap_sharp_regular_8bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn put_8tap_sharp_smooth_8bpc_avx2_inner(
     _token: Desktop64,
@@ -4656,7 +4647,7 @@ unsafe fn put_8tap_sharp_smooth_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_8tap_sharp_smooth_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -4692,7 +4683,7 @@ pub unsafe extern "C" fn put_8tap_sharp_smooth_8bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn put_8tap_sharp_8bpc_avx2_inner(
     _token: Desktop64,
@@ -4726,7 +4717,7 @@ unsafe fn put_8tap_sharp_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_8tap_sharp_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -5123,7 +5114,7 @@ pub(crate) fn prep_8tap_8bpc_avx512_impl_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn prep_8tap_8bpc_impl_v3(
@@ -5453,7 +5444,7 @@ fn v_filter_8tap_to_i16_avx512_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn v_filter_8tap_to_i16_v3(
@@ -5469,7 +5460,7 @@ unsafe fn v_filter_8tap_to_i16_v3(
 }
 
 /// Generic prep_8tap function wrapper with Filter2d const generic
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn prep_8tap_8bpc_avx2<const FILTER: usize>(
     tmp: *mut i16,
@@ -5493,7 +5484,7 @@ pub unsafe extern "C" fn prep_8tap_8bpc_avx2<const FILTER: usize>(
 
 // Specific filter type wrappers for dispatch table
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn prep_8tap_regular_8bpc_avx2_inner(
     _token: Desktop64,
@@ -5523,7 +5514,7 @@ unsafe fn prep_8tap_regular_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_8tap_regular_8bpc_v3(
     tmp: *mut i16,
@@ -5555,7 +5546,7 @@ pub unsafe extern "C" fn prep_8tap_regular_8bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn prep_8tap_regular_smooth_8bpc_avx2_inner(
     _token: Desktop64,
@@ -5585,7 +5576,7 @@ unsafe fn prep_8tap_regular_smooth_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_8tap_regular_smooth_8bpc_v3(
     tmp: *mut i16,
@@ -5617,7 +5608,7 @@ pub unsafe extern "C" fn prep_8tap_regular_smooth_8bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn prep_8tap_regular_sharp_8bpc_avx2_inner(
     _token: Desktop64,
@@ -5647,7 +5638,7 @@ unsafe fn prep_8tap_regular_sharp_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_8tap_regular_sharp_8bpc_v3(
     tmp: *mut i16,
@@ -5679,7 +5670,7 @@ pub unsafe extern "C" fn prep_8tap_regular_sharp_8bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn prep_8tap_smooth_regular_8bpc_avx2_inner(
     _token: Desktop64,
@@ -5709,7 +5700,7 @@ unsafe fn prep_8tap_smooth_regular_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_8tap_smooth_regular_8bpc_v3(
     tmp: *mut i16,
@@ -5741,7 +5732,7 @@ pub unsafe extern "C" fn prep_8tap_smooth_regular_8bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn prep_8tap_smooth_8bpc_avx2_inner(
     _token: Desktop64,
@@ -5771,7 +5762,7 @@ unsafe fn prep_8tap_smooth_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_8tap_smooth_8bpc_v3(
     tmp: *mut i16,
@@ -5803,7 +5794,7 @@ pub unsafe extern "C" fn prep_8tap_smooth_8bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn prep_8tap_smooth_sharp_8bpc_avx2_inner(
     _token: Desktop64,
@@ -5833,7 +5824,7 @@ unsafe fn prep_8tap_smooth_sharp_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_8tap_smooth_sharp_8bpc_v3(
     tmp: *mut i16,
@@ -5865,7 +5856,7 @@ pub unsafe extern "C" fn prep_8tap_smooth_sharp_8bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn prep_8tap_sharp_regular_8bpc_avx2_inner(
     _token: Desktop64,
@@ -5895,7 +5886,7 @@ unsafe fn prep_8tap_sharp_regular_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_8tap_sharp_regular_8bpc_v3(
     tmp: *mut i16,
@@ -5927,7 +5918,7 @@ pub unsafe extern "C" fn prep_8tap_sharp_regular_8bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn prep_8tap_sharp_smooth_8bpc_avx2_inner(
     _token: Desktop64,
@@ -5957,7 +5948,7 @@ unsafe fn prep_8tap_sharp_smooth_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_8tap_sharp_smooth_8bpc_v3(
     tmp: *mut i16,
@@ -5989,7 +5980,7 @@ pub unsafe extern "C" fn prep_8tap_sharp_smooth_8bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn prep_8tap_sharp_8bpc_avx2_inner(
     _token: Desktop64,
@@ -6019,7 +6010,7 @@ unsafe fn prep_8tap_sharp_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_8tap_sharp_8bpc_v3(
     tmp: *mut i16,
@@ -6202,7 +6193,7 @@ fn h_filter_8tap_16bpc_avx2_inner(
         col += 1;
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn h_filter_8tap_16bpc_v3(
@@ -6362,7 +6353,7 @@ fn v_filter_8tap_16bpc_avx2_inner(
         col += 1;
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn v_filter_8tap_16bpc_v3(
@@ -6494,7 +6485,7 @@ fn v_filter_8tap_16bpc_prep_avx2_inner(
         col += 1;
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn v_filter_8tap_16bpc_prep_v3(
@@ -6656,7 +6647,7 @@ fn h_filter_8tap_16bpc_put_avx2_inner(
         col += 1;
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn h_filter_8tap_16bpc_put_v3(
@@ -6813,7 +6804,7 @@ fn v_filter_8tap_16bpc_direct_avx2_inner(
         col += 1;
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn v_filter_8tap_16bpc_direct_v3(
@@ -6930,7 +6921,7 @@ fn h_filter_8tap_16bpc_prep_direct_avx2_inner(
         col += 1;
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn h_filter_8tap_16bpc_prep_direct_v3(
@@ -7087,7 +7078,7 @@ fn v_filter_8tap_16bpc_prep_direct_avx2_inner(
         col += 1;
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn v_filter_8tap_16bpc_prep_direct_v3(
@@ -8142,7 +8133,7 @@ fn put_8tap_16bpc_avx2_impl_inner(
         }
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn put_8tap_16bpc_impl_v3(
@@ -8307,7 +8298,7 @@ fn prep_8tap_16bpc_avx2_impl_inner(
         }
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn prep_8tap_16bpc_impl_v3(
@@ -8343,7 +8334,7 @@ unsafe fn prep_8tap_16bpc_impl_v3(
 }
 
 /// Generic put_8tap function wrapper for 16bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn put_8tap_16bpc_avx2<const FILTER: usize>(
     dst_ptr: *mut DynPixel,
@@ -8380,7 +8371,7 @@ pub unsafe extern "C" fn put_8tap_16bpc_avx2<const FILTER: usize>(
 }
 
 /// Generic prep_8tap function wrapper for 16bpc
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 pub unsafe extern "C" fn prep_8tap_16bpc_avx2<const FILTER: usize>(
     tmp: *mut i16,
@@ -8415,7 +8406,7 @@ pub unsafe extern "C" fn prep_8tap_16bpc_avx2<const FILTER: usize>(
 
 // 16bpc wrapper functions for each filter type
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn put_8tap_regular_16bpc_avx2_inner(
     _token: Desktop64,
@@ -8448,7 +8439,7 @@ unsafe fn put_8tap_regular_16bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_8tap_regular_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -8484,7 +8475,7 @@ pub unsafe extern "C" fn put_8tap_regular_16bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn put_8tap_regular_smooth_16bpc_avx2_inner(
     _token: Desktop64,
@@ -8517,7 +8508,7 @@ unsafe fn put_8tap_regular_smooth_16bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_8tap_regular_smooth_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -8553,7 +8544,7 @@ pub unsafe extern "C" fn put_8tap_regular_smooth_16bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn put_8tap_regular_sharp_16bpc_avx2_inner(
     _token: Desktop64,
@@ -8586,7 +8577,7 @@ unsafe fn put_8tap_regular_sharp_16bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_8tap_regular_sharp_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -8622,7 +8613,7 @@ pub unsafe extern "C" fn put_8tap_regular_sharp_16bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn put_8tap_smooth_regular_16bpc_avx2_inner(
     _token: Desktop64,
@@ -8655,7 +8646,7 @@ unsafe fn put_8tap_smooth_regular_16bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_8tap_smooth_regular_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -8691,7 +8682,7 @@ pub unsafe extern "C" fn put_8tap_smooth_regular_16bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn put_8tap_smooth_16bpc_avx2_inner(
     _token: Desktop64,
@@ -8724,7 +8715,7 @@ unsafe fn put_8tap_smooth_16bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_8tap_smooth_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -8760,7 +8751,7 @@ pub unsafe extern "C" fn put_8tap_smooth_16bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn put_8tap_smooth_sharp_16bpc_avx2_inner(
     _token: Desktop64,
@@ -8793,7 +8784,7 @@ unsafe fn put_8tap_smooth_sharp_16bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_8tap_smooth_sharp_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -8829,7 +8820,7 @@ pub unsafe extern "C" fn put_8tap_smooth_sharp_16bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn put_8tap_sharp_regular_16bpc_avx2_inner(
     _token: Desktop64,
@@ -8862,7 +8853,7 @@ unsafe fn put_8tap_sharp_regular_16bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_8tap_sharp_regular_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -8898,7 +8889,7 @@ pub unsafe extern "C" fn put_8tap_sharp_regular_16bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn put_8tap_sharp_smooth_16bpc_avx2_inner(
     _token: Desktop64,
@@ -8931,7 +8922,7 @@ unsafe fn put_8tap_sharp_smooth_16bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_8tap_sharp_smooth_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -8967,7 +8958,7 @@ pub unsafe extern "C" fn put_8tap_sharp_smooth_16bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn put_8tap_sharp_16bpc_avx2_inner(
     _token: Desktop64,
@@ -9000,7 +8991,7 @@ unsafe fn put_8tap_sharp_16bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_8tap_sharp_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -9038,7 +9029,7 @@ pub unsafe extern "C" fn put_8tap_sharp_16bpc_v3(
 
 // 16bpc prep wrapper functions
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn prep_8tap_regular_16bpc_avx2_inner(
     _token: Desktop64,
@@ -9067,7 +9058,7 @@ unsafe fn prep_8tap_regular_16bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_8tap_regular_16bpc_v3(
     tmp: *mut i16,
@@ -9099,7 +9090,7 @@ pub unsafe extern "C" fn prep_8tap_regular_16bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn prep_8tap_regular_smooth_16bpc_avx2_inner(
     _token: Desktop64,
@@ -9128,7 +9119,7 @@ unsafe fn prep_8tap_regular_smooth_16bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_8tap_regular_smooth_16bpc_v3(
     tmp: *mut i16,
@@ -9160,7 +9151,7 @@ pub unsafe extern "C" fn prep_8tap_regular_smooth_16bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn prep_8tap_regular_sharp_16bpc_avx2_inner(
     _token: Desktop64,
@@ -9189,7 +9180,7 @@ unsafe fn prep_8tap_regular_sharp_16bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_8tap_regular_sharp_16bpc_v3(
     tmp: *mut i16,
@@ -9221,7 +9212,7 @@ pub unsafe extern "C" fn prep_8tap_regular_sharp_16bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn prep_8tap_smooth_regular_16bpc_avx2_inner(
     _token: Desktop64,
@@ -9250,7 +9241,7 @@ unsafe fn prep_8tap_smooth_regular_16bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_8tap_smooth_regular_16bpc_v3(
     tmp: *mut i16,
@@ -9282,7 +9273,7 @@ pub unsafe extern "C" fn prep_8tap_smooth_regular_16bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn prep_8tap_smooth_16bpc_avx2_inner(
     _token: Desktop64,
@@ -9311,7 +9302,7 @@ unsafe fn prep_8tap_smooth_16bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_8tap_smooth_16bpc_v3(
     tmp: *mut i16,
@@ -9343,7 +9334,7 @@ pub unsafe extern "C" fn prep_8tap_smooth_16bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn prep_8tap_smooth_sharp_16bpc_avx2_inner(
     _token: Desktop64,
@@ -9372,7 +9363,7 @@ unsafe fn prep_8tap_smooth_sharp_16bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_8tap_smooth_sharp_16bpc_v3(
     tmp: *mut i16,
@@ -9404,7 +9395,7 @@ pub unsafe extern "C" fn prep_8tap_smooth_sharp_16bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn prep_8tap_sharp_regular_16bpc_avx2_inner(
     _token: Desktop64,
@@ -9433,7 +9424,7 @@ unsafe fn prep_8tap_sharp_regular_16bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_8tap_sharp_regular_16bpc_v3(
     tmp: *mut i16,
@@ -9465,7 +9456,7 @@ pub unsafe extern "C" fn prep_8tap_sharp_regular_16bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn prep_8tap_sharp_smooth_16bpc_avx2_inner(
     _token: Desktop64,
@@ -9494,7 +9485,7 @@ unsafe fn prep_8tap_sharp_smooth_16bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_8tap_sharp_smooth_16bpc_v3(
     tmp: *mut i16,
@@ -9526,7 +9517,7 @@ pub unsafe extern "C" fn prep_8tap_sharp_smooth_16bpc_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn prep_8tap_sharp_16bpc_avx2_inner(
     _token: Desktop64,
@@ -9555,7 +9546,7 @@ unsafe fn prep_8tap_sharp_16bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_8tap_sharp_16bpc_v3(
     tmp: *mut i16,
@@ -9683,7 +9674,7 @@ fn h_filter_bilin_8bpc_avx2_inner(
         x += 1;
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn h_filter_bilin_8bpc_v3(dst: *mut i16, src: *const u8, w: usize, mx: usize, sh: u8) {
@@ -9768,7 +9759,7 @@ fn v_filter_bilin_8bpc_avx2_inner(
         x += 1;
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn v_filter_bilin_8bpc_v3(
@@ -9838,7 +9829,7 @@ fn h_bilin_8bpc_put_avx2_inner(_token: Desktop64, dst: &mut [u8], src: &[u8], w:
         x += 1;
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn h_bilin_8bpc_put_v3(dst: *mut u8, src: *const u8, w: usize, mx: usize) {
@@ -9904,7 +9895,7 @@ fn v_bilin_8bpc_direct_avx2_inner(
         x += 1;
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn v_bilin_8bpc_direct_v3(
@@ -10543,7 +10534,7 @@ pub(crate) fn put_bilin_8bpc_avx2_impl_inner(
         }
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn put_bilin_8bpc_impl_v3(
@@ -10566,7 +10557,7 @@ unsafe fn put_bilin_8bpc_impl_v3(
 }
 
 /// Bilinear put for 8bpc - extern "C" wrapper
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn put_bilin_8bpc_avx2_inner(
     _token: Desktop64,
@@ -10585,7 +10576,7 @@ unsafe fn put_bilin_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_bilin_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -10732,7 +10723,7 @@ pub(crate) fn prep_bilin_8bpc_avx2_impl_inner(
         }
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn prep_bilin_8bpc_impl_v3(
@@ -10750,7 +10741,7 @@ unsafe fn prep_bilin_8bpc_impl_v3(
 }
 
 /// Bilinear prep for 8bpc - extern "C" wrapper
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[arcane]
 unsafe fn prep_bilin_8bpc_avx2_inner(
     _token: Desktop64,
@@ -10768,7 +10759,7 @@ unsafe fn prep_bilin_8bpc_avx2_inner(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_bilin_8bpc_v3(
     tmp: *mut i16,
@@ -11103,7 +11094,7 @@ fn w_mask_420_8bpc_avx2_safe(
 }
 
 /// w_mask for 4:4:4 (no subsampling)
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn w_mask_444_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -11137,7 +11128,7 @@ pub unsafe extern "C" fn w_mask_444_8bpc_v3(
 }
 
 /// w_mask for 4:2:2 (horizontal subsampling only)
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn w_mask_422_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -11171,7 +11162,7 @@ pub unsafe extern "C" fn w_mask_422_8bpc_v3(
 }
 
 /// w_mask for 4:2:0 (horizontal and vertical subsampling)
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn w_mask_420_8bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -11525,7 +11516,7 @@ fn w_mask_420_16bpc_avx2_safe(
     );
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn w_mask_444_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -11559,7 +11550,7 @@ pub unsafe extern "C" fn w_mask_444_16bpc_v3(
     )
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn w_mask_422_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -11593,7 +11584,7 @@ pub unsafe extern "C" fn w_mask_422_16bpc_v3(
     )
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn w_mask_420_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -11690,7 +11681,7 @@ fn h_bilin_16bpc_avx2_inner(
         col += 1;
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn h_bilin_16bpc_v3(dst: *mut i32, src: *const u16, w: usize, mx: i32) {
@@ -11761,7 +11752,7 @@ fn v_bilin_16bpc_avx2_inner(
         col += 1;
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn v_bilin_16bpc_v3(
@@ -11836,7 +11827,7 @@ fn v_bilin_16bpc_prep_avx2_inner(
         col += 1;
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn v_bilin_16bpc_prep_v3(
@@ -11924,7 +11915,7 @@ fn h_bilin_16bpc_put_avx2_inner(
         col += 1;
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn h_bilin_16bpc_put_v3(dst: *mut u16, src: *const u16, w: usize, mx: i32, bd_max: i32) {
@@ -12000,7 +11991,7 @@ fn v_bilin_16bpc_direct_avx2_inner(
         col += 1;
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn v_bilin_16bpc_direct_v3(
@@ -12079,7 +12070,7 @@ fn h_bilin_16bpc_prep_direct_avx2_inner(
         col += 1;
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn h_bilin_16bpc_prep_direct_v3(
@@ -12161,7 +12152,7 @@ fn v_bilin_16bpc_prep_direct_avx2_inner(
         col += 1;
     }
 }
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn v_bilin_16bpc_prep_direct_v3(
@@ -12183,7 +12174,7 @@ unsafe fn v_bilin_16bpc_prep_direct_v3(
 
 /// Bilinear put for 16bpc
 #[cfg(target_arch = "x86_64")]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[arcane]
 unsafe fn put_bilin_16bpc_avx2_inner(
     _token: Desktop64,
@@ -12271,7 +12262,7 @@ unsafe fn put_bilin_16bpc_avx2_inner(
 }
 
 /// Non-FFI wrapper for bilinear put 16bpc (no FFISafe params)
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn put_bilin_16bpc_impl_v3(
@@ -12303,7 +12294,7 @@ unsafe fn put_bilin_16bpc_impl_v3(
     }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn put_bilin_16bpc_v3(
     dst_ptr: *mut DynPixel,
@@ -12339,7 +12330,7 @@ pub unsafe extern "C" fn put_bilin_16bpc_v3(
 
 /// Bilinear prep for 16bpc (scalar implementation)
 #[cfg(target_arch = "x86_64")]
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[arcane]
 unsafe fn prep_bilin_16bpc_avx2_inner(
     _token: Desktop64,
@@ -12425,7 +12416,7 @@ unsafe fn prep_bilin_16bpc_avx2_inner(
 }
 
 /// Non-FFI wrapper for bilinear prep 16bpc (no FFISafe params)
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "x86_64")]
 #[archmage::rite(v3)]
 unsafe fn prep_bilin_16bpc_impl_v3(
@@ -12444,7 +12435,7 @@ unsafe fn prep_bilin_16bpc_impl_v3(
     unsafe { prep_bilin_16bpc_avx2_inner(token, tmp, src_ptr, src_stride, w, h, mx, my, 1023) }
 }
 
-#[cfg(all(feature = "asm", target_arch = "x86_64"))]
+#[cfg(all(use_asm, target_arch = "x86_64"))]
 #[archmage::rite(v3)]
 pub unsafe extern "C" fn prep_bilin_16bpc_v3(
     tmp: *mut i16,
@@ -15725,7 +15716,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, target_arch = "x86_64", not(feature = "asm")))]
+#[cfg(all(test, target_arch = "x86_64", not(use_asm)))]
 mod four_tap_vertical_rows {
     use super::*;
 
@@ -15784,10 +15775,10 @@ mod four_tap_vertical_rows {
     }
 }
 
-#[cfg(all(test, target_arch = "x86_64", not(feature = "asm")))]
+#[cfg(all(test, target_arch = "x86_64", not(use_asm)))]
 #[path = "mc_v512_active_rows_tests.rs"]
 mod v512_active_rows_tests;
 
-#[cfg(all(test, target_arch = "x86_64", not(feature = "asm")))]
+#[cfg(all(test, target_arch = "x86_64", not(use_asm)))]
 #[path = "mc_fused_small_tests.rs"]
 mod fused_small_tests;

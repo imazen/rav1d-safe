@@ -1,4 +1,4 @@
-#![cfg_attr(not(feature = "asm"), forbid(unsafe_code))]
+#![cfg_attr(not(use_asm), forbid(unsafe_code))]
 use crate::include::common::bitdepth::AsPrimitive;
 use crate::include::common::bitdepth::BitDepth;
 use crate::include::common::bitdepth::DynEntry;
@@ -30,14 +30,10 @@ use std::mem;
 use std::ops::Add;
 use std::ops::Shl;
 use std::ops::Shr;
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 use std::ptr;
-use to_method::To;
 
-#[cfg(all(
-    feature = "asm",
-    not(any(target_arch = "riscv64", target_arch = "riscv32"))
-))]
+#[cfg(all(use_asm, not(any(target_arch = "riscv64", target_arch = "riscv32"))))]
 use crate::include::common::bitdepth::bd_fn;
 
 pub const GRAIN_WIDTH: usize = 82;
@@ -63,7 +59,7 @@ impl generate_grain_y::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let buf = ptr::from_mut(buf).cast();
                 let data = &data.clone().into();
                 let bd = bd.into_c();
@@ -96,7 +92,7 @@ impl generate_grain_uv::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let _ = layout;
                 let buf = ptr::from_mut(buf).cast();
                 let buf_y = ptr::from_ref(buf_y).cast();
@@ -142,7 +138,7 @@ impl fgy_32x32xn::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let row_strides = (row_num * FG_BLOCK_SIZE) as isize;
                 let dst_row = dst.with_offset::<BD>() + row_strides * dst.pixel_stride::<BD>();
                 let src_row = src.with_offset::<BD>() + row_strides * src.pixel_stride::<BD>();
@@ -220,7 +216,7 @@ impl fguv_32x32xn::Fn {
         bd: BD,
     ) {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 let ss_y = (layout == Rav1dPixelLayoutSubSampled::I420) as usize;
                 let row_strides = (row_num * FG_BLOCK_SIZE) as isize;
                 let dst_row = dst.with_offset::<BD>() + (row_strides * dst.pixel_stride::<BD>() >> ss_y);
@@ -272,7 +268,7 @@ impl fguv_32x32xn::Fn {
 }
 
 /// Direct dispatch for generate_grain_y - bypasses function pointer table.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn generate_grain_y_direct<BD: BitDepth>(
     buf: &mut GrainLut<BD::Entry>,
     data: &Rav1dFilmGrainData,
@@ -293,7 +289,7 @@ fn generate_grain_y_direct<BD: BitDepth>(
 }
 
 /// Direct dispatch for generate_grain_uv - bypasses function pointer table.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn generate_grain_uv_direct<BD: BitDepth>(
     layout: Rav1dPixelLayoutSubSampled,
     buf: &mut GrainLut<BD::Entry>,
@@ -328,7 +324,7 @@ fn generate_grain_uv_direct<BD: BitDepth>(
 }
 
 /// Direct dispatch for fgy_32x32xn - bypasses function pointer table.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn fgy_32x32xn_direct<BD: BitDepth>(
     dst: &Rav1dPictureDataComponent,
     src: &Rav1dPictureDataComponent,
@@ -366,7 +362,7 @@ fn fgy_32x32xn_direct<BD: BitDepth>(
 }
 
 /// Direct dispatch for fguv_32x32xn - bypasses function pointer table.
-#[cfg(not(feature = "asm"))]
+#[cfg(not(use_asm))]
 fn fguv_32x32xn_direct<BD: BitDepth>(
     layout: Rav1dPixelLayoutSubSampled,
     dst: &Rav1dPictureDataComponent,
@@ -455,7 +451,7 @@ fn row_seed(rows: usize, row_num: usize, data: &Rav1dFilmGrainData) -> [c_uint; 
 /// # Safety
 ///
 /// Must be called by [`generate_grain_y::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn generate_grain_y_c_erased<BD: BitDepth>(
     buf: *mut GrainLut<DynEntry>,
@@ -649,7 +645,7 @@ fn generate_grain_uv_rust<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`generate_grain_uv::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 #[inline(never)]
 unsafe extern "C" fn generate_grain_uv_c_erased<
@@ -700,7 +696,7 @@ fn sample_lut<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`fgy_32x32xn::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 unsafe extern "C" fn fgy_32x32xn_c_erased<BD: BitDepth>(
     _dst_row_ptr: *mut DynPixel,
@@ -805,7 +801,7 @@ fn fgy_32x32xn_rust<BD: BitDepth>(
 
         let noise_y = |src: BD::Pixel, grain| {
             let noise = round2(
-                scaling.as_ref()[src.to::<usize>()] as c_int * grain,
+                scaling.as_ref()[Into::<usize>::into(src)] as c_int * grain,
                 data.scaling_shift,
             );
             iclip(src.as_::<c_int>() + noise, min_value, max_value).as_::<BD::Pixel>()
@@ -1030,7 +1026,7 @@ fn fguv_32x32xn_rust<BD: BitDepth>(
 /// # Safety
 ///
 /// Must be called by [`fguv_32x32xn::Fn::call`].
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[deny(unsafe_op_in_unsafe_fn)]
 #[inline(never)]
 unsafe extern "C" fn fguv_32x32xn_c_erased<
@@ -1089,7 +1085,7 @@ unsafe extern "C" fn fguv_32x32xn_c_erased<
     )
 }
 
-#[cfg(all(feature = "asm", any(target_arch = "arm", target_arch = "aarch64")))]
+#[cfg(all(use_asm, any(target_arch = "arm", target_arch = "aarch64")))]
 mod neon {
     use super::*;
 
@@ -1440,7 +1436,7 @@ mod neon {
 impl Rav1dFilmGrainDSPContext {
     pub const fn default<BD: BitDepth>() -> Self {
         cfg_if::cfg_if! {
-            if #[cfg(feature = "asm")] {
+            if #[cfg(use_asm)] {
                 Self {
                     generate_grain_y: generate_grain_y::Fn::new(generate_grain_y_c_erased::<BD>),
                     generate_grain_uv: enum_map!(Rav1dPixelLayoutSubSampled => generate_grain_uv::Fn; match key {
@@ -1474,7 +1470,7 @@ impl Rav1dFilmGrainDSPContext {
         }
     }
 
-    #[cfg(all(feature = "asm", any(target_arch = "x86", target_arch = "x86_64")))]
+    #[cfg(all(use_asm, any(target_arch = "x86", target_arch = "x86_64")))]
     #[inline(always)]
     const fn init_x86<BD: BitDepth>(mut self, flags: CpuFlags) -> Self {
         if !flags.contains(CpuFlags::SSSE3) {
@@ -1534,7 +1530,7 @@ impl Rav1dFilmGrainDSPContext {
         self
     }
 
-    #[cfg(all(feature = "asm", any(target_arch = "arm", target_arch = "aarch64")))]
+    #[cfg(all(use_asm, any(target_arch = "arm", target_arch = "aarch64")))]
     #[inline(always)]
     const fn init_arm<BD: BitDepth>(mut self, flags: CpuFlags) -> Self {
         if !flags.contains(CpuFlags::NEON) {
@@ -1560,7 +1556,7 @@ impl Rav1dFilmGrainDSPContext {
 
     #[inline(always)]
     const fn init<BD: BitDepth>(self, flags: CpuFlags) -> Self {
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         {
             #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
             {
@@ -1586,11 +1582,8 @@ impl Rav1dFilmGrainDSPContext {
 
 #[cfg(all(
     test,
-    not(feature = "c-ffi"),
-    any(
-        target_arch = "aarch64",
-        all(target_arch = "x86_64", not(feature = "asm"))
-    )
+    not(use_c_ffi),
+    any(target_arch = "aarch64", all(target_arch = "x86_64", not(use_asm)))
 ))]
 mod row_tests {
     use super::*;

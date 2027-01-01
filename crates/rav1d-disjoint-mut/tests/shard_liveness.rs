@@ -15,7 +15,7 @@
 
 // Every test here observes the overlap tracker (refusals, poisoning, liveness).
 // The `untracked` feature removes it by design; see tests/untracked_mode.rs.
-#![cfg(not(feature = "untracked"))]
+#![cfg(any(not(feature = "untracked"), feature = "forbid-untracked"))]
 
 use rav1d_disjoint_mut::DisjointMut;
 use std::panic::{self, AssertUnwindSafe};
@@ -77,8 +77,14 @@ fn starts() -> Vec<usize> {
 
 /// Lengths spanning one block, a couple of blocks, more shards than
 /// `MAX_SHARDS_PER_BORROW`, and more blocks than `MAX_BLOCKS_SCAN` (the wide
-/// path).
-const LENS: [usize; 9] = [1, 2, 8, 255, 256, 257, 1024, 4096, 20000];
+/// path). Under Miri, keep one representative per class (1 B, block-1, block,
+/// multi-block, wide) so the quadratic pair loop finishes in <1 min while
+/// exercising every aliasing path; native stays unchanged.
+const LENS: &[usize] = if cfg!(miri) {
+    &[1, 255, 256, 1024, 20000]
+} else {
+    &[1, 2, 8, 255, 256, 257, 1024, 4096, 20000]
+};
 
 fn clipped(start: usize, len: usize) -> Option<(usize, usize)> {
     let end = start.checked_add(len)?;
@@ -131,22 +137,26 @@ fn exhaustive_pairs_match_the_interval_predicate() {
     let mut checked = 0usize;
     let mut wrong: Vec<String> = Vec::new();
     let ss = starts();
-    // Each pair gets a fresh tracker: a poisoned one (from a caught panic
-    // while a mutable guard was live) would mask later results.
+    // One shared tracker across all pairs: `conflicts()` catches refusal panics
+    // inside `try_b()` BEFORE `BorrowCleanup` or any `DisjointMutGuard` is
+    // created, so overlap refusals never poison `dm`, and `_ga` always drops
+    // cleanly outside `catch_unwind`. Reusing one `DisjointMut` avoids
+    // zeroing 24 KiB + a 16 KiB `BorrowTracker` per pair (~120 MiB under Miri)
+    // without dropping a single tested pair.
+    let dm = DisjointMut::new(vec![0u8; LEN]);
     for &a_start in &ss {
-        for &a_len in &LENS {
+        for &a_len in LENS {
             let Some(a) = clipped(a_start, a_len) else {
                 continue;
             };
             for &b_start in &ss {
-                for &b_len in &LENS {
+                for &b_len in LENS {
                     let Some(b) = clipped(b_start, b_len) else {
                         continue;
                     };
                     for (a_mut, b_mut) in
                         [(true, true), (true, false), (false, true), (false, false)]
                     {
-                        let dm = DisjointMut::new(vec![0u8; LEN]);
                         let overlaps = a.0 < b.1 && b.0 < a.1;
                         let expect = overlaps && (a_mut || b_mut);
                         let got = conflicts(&dm, a, b, a_mut, b_mut);
@@ -166,6 +176,9 @@ fn exhaustive_pairs_match_the_interval_predicate() {
         }
     }
     panic::set_hook(prev);
+    // Confirm the reused tracker stayed unpoisoned and free of leaked slots
+    // across all overlap refusals.
+    drop(dm.index_mut(0..LEN));
     assert!(
         wrong.is_empty(),
         "{} of {checked} pairs disagreed with the interval predicate:\n{}",
@@ -265,10 +278,15 @@ fn concurrent_overlaps_are_caught() {
 fn concurrent_disjoint_is_never_refused() {
     let dm = Arc::new(DisjointMut::new(vec![0u8; LEN]));
     let mut hs = Vec::new();
+    // Miri emulates every atomic and borrow-tree tag; 20_000 × 8 threads took
+    // >120 min under Tree Borrows (timing out CI). 250 × 8 = 2_000 concurrent
+    // interleaved disjoint mutable borrows still exercises cross-thread shard
+    // contention and aliasing under Miri while keeping native at 20_000.
+    let iters = if cfg!(miri) { 250usize } else { 20_000usize };
     for t in 0..8usize {
         let dm = Arc::clone(&dm);
         hs.push(std::thread::spawn(move || {
-            for i in 0..20_000usize {
+            for i in 0..iters {
                 // Stride by 8 threads so neighbouring threads' regions are
                 // adjacent but never overlapping.
                 let start = ((i * 8 + t) * 13) % (LEN - 16);

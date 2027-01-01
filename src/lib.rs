@@ -1,10 +1,7 @@
 // This module (C API entry point) uses forbid(unsafe_code) when c-ffi is off.
 // The crate root (lib.rs) uses deny(unsafe_code), which is weaker — modules
 // can override with #[allow] on specific items for sound abstractions.
-#![cfg_attr(
-    not(any(feature = "asm", feature = "c-ffi", feature = "partial_asm")),
-    forbid(unsafe_code)
-)]
+#![cfg_attr(not(any(use_asm, use_c_ffi, use_partial_asm)), forbid(unsafe_code))]
 #![deny(unsafe_op_in_unsafe_fn)]
 
 #[cfg(feature = "bitdepth_8")]
@@ -55,7 +52,7 @@ use crate::src::thread_task::rav1d_worker_task;
 use parking_lot::Mutex;
 #[cfg(not(target_family = "wasm"))]
 use std::cmp;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 use std::ffi::CStr;
 use std::mem;
 use std::sync::Arc;
@@ -72,14 +69,14 @@ fn init_internal() {
     rav1d_init_cpu();
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 pub(crate) const DAV1D_VERSION: &CStr = c"966d63c1";
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 pub const DAV1D_API_VERSION_MAJOR: u8 = 7;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 pub const DAV1D_API_VERSION_MINOR: u8 = 0;
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 pub const DAV1D_API_VERSION_PATCH: u8 = 0;
 
 impl Default for Rav1dSettings {
@@ -140,13 +137,18 @@ fn get_num_threads(s: &Rav1dSettings) -> NumThreads {
     // conformance corpus at several thread/delay combinations), but it changes
     // `decode()` from effectively synchronous to asynchronous, so tracked builds only
     // enable it when the caller EXPLICITLY asks for `max_frame_delay > 1`; auto (0)
-    // stays tile-only. `untracked` builds keep the auto default.
-    #[cfg(not(feature = "untracked"))]
-    let n_fc = if s.max_frame_delay > 1 { n_fc } else { 1 };
+    // stays tile-only. Effective `untracked` builds keep the auto default.
+    let tracking_active =
+        !cfg!(use_untracked) || rav1d_disjoint_mut::DisjointMut::new([0u8; 0]).is_checked();
+    let n_fc = if !tracking_active || s.max_frame_delay > 1 {
+        n_fc
+    } else {
+        1
+    };
     NumThreads { n_fc, n_tc }
 }
 
-#[cfg(feature = "c-ffi")]
+#[cfg(use_c_ffi)]
 #[cold]
 pub(crate) fn rav1d_get_frame_delay(s: &Rav1dSettings) -> Rav1dResult<usize> {
     validate_input!((s.n_threads >= 0 && s.n_threads <= 256, EINVAL))?;
@@ -165,7 +167,7 @@ pub(crate) fn rav1d_open(
     validate_input!((s.n_threads >= 0 && s.n_threads <= 256, EINVAL))?;
     validate_input!((s.max_frame_delay >= 0 && s.max_frame_delay <= 256, EINVAL))?;
     validate_input!((s.operating_point <= 31, EINVAL))?;
-    #[cfg(feature = "c-ffi")]
+    #[cfg(use_c_ffi)]
     validate_input!((
         !s.allocator.is_default() || s.allocator.cookie.is_none(),
         EINVAL
@@ -286,10 +288,10 @@ pub(crate) fn rav1d_open(
         control: Default::default(),
     };
 
-    #[cfg_attr(not(feature = "c-ffi"), allow(unused_mut))]
+    #[cfg_attr(not(use_c_ffi), allow(unused_mut))]
     let mut c = try_arc(c)?;
 
-    #[cfg(feature = "c-ffi")]
+    #[cfg(use_c_ffi)]
     if c.allocator.is_default() {
         let c = Arc::get_mut(&mut c).unwrap();
         // Pictures retain allocator clones and can allocate copies after c is
@@ -629,7 +631,7 @@ pub(crate) fn rav1d_flush(c: &Rav1dContext) {
     c.flush.store(false, Ordering::SeqCst);
 }
 
-#[cfg(any(feature = "c-ffi", test))]
+#[cfg(any(use_c_ffi, test))]
 #[cold]
 pub(crate) fn rav1d_close(c: Arc<Rav1dContext>) {
     let c = &*c;

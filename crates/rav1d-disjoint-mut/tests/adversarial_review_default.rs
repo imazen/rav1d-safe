@@ -1,7 +1,7 @@
 //! Adversarial tests -- DEFAULT (tracked) configuration.
 //! Written by an independent clean-context reviewer (2026-10-01) trying to break
 //! the PlainData / `untracked` / lazy-bounds changes, then adopted into the suite.
-#![cfg(not(feature = "untracked"))]
+#![cfg(any(not(feature = "untracked"), feature = "forbid-untracked"))]
 
 use rav1d_disjoint_mut::{DisjointMut, DisjointMutArcSlice, PlainData};
 use std::mem::MaybeUninit;

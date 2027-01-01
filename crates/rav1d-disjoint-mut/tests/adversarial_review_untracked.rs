@@ -1,6 +1,6 @@
 //! Adversarial tests — `untracked` configuration.
 //! Written by an independent reviewer; not part of the crate's own suite.
-#![cfg(feature = "untracked")]
+#![cfg(all(feature = "untracked", not(feature = "forbid-untracked")))]
 
 use rav1d_disjoint_mut::{DisjointMut, DisjointMutArcSlice, PicBuf};
 use std::panic::{AssertUnwindSafe, catch_unwind};

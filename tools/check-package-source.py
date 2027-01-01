@@ -19,7 +19,16 @@ import time
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--work-dir', type=Path, required=True)
 p.add_argument('--target', help='Optional Rust cross-compilation target')
-p.add_argument('--features', nargs='+', default=['default', 'untracked', 'c-ffi', 'asm', 'partial_asm'])
+p.add_argument('--features', nargs='+', default=[
+    'default',
+    'untracked',
+    'c-ffi',
+    'asm',
+    'partial_asm',
+    'forbid-unsafe',
+    'asm,forbid-unsafe',
+    'partial_asm,forbid-unsafe',
+])
 a = p.parse_args()
 root = Path(__file__).resolve().parents[1]
 w = a.work_dir.resolve()

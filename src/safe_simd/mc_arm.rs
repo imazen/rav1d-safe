@@ -1,12 +1,6 @@
 //! Safe SIMD implementations of motion compensation functions for ARM NEON
-#![cfg_attr(
-    not(any(feature = "asm", feature = "c-ffi", feature = "partial_asm")),
-    forbid(unsafe_code)
-)]
-#![cfg_attr(
-    any(feature = "asm", feature = "c-ffi", feature = "partial_asm"),
-    deny(unsafe_code)
-)]
+#![cfg_attr(not(any(use_asm, use_c_ffi, use_partial_asm)), forbid(unsafe_code))]
+#![cfg_attr(any(use_asm, use_c_ffi, use_partial_asm), deny(unsafe_code))]
 //!
 //! These use archmage tokens to safely invoke NEON intrinsics.
 //! The extern "C" wrappers are used for FFI compatibility with rav1d's dispatch system.
@@ -21,19 +15,13 @@ use archmage::{Arm64, SimdToken, arcane, rite};
 use archmage::intrinsics::aarch64 as safe_simd;
 
 use crate::include::common::bitdepth::BitDepth;
-#[cfg_attr(
-    not(all(feature = "asm", target_arch = "aarch64")),
-    allow(unused_imports)
-)]
+#[cfg_attr(not(all(use_asm, target_arch = "aarch64")), allow(unused_imports))]
 use crate::include::common::bitdepth::DynPixel;
 use crate::include::dav1d::headers::Rav1dFilterMode;
 #[cfg(target_arch = "aarch64")]
 use crate::include::dav1d::headers::Rav1dPixelLayoutSubSampled;
 use crate::include::dav1d::picture::PicOffset;
-#[cfg_attr(
-    not(all(feature = "asm", target_arch = "aarch64")),
-    allow(unused_imports)
-)]
+#[cfg_attr(not(all(use_asm, target_arch = "aarch64")), allow(unused_imports))]
 use crate::src::ffi_safe::FFISafe;
 use crate::src::internal::COMPINTER_LEN;
 use crate::src::internal::SCRATCH_INTER_INTRA_BUF_LEN;
@@ -45,7 +33,7 @@ use crate::src::safe_simd::pixel_access::Flex;
 use crate::src::strided::Strided as _;
 use crate::src::tables::dav1d_mc_subpel_filters;
 
-#[cfg(all(test, not(feature = "untracked"), not(feature = "c-ffi")))]
+#[cfg(all(test, not(use_untracked), not(use_c_ffi)))]
 #[path = "mc_arm_reference_tests.rs"]
 mod reference_tests;
 
@@ -136,7 +124,7 @@ fn avg_8bpc_inner(
 }
 
 /// AVG operation for 8-bit pixels - extern "C" wrapper for dispatch
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 #[archmage::rite(neon)]
 pub unsafe extern "C" fn avg_8bpc_neon(
@@ -256,7 +244,7 @@ fn intermediate_bits_16bpc(bitdepth_max: i32) -> i32 {
 }
 
 /// AVG operation for 16-bit pixels - extern "C" wrapper
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 #[archmage::rite(neon)]
 pub unsafe extern "C" fn avg_16bpc_neon(
@@ -383,7 +371,7 @@ fn w_avg_8bpc_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 #[archmage::rite(neon)]
 pub unsafe extern "C" fn w_avg_8bpc_neon(
@@ -490,7 +478,7 @@ fn w_avg_16bpc_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 #[archmage::rite(neon)]
 pub unsafe extern "C" fn w_avg_16bpc_neon(
@@ -617,7 +605,7 @@ fn mask_8bpc_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 #[archmage::rite(neon)]
 pub unsafe extern "C" fn mask_8bpc_neon(
@@ -740,7 +728,7 @@ fn mask_16bpc_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 #[archmage::rite(neon)]
 pub unsafe extern "C" fn mask_16bpc_neon(
@@ -862,7 +850,7 @@ fn blend_8bpc_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 pub unsafe extern "C" fn blend_8bpc_neon(
     dst_ptr: *mut DynPixel,
@@ -975,7 +963,7 @@ fn blend_16bpc_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 pub unsafe extern "C" fn blend_16bpc_neon(
     dst_ptr: *mut DynPixel,
@@ -1238,7 +1226,7 @@ fn blend_v_8bpc_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 pub unsafe extern "C" fn blend_v_8bpc_neon(
     dst_ptr: *mut DynPixel,
@@ -1339,7 +1327,7 @@ fn blend_v_16bpc_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 pub unsafe extern "C" fn blend_v_16bpc_neon(
     dst_ptr: *mut DynPixel,
@@ -1459,7 +1447,7 @@ fn blend_h_8bpc_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 pub unsafe extern "C" fn blend_h_8bpc_neon(
     dst_ptr: *mut DynPixel,
@@ -1576,7 +1564,7 @@ fn blend_h_16bpc_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 pub unsafe extern "C" fn blend_h_16bpc_neon(
     dst_ptr: *mut DynPixel,
@@ -1787,7 +1775,7 @@ fn cmp_min_i32(a: i32, b: i32) -> i32 {
     if a < b { a } else { b }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 #[archmage::rite(neon)]
 pub unsafe extern "C" fn w_mask_444_8bpc_neon(
@@ -1828,7 +1816,7 @@ pub unsafe extern "C" fn w_mask_444_8bpc_neon(
     );
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 #[archmage::rite(neon)]
 pub unsafe extern "C" fn w_mask_422_8bpc_neon(
@@ -1869,7 +1857,7 @@ pub unsafe extern "C" fn w_mask_422_8bpc_neon(
     );
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 #[archmage::rite(neon)]
 pub unsafe extern "C" fn w_mask_420_8bpc_neon(
@@ -2122,7 +2110,7 @@ fn put_bilin_8bpc_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 #[archmage::rite(neon)]
 pub unsafe extern "C" fn put_bilin_8bpc_neon(
@@ -2386,7 +2374,7 @@ fn prep_bilin_8bpc_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 #[archmage::rite(neon)]
 pub unsafe extern "C" fn prep_bilin_8bpc_neon(
@@ -2535,7 +2523,7 @@ fn put_bilin_16bpc_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 #[archmage::rite(neon)]
 pub unsafe extern "C" fn put_bilin_16bpc_neon(
@@ -2700,7 +2688,7 @@ fn prep_bilin_16bpc_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 #[archmage::rite(neon)]
 pub unsafe extern "C" fn prep_bilin_16bpc_neon(
@@ -2828,7 +2816,7 @@ fn w_mask_16bpc_inner(
     }
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 pub unsafe extern "C" fn w_mask_444_16bpc_neon(
     dst_ptr: *mut DynPixel,
@@ -2863,7 +2851,7 @@ pub unsafe extern "C" fn w_mask_444_16bpc_neon(
     );
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 pub unsafe extern "C" fn w_mask_422_16bpc_neon(
     dst_ptr: *mut DynPixel,
@@ -2898,7 +2886,7 @@ pub unsafe extern "C" fn w_mask_422_16bpc_neon(
     );
 }
 
-#[cfg(feature = "asm")]
+#[cfg(use_asm)]
 #[cfg(target_arch = "aarch64")]
 pub unsafe extern "C" fn w_mask_420_16bpc_neon(
     dst_ptr: *mut DynPixel,
@@ -3726,7 +3714,7 @@ fn get_v_filter_type(filter: Filter2d) -> Rav1dFilterMode {
 
 macro_rules! define_put_8tap_8bpc {
     ($name:ident, $filter:expr) => {
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         #[cfg(target_arch = "aarch64")]
         #[archmage::rite(neon)]
         pub unsafe extern "C" fn $name(
@@ -3979,7 +3967,7 @@ fn prep_8tap_8bpc_inner(
 
 macro_rules! define_prep_8tap_8bpc {
     ($name:ident, $filter:expr) => {
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         #[cfg(target_arch = "aarch64")]
         #[archmage::rite(neon)]
         pub unsafe extern "C" fn $name(
@@ -4504,7 +4492,7 @@ fn put_8tap_16bpc_inner(
 
 macro_rules! define_put_8tap_16bpc {
     ($name:ident, $filter:expr) => {
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         #[cfg(target_arch = "aarch64")]
         #[archmage::rite(neon)]
         pub unsafe extern "C" fn $name(
@@ -4769,7 +4757,7 @@ fn prep_8tap_16bpc_inner(
 
 macro_rules! define_prep_8tap_16bpc {
     ($name:ident, $filter:expr) => {
-        #[cfg(feature = "asm")]
+        #[cfg(use_asm)]
         #[cfg(target_arch = "aarch64")]
         #[archmage::rite(neon)]
         pub unsafe extern "C" fn $name(
@@ -4860,7 +4848,7 @@ define_prep_8tap_16bpc!(prep_8tap_sharp_16bpc_neon, Filter2d::Sharp8Tap);
 // ============================================================================
 
 #[cfg(target_arch = "aarch64")]
-#[cfg_attr(not(feature = "asm"), allow(unused_variables))]
+#[cfg_attr(not(use_asm), allow(unused_variables))]
 pub fn avg_dispatch<BD: BitDepth>(
     dst: PicOffset,
     tmp1: &[i16; COMPINTER_LEN],
@@ -4886,7 +4874,7 @@ pub fn avg_dispatch<BD: BitDepth>(
 /// Inner avg dispatch — operates on pre-acquired byte slice.
 /// Can be called directly with scheduler-owned guards.
 #[cfg(target_arch = "aarch64")]
-#[cfg_attr(not(feature = "asm"), allow(unused_variables))]
+#[cfg_attr(not(use_asm), allow(unused_variables))]
 pub(crate) fn avg_dispatch_inner<BD: BitDepth>(
     dst_bytes: &mut [u8],
     dst_offset: usize,
@@ -4898,7 +4886,7 @@ pub(crate) fn avg_dispatch_inner<BD: BitDepth>(
     bd: BD,
 ) -> bool {
     use crate::include::common::bitdepth::BPC;
-    #[cfg(feature = "asm")]
+    #[cfg(use_asm)]
     {
         #[allow(unsafe_code)]
         {
@@ -4930,7 +4918,7 @@ pub(crate) fn avg_dispatch_inner<BD: BitDepth>(
             }
         }
     }
-    #[cfg(not(feature = "asm"))]
+    #[cfg(not(use_asm))]
     {
         // Gate on the token; see the dispatch banner above. `None` means the
         // caller runs the scalar reference in `src/mc.rs`.
@@ -4980,7 +4968,7 @@ pub(crate) fn avg_dispatch_inner<BD: BitDepth>(
 }
 
 #[cfg(target_arch = "aarch64")]
-#[cfg_attr(not(feature = "asm"), allow(unused_variables))]
+#[cfg_attr(not(use_asm), allow(unused_variables))]
 pub fn w_avg_dispatch<BD: BitDepth>(
     dst: PicOffset,
     tmp1: &[i16; COMPINTER_LEN],
@@ -5009,7 +4997,7 @@ pub fn w_avg_dispatch<BD: BitDepth>(
 /// Inner w_avg dispatch — operates on pre-acquired byte slice.
 /// Can be called directly with scheduler-owned guards.
 #[cfg(target_arch = "aarch64")]
-#[cfg_attr(not(feature = "asm"), allow(unused_variables))]
+#[cfg_attr(not(use_asm), allow(unused_variables))]
 pub(crate) fn w_avg_dispatch_inner<BD: BitDepth>(
     dst_bytes: &mut [u8],
     dst_offset: usize,
@@ -5022,7 +5010,7 @@ pub(crate) fn w_avg_dispatch_inner<BD: BitDepth>(
     bd: BD,
 ) -> bool {
     use crate::include::common::bitdepth::BPC;
-    #[cfg(feature = "asm")]
+    #[cfg(use_asm)]
     {
         #[allow(unsafe_code)]
         {
@@ -5056,7 +5044,7 @@ pub(crate) fn w_avg_dispatch_inner<BD: BitDepth>(
             }
         }
     }
-    #[cfg(not(feature = "asm"))]
+    #[cfg(not(use_asm))]
     {
         // Gate on the token; see the dispatch banner above. `None` means the
         // caller runs the scalar reference in `src/mc.rs`.
@@ -5108,7 +5096,7 @@ pub(crate) fn w_avg_dispatch_inner<BD: BitDepth>(
 }
 
 #[cfg(target_arch = "aarch64")]
-#[cfg_attr(not(feature = "asm"), allow(unused_variables))]
+#[cfg_attr(not(use_asm), allow(unused_variables))]
 pub fn mask_dispatch<BD: BitDepth>(
     dst: PicOffset,
     tmp1: &[i16; COMPINTER_LEN],
@@ -5137,7 +5125,7 @@ pub fn mask_dispatch<BD: BitDepth>(
 /// Inner mask dispatch — operates on pre-acquired byte slice.
 /// Can be called directly with scheduler-owned guards.
 #[cfg(target_arch = "aarch64")]
-#[cfg_attr(not(feature = "asm"), allow(unused_variables))]
+#[cfg_attr(not(use_asm), allow(unused_variables))]
 pub(crate) fn mask_dispatch_inner<BD: BitDepth>(
     dst_bytes: &mut [u8],
     dst_offset: usize,
@@ -5150,7 +5138,7 @@ pub(crate) fn mask_dispatch_inner<BD: BitDepth>(
     bd: BD,
 ) -> bool {
     use crate::include::common::bitdepth::BPC;
-    #[cfg(feature = "asm")]
+    #[cfg(use_asm)]
     {
         #[allow(unsafe_code)]
         {
@@ -5185,7 +5173,7 @@ pub(crate) fn mask_dispatch_inner<BD: BitDepth>(
             }
         }
     }
-    #[cfg(not(feature = "asm"))]
+    #[cfg(not(use_asm))]
     {
         // Gate on the token; see the dispatch banner above. `None` means the
         // caller runs the scalar reference in `src/mc.rs`.
@@ -5238,7 +5226,7 @@ pub(crate) fn mask_dispatch_inner<BD: BitDepth>(
 }
 
 #[cfg(target_arch = "aarch64")]
-#[cfg_attr(not(feature = "asm"), allow(unused_variables))]
+#[cfg_attr(not(use_asm), allow(unused_variables))]
 pub fn blend_dispatch<BD: BitDepth>(
     dst: PicOffset,
     tmp: &[BD::Pixel; SCRATCH_INTER_INTRA_BUF_LEN],
@@ -5263,7 +5251,7 @@ pub fn blend_dispatch<BD: BitDepth>(
 /// Inner blend dispatch — operates on pre-acquired byte slice.
 /// Can be called directly with scheduler-owned guards.
 #[cfg(target_arch = "aarch64")]
-#[cfg_attr(not(feature = "asm"), allow(unused_variables))]
+#[cfg_attr(not(use_asm), allow(unused_variables))]
 pub(crate) fn blend_dispatch_inner<BD: BitDepth>(
     dst_bytes: &mut [u8],
     dst_offset: usize,
@@ -5274,7 +5262,7 @@ pub(crate) fn blend_dispatch_inner<BD: BitDepth>(
     mask: &[u8],
 ) -> bool {
     use crate::include::common::bitdepth::BPC;
-    #[cfg(feature = "asm")]
+    #[cfg(use_asm)]
     {
         #[allow(unsafe_code)]
         {
@@ -5305,7 +5293,7 @@ pub(crate) fn blend_dispatch_inner<BD: BitDepth>(
             }
         }
     }
-    #[cfg(not(feature = "asm"))]
+    #[cfg(not(use_asm))]
     {
         let w_u = w as usize;
         let h_u = h as usize;
@@ -5360,7 +5348,7 @@ pub(crate) fn blend_dispatch_inner<BD: BitDepth>(
 }
 
 #[cfg(target_arch = "aarch64")]
-#[cfg_attr(not(feature = "asm"), allow(unused_variables))]
+#[cfg_attr(not(use_asm), allow(unused_variables))]
 pub fn blend_dir_dispatch<BD: BitDepth>(
     is_h: bool,
     dst: PicOffset,
@@ -5385,7 +5373,7 @@ pub fn blend_dir_dispatch<BD: BitDepth>(
 /// Inner blend_dir dispatch — operates on pre-acquired byte slice.
 /// Can be called directly with scheduler-owned guards.
 #[cfg(target_arch = "aarch64")]
-#[cfg_attr(not(feature = "asm"), allow(unused_variables))]
+#[cfg_attr(not(use_asm), allow(unused_variables))]
 pub(crate) fn blend_dir_dispatch_inner<BD: BitDepth>(
     is_h: bool,
     dst_bytes: &mut [u8],
@@ -5396,7 +5384,7 @@ pub(crate) fn blend_dir_dispatch_inner<BD: BitDepth>(
     h: i32,
 ) -> bool {
     use crate::include::common::bitdepth::BPC;
-    #[cfg(feature = "asm")]
+    #[cfg(use_asm)]
     {
         #[allow(unsafe_code)]
         {
@@ -5420,7 +5408,7 @@ pub(crate) fn blend_dir_dispatch_inner<BD: BitDepth>(
             }
         }
     }
-    #[cfg(not(feature = "asm"))]
+    #[cfg(not(use_asm))]
     {
         use crate::src::tables::dav1d_obmc_masks;
         let w_u = w as usize;
@@ -5520,7 +5508,7 @@ pub(crate) fn blend_dir_dispatch_inner<BD: BitDepth>(
 }
 
 #[cfg(target_arch = "aarch64")]
-#[cfg_attr(not(feature = "asm"), allow(unused_variables))]
+#[cfg_attr(not(use_asm), allow(unused_variables))]
 pub fn w_mask_dispatch<BD: BitDepth>(
     layout: Rav1dPixelLayoutSubSampled,
     dst: PicOffset,
@@ -5551,7 +5539,7 @@ pub fn w_mask_dispatch<BD: BitDepth>(
 /// Inner w_mask dispatch — operates on pre-acquired byte slice.
 /// Can be called directly with scheduler-owned guards.
 #[cfg(target_arch = "aarch64")]
-#[cfg_attr(not(feature = "asm"), allow(unused_variables))]
+#[cfg_attr(not(use_asm), allow(unused_variables))]
 pub(crate) fn w_mask_dispatch_inner<BD: BitDepth>(
     layout: Rav1dPixelLayoutSubSampled,
     dst_bytes: &mut [u8],
@@ -5566,7 +5554,7 @@ pub(crate) fn w_mask_dispatch_inner<BD: BitDepth>(
     bd: BD,
 ) -> bool {
     use crate::include::common::bitdepth::BPC;
-    #[cfg(feature = "asm")]
+    #[cfg(use_asm)]
     {
         #[allow(unsafe_code)]
         {
@@ -5650,7 +5638,7 @@ pub(crate) fn w_mask_dispatch_inner<BD: BitDepth>(
             }
         }
     }
-    #[cfg(not(feature = "asm"))]
+    #[cfg(not(use_asm))]
     {
         // Gate on the token; see the dispatch banner above. `None` means the
         // caller runs the scalar reference in `src/mc.rs`.
@@ -5765,7 +5753,7 @@ pub(crate) fn w_mask_dispatch_inner<BD: BitDepth>(
 }
 
 #[cfg(target_arch = "aarch64")]
-#[cfg_attr(not(feature = "asm"), allow(unused_variables))]
+#[cfg_attr(not(use_asm), allow(unused_variables))]
 pub fn mc_put_dispatch<BD: BitDepth>(
     filter: Filter2d,
     dst: PicOffset,
@@ -5803,7 +5791,7 @@ pub fn mc_put_dispatch<BD: BitDepth>(
 /// src guard is acquired inside since src is from a different frame's DisjointMut.
 /// Can be called directly with scheduler-owned dst guards.
 #[cfg(target_arch = "aarch64")]
-#[cfg_attr(not(feature = "asm"), allow(unused_variables))]
+#[cfg_attr(not(use_asm), allow(unused_variables))]
 pub(crate) fn mc_put_dispatch_inner<BD: BitDepth>(
     filter: Filter2d,
     dst_bytes: &mut [u8],
@@ -5818,7 +5806,7 @@ pub(crate) fn mc_put_dispatch_inner<BD: BitDepth>(
 ) -> bool {
     use crate::include::common::bitdepth::BPC;
     use Filter2d::*;
-    #[cfg(feature = "asm")]
+    #[cfg(use_asm)]
     {
         use zerocopy::IntoBytes;
         #[allow(unsafe_code)]
@@ -6095,7 +6083,7 @@ pub(crate) fn mc_put_dispatch_inner<BD: BitDepth>(
             }
         }
     }
-    #[cfg(not(feature = "asm"))]
+    #[cfg(not(use_asm))]
     {
         // Gate on the token; see the dispatch banner above. `None` means the
         // caller runs the scalar reference in `src/mc.rs`.
@@ -6208,7 +6196,7 @@ pub(crate) fn mc_put_dispatch_inner<BD: BitDepth>(
 }
 
 #[cfg(target_arch = "aarch64")]
-#[cfg_attr(not(feature = "asm"), allow(unused_variables))]
+#[cfg_attr(not(use_asm), allow(unused_variables))]
 pub fn mct_prep_dispatch<BD: BitDepth>(
     filter: Filter2d,
     tmp: &mut [i16],
@@ -6225,7 +6213,7 @@ pub fn mct_prep_dispatch<BD: BitDepth>(
     }
     use crate::include::common::bitdepth::BPC;
     use Filter2d::*;
-    #[cfg(feature = "asm")]
+    #[cfg(use_asm)]
     {
         #[allow(unsafe_code)]
         {
@@ -6303,7 +6291,7 @@ pub fn mct_prep_dispatch<BD: BitDepth>(
             }
         }
     }
-    #[cfg(not(feature = "asm"))]
+    #[cfg(not(use_asm))]
     {
         // Gate on the token; see the dispatch banner above. `None` means the
         // caller runs the scalar reference in `src/mc.rs`.

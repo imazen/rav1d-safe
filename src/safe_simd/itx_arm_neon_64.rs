@@ -11,8 +11,8 @@
 //!   only the memory-intensive add-to-destination phase with NEON.
 
 #![allow(clippy::too_many_arguments)]
-#![cfg_attr(not(any(feature = "asm", feature = "c-ffi", feature = "partial_asm")), forbid(unsafe_code))]
-#![cfg_attr(any(feature = "asm", feature = "c-ffi", feature = "partial_asm"), deny(unsafe_code))]
+#![cfg_attr(not(any(use_asm, use_c_ffi, use_partial_asm)), forbid(unsafe_code))]
+#![cfg_attr(any(use_asm, use_c_ffi, use_partial_asm), deny(unsafe_code))]
 
 #[cfg(target_arch = "aarch64")]
 use core::arch::aarch64::*;
@@ -142,11 +142,7 @@ fn dc_only_rect64_8bpc(
     let scale = vdupq_n_s16((2896 * 8) as i16);
     let v = vdupq_n_s16(dc);
     let v = vqrdmulhq_s16(v, scale);
-    let v = if is_rect2 {
-        vqrdmulhq_s16(v, scale)
-    } else {
-        v
-    };
+    let v = if is_rect2 { vqrdmulhq_s16(v, scale) } else { v };
     let v = match shift {
         1 => vrshrq_n_s16::<1>(v),
         2 => vrshrq_n_s16::<2>(v),
