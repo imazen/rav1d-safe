@@ -38,7 +38,6 @@ use std::mem;
 use std::ptr;
 #[cfg(use_asm)]
 use std::slice;
-use to_method::To;
 
 #[cfg(all(use_asm, not(any(target_arch = "riscv64", target_arch = "riscv32"))))]
 use crate::include::common::bitdepth::bd_fn;
@@ -116,7 +115,7 @@ fn filter_8tap<BD: BitDepth>(src: PicOffset, x: usize, f: &[i8; 8], stride: isiz
     let pixel = (0..f.len())
         .map(|y| {
             let px = *(src + x + (y as isize - 3) * stride).index::<BD>();
-            f[y] as i32 * px.to::<i32>()
+            f[y] as i32 * Into::<i32>::into(px)
         })
         .sum();
     FilterResult { pixel }
@@ -384,7 +383,7 @@ fn filter_bilin_mid(mid: &[[i16; MID_STRIDE]], x: usize, mxy: usize) -> FilterRe
 }
 
 fn filter_bilin<BD: BitDepth>(src: PicOffset, x: usize, mxy: usize, stride: isize) -> FilterResult {
-    let src = |y: isize, x: usize| -> i32 { (*(src + x + y * stride).index::<BD>()).to::<i32>() };
+    let src = |y: isize, x: usize| -> i32 { (*(src + x + y * stride).index::<BD>()).into() };
     let x0 = src(0, x);
     let x1 = src(1, x);
     let pixel = 16 * x0 + mxy as i32 * (x1 - x0);
@@ -899,6 +898,8 @@ fn mct_prep_direct<BD: BitDepth>(
 
 /// Direct dispatch for mc_scaled (put_scaled) - bypasses function pointer table.
 #[cfg(not(use_asm))]
+#[cold]
+#[inline(never)]
 fn mc_scaled_direct<BD: BitDepth>(
     filter: Filter2d,
     dst: PicOffset,
@@ -942,6 +943,8 @@ fn mc_scaled_direct<BD: BitDepth>(
 
 /// Direct dispatch for mct_scaled (prep_scaled) - bypasses function pointer table.
 #[cfg(not(use_asm))]
+#[cold]
+#[inline(never)]
 fn mct_scaled_direct<BD: BitDepth>(
     filter: Filter2d,
     tmp: &mut [i16],
@@ -1180,9 +1183,7 @@ fn avg_rust<BD: BitDepth>(
         let dst = dst + (y as isize * dst.pixel_stride::<BD>());
         let dst = &mut *dst.slice_mut::<BD>(w);
         for x in 0..w {
-            dst[x] = bd.iclip_pixel(
-                ((tmp1[y * w + x] as i32 + tmp2[y * w + x] as i32 + rnd) >> sh).to::<i32>(),
-            );
+            dst[x] = bd.iclip_pixel((tmp1[y * w + x] as i32 + tmp2[y * w + x] as i32 + rnd) >> sh);
         }
     }
 }
@@ -1564,7 +1565,8 @@ fn resize_rust<BD: BitDepth>(
             dst[dst_x] = bd.iclip_pixel(
                 -(0..f.len())
                     .map(|i| {
-                        f[i] as i32 * src[iclip(src_x + i as i32, 0, max) as usize].to::<i32>()
+                        f[i] as i32
+                            * Into::<i32>::into(src[iclip(src_x + i as i32, 0, max) as usize])
                     })
                     .sum::<i32>()
                     + 64

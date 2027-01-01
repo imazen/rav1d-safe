@@ -16,6 +16,7 @@ All notable changes to the `rav1d-safe` crate are documented in this file. Forma
 
 ### Changed
 - Move optional `cc` and `nasm-rs` build dependencies out of `rav1d-safe`'s default build into the optional `rav1d-asm` helper crate (`__internals`-gated, enabled only by the `asm` / `partial_asm` features), so default Pure safe-Rust builds compile without build-script toolchains.
+- Remove five direct dependencies (`atomig` / `atomig-macro`, `likely_stable` / `rustc_version` / `semver`, `raw-cpuid`, `assert_matches`, and `to_method`) — 8 fewer crates, 1 fewer proc-macro, and 1 fewer build script in default builds with verified performance parity.
 - Support `Settings::max_picture_bytes` in managed `asm`, `partial_asm`, and `c-ffi` builds via the default picture allocator (custom C `Dav1dPicAllocator` callbacks remain outside the budget).
 - Bump `rav1d-disjoint-mut` dependency to `0.4.2` (removes optional `criterion` from production dependencies and adds `forbid-untracked`).
 

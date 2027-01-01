@@ -32,7 +32,6 @@ use std::ops::Shl;
 use std::ops::Shr;
 #[cfg(use_asm)]
 use std::ptr;
-use to_method::To;
 
 #[cfg(all(use_asm, not(any(target_arch = "riscv64", target_arch = "riscv32"))))]
 use crate::include::common::bitdepth::bd_fn;
@@ -802,7 +801,7 @@ fn fgy_32x32xn_rust<BD: BitDepth>(
 
         let noise_y = |src: BD::Pixel, grain| {
             let noise = round2(
-                scaling.as_ref()[src.to::<usize>()] as c_int * grain,
+                scaling.as_ref()[Into::<usize>::into(src)] as c_int * grain,
                 data.scaling_shift,
             );
             iclip(src.as_::<c_int>() + noise, min_value, max_value).as_::<BD::Pixel>()

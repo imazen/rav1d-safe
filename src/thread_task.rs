@@ -31,9 +31,9 @@ use crate::src::internal::Rav1dTaskContextTaskThread;
 use crate::src::internal::TaskThreadData;
 use crate::src::internal::TaskType;
 use crate::src::iter::wrapping_iter;
+use crate::src::relaxed_atomic::Atom;
+use crate::src::relaxed_atomic::Atomic;
 use crate::src::relaxed_atomic::RelaxedAtomic;
-use atomig::Atom;
-use atomig::Atomic;
 use parking_lot::Mutex;
 use parking_lot::MutexGuard;
 use parking_lot::RwLock;
@@ -376,9 +376,24 @@ impl Rav1dFrameContextTaskThread {
 }
 
 /// 1-based index into the task queue vector. 0 is reserved for None.
-#[derive(Copy, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Debug, Atom)]
+#[derive(Copy, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Debug)]
 #[repr(transparent)]
 pub struct Rav1dTaskIndex(Option<NonZeroU32>);
+
+impl Atom for Rav1dTaskIndex {
+    type Repr = u32;
+    type Storage = std::sync::atomic::AtomicU32;
+
+    #[inline(always)]
+    fn pack(self) -> u32 {
+        self.0.pack()
+    }
+
+    #[inline(always)]
+    fn unpack(src: u32) -> Self {
+        Self(Option::<NonZeroU32>::unpack(src))
+    }
+}
 
 impl Rav1dTaskIndex {
     pub const None: Self = Self(None);

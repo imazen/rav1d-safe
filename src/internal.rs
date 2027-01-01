@@ -85,11 +85,11 @@ use crate::src::refmvs::Rav1dRefmvsDSPContext;
 use crate::src::refmvs::RefMvsFrame;
 use crate::src::refmvs::RefMvsTemporalBlock;
 use crate::src::refmvs::RefmvsTile;
+use crate::src::relaxed_atomic::Atom;
+use crate::src::relaxed_atomic::Atomic;
 use crate::src::relaxed_atomic::RelaxedAtomic;
 use crate::src::thread_task::Rav1dTaskIndex;
 use crate::src::thread_task::Rav1dTasks;
-use atomig::Atom;
-use atomig::Atomic;
 #[allow(non_camel_case_types)]
 type ptrdiff_t = isize;
 use parking_lot::Condvar;
@@ -740,8 +740,23 @@ impl Rav1dFrameContextBdFn {
     }
 }
 
-#[derive(Clone, Copy, Default, Atom)]
+#[derive(Clone, Copy, Default)]
 pub struct CodedBlockInfo(i16);
+
+impl Atom for CodedBlockInfo {
+    type Repr = i16;
+    type Storage = std::sync::atomic::AtomicI16;
+
+    #[inline(always)]
+    fn pack(self) -> i16 {
+        self.0
+    }
+
+    #[inline(always)]
+    fn unpack(src: i16) -> Self {
+        Self(src)
+    }
+}
 
 impl CodedBlockInfo {
     const TXTP_BITS: u8 = (TxfmType::BITS - WHT_WHT.leading_zeros()) as u8;
@@ -1224,11 +1239,14 @@ pub enum TileStateRef {
 
 impl Atom for TileStateRef {
     type Repr = u8;
+    type Storage = std::sync::atomic::AtomicU8;
 
+    #[inline(always)]
     fn pack(self) -> Self::Repr {
         self as u8
     }
 
+    #[inline(always)]
     fn unpack(src: Self::Repr) -> Self {
         Self::from_repr(src).unwrap_or_default()
     }

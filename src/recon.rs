@@ -28,6 +28,7 @@ use crate::src::ctx::case_set_al;
 use crate::src::ctx::small_memset;
 use crate::src::env::BlockContext;
 use crate::src::env::get_uv_inter_txtp;
+use crate::src::extensions::{likely, unlikely};
 use crate::src::in_range::InRange;
 use crate::src::internal::Bxy;
 use crate::src::internal::Cf;
@@ -114,9 +115,7 @@ use crate::src::wedge::dav1d_ii_masks;
 use crate::src::wedge::dav1d_wedge_masks;
 use crate::src::with_offset::WithOffset;
 use archmage::incant;
-use assert_matches::debug_assert_matches;
 use cfg_if::cfg_if;
-use likely_stable::{likely, unlikely};
 #[allow(non_camel_case_types)]
 type intptr_t = isize;
 use std::array;
@@ -125,7 +124,6 @@ use std::ffi::c_int;
 use std::ffi::c_uint;
 use std::ops::BitOr;
 use std::ptr;
-use to_method::To as _;
 
 impl Bxy {
     pub fn debug_block_info(&self) -> bool {
@@ -527,14 +525,14 @@ fn get_lo_ctx(
         Some(ctx_offsets) => {
             level(2, 1); // Bounds check all at once.
             mag = level(0, 1) + level(1, 0);
-            debug_assert_matches!(tx_class, TxClass::TwoD);
+            debug_assert!(matches!(tx_class, TxClass::TwoD));
             mag += level(1, 1);
             *hi_mag = mag;
             mag += level(0, 2) + level(2, 0);
             offset = ctx_offsets[cmp::min(y as usize, 4)][cmp::min(x as usize, 4)];
         }
         None => {
-            debug_assert_matches!(tx_class, TxClass::H | TxClass::V);
+            debug_assert!(matches!(tx_class, TxClass::H | TxClass::V));
             level(1, 4); // Bounds check all at once.
             mag = level(0, 1) + level(1, 0);
             mag += level(0, 2);
@@ -1302,7 +1300,7 @@ fn decode_coefs_class<const TX_CLASS: usize, BD: BitDepth>(
             );
         }
     }
-    cf.set(rc, tok.to::<i16>() << 11);
+    cf.set(rc, i16::from(tok) << 11);
     // For TX_CLASS_2D, `rc == x * stride + y` (stride is `1 << shift`, `y < stride`),
     // so index `levels` by `rc` directly and skip the multiply (dav1d 5ef6b241,
     // corrected by 63bf075a — the C version had an `if (TX_CLASS_2D)` typo that

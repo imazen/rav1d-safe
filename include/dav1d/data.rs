@@ -7,8 +7,6 @@ use crate::src::c_arc::CArc;
 use crate::src::c_arc::RawCArc;
 #[cfg(use_c_ffi)]
 use std::ptr::NonNull;
-#[cfg(use_c_ffi)]
-use to_method::To as _;
 
 #[cfg(use_c_ffi)]
 #[derive(Default)]
@@ -53,7 +51,7 @@ impl From<Rav1dData> for Dav1dData {
         Self {
             data: data
                 .as_ref()
-                .map(|data| data.as_ref().to::<NonNull<[u8]>>().cast()),
+                .map(|data| NonNull::from(data.as_ref()).cast()),
             sz: data.as_ref().map(|data| data.len()).unwrap_or_default(),
             r#ref: data.map(|data| data.into_raw()),
             m: m.into(),

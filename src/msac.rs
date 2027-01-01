@@ -5,10 +5,10 @@ use crate::include::common::intops::inv_recenter;
 use crate::include::common::intops::ulog2;
 use crate::src::c_arc::CArc;
 use crate::src::cpu::CpuFlags;
+use crate::src::extensions::{likely, unlikely};
 #[cfg(not(all(asm_msac, any(target_feature = "sse2", target_feature = "neon"))))]
 use archmage::incant;
 use cfg_if::cfg_if;
-use likely_stable::{likely, unlikely};
 use std::ffi::c_int;
 use std::ffi::c_uint;
 use std::mem;

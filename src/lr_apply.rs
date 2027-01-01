@@ -14,7 +14,6 @@ use crate::src::looprestoration::LrEdgeFlags;
 use crate::src::strided::Strided as _;
 use crate::src::tables::dav1d_sgr_params;
 use aligned::Aligned;
-use assert_matches::assert_matches;
 use bitflags::bitflags;
 #[allow(non_camel_case_types)]
 type ptrdiff_t = isize;
@@ -89,7 +88,9 @@ fn lr_stripe<BD: BitDepth>(
         lr_fn = f.dsp.lr.wiener[wiener_idx];
         lr_variant = wiener_idx; // 0 = wiener7, 1 = wiener5
     } else {
-        let sgr_idx = assert_matches!(lr.r#type, Rav1dRestorationType::SgrProj(idx) => idx);
+        let Rav1dRestorationType::SgrProj(sgr_idx) = lr.r#type else {
+            panic!("expected Rav1dRestorationType::SgrProj");
+        };
         let sgr_params = &dav1d_sgr_params[sgr_idx as usize];
         *params.sgr_mut() = LooprestorationParamsSgr {
             s0: sgr_params[0] as u32,

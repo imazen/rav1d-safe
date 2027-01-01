@@ -612,8 +612,6 @@ use std::mem;
 #[cfg(use_c_ffi)]
 use std::ptr::NonNull;
 use std::sync::Arc;
-#[cfg(use_c_ffi)]
-use to_method::To as _;
 use zerocopy::FromBytes;
 use zerocopy::Immutable;
 use zerocopy::IntoBytes;
@@ -2601,7 +2599,7 @@ impl Rav1dPicAllocator {
             frame_hdr,
             ..Default::default()
         };
-        let mut pic_c = pic.to::<Dav1dPicture>();
+        let mut pic_c = Dav1dPicture::from(pic);
         // SAFETY: `pic_c` is a valid `Dav1dPicture` with `data`, `stride`, `allocator_data` unset.
         let result: Rav1dResult = unsafe {
             match &self.default_pool {
@@ -2610,9 +2608,11 @@ impl Rav1dPicAllocator {
                     pool.clone(),
                     self.budget.as_ref(),
                 ),
-                None => (self.alloc_picture_callback)(&mut pic_c, self.cookie)
-                    .try_to::<Rav1dResult>()
-                    .unwrap(),
+                None => TryInto::<Rav1dResult>::try_into((self.alloc_picture_callback)(
+                    &mut pic_c,
+                    self.cookie,
+                ))
+                .unwrap(),
             }
         };
         // `data`, `stride`, and `allocator_data` are the only fields set by the allocator.
@@ -2621,7 +2621,7 @@ impl Rav1dPicAllocator {
         // on allocation failure.
         let data = pic_c.data;
         let allocator_data = pic_c.allocator_data;
-        let mut pic = pic_c.to::<Rav1dPicture>();
+        let mut pic = Rav1dPicture::from(pic_c);
         result?;
         let len = pic.p.pic_len(pic.stride)?;
         // TODO fallible allocation
