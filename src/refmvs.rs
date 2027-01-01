@@ -1152,12 +1152,14 @@ pub(crate) fn rav1d_refmvs_find(
         let w8 = cmp::min(w4 + 1 >> 1, 8) as usize;
         let h8 = cmp::min(h4 + 1 >> 1, 8) as usize;
         for y in (0..h8).step_by(step_v) {
+            let row_off = rbi + y * stride;
+            let row_guard = rf.rp_proj.index(row_off..row_off + w8);
             for x in (0..w8).step_by(step_h) {
                 add_temporal_candidate(
                     rf,
                     mvstack,
                     cnt,
-                    *rf.rp_proj.index(rbi + y * stride + x),
+                    row_guard[x],
                     r#ref,
                     if x | y == 0 {
                         Some((&mut globalmv_ctx, &tgmv))
@@ -1517,6 +1519,87 @@ unsafe extern "C" fn load_tmvs_c(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
+fn project_mfmv_strip(
+    rf: &AsmRefMvsFrame,
+    n: usize,
+    ref2cur: i32,
+    ref_sign: i32,
+    r_strip: &[RefMvsTemporalBlock],
+    stride: usize,
+    row_start8: i32,
+    row_end8: i32,
+    col_start8: i32,
+    col_end8: i32,
+    col_start8i: i32,
+    col_end8i: i32,
+    local: &mut [RefMvsTemporalBlock],
+    tile_w8: usize,
+) {
+    for y in row_start8..row_end8 {
+        let y_sb_align = y & !7;
+        let y_proj_start = cmp::max(y_sb_align, row_start8);
+        let y_proj_end = cmp::min(y_sb_align + 8, row_end8);
+        let row_off = (y - row_start8) as usize * stride;
+        let mut x = col_start8i;
+        while x < col_end8i {
+            let mut rbi = row_off + x as usize;
+            let mut rb = r_strip[rbi];
+            if rb.r#ref == 0 {
+                x += 1;
+                continue;
+            }
+            let ref2ref = rf.mfmv_ref2ref[n][(rb.r#ref - 1) as usize];
+            if ref2ref == 0 {
+                x += 1;
+                continue;
+            }
+            let offset = mv_projection(rb.mv, ref2cur, ref2ref);
+            let mut pos_x =
+                x + apply_sign((offset.x as i32).abs() >> 6, offset.x as i32 ^ ref_sign);
+            let pos_y = y + apply_sign((offset.y as i32).abs() >> 6, offset.y as i32 ^ ref_sign);
+            if pos_y >= y_proj_start && pos_y < y_proj_end {
+                let local_row = (pos_y - row_start8) as usize * tile_w8;
+                loop {
+                    let x_sb_align = x & !7;
+                    if pos_x >= cmp::max(x_sb_align - 8, col_start8)
+                        && pos_x < cmp::min(x_sb_align + 16, col_end8)
+                    {
+                        local[local_row + (pos_x - col_start8) as usize] = RefMvsTemporalBlock {
+                            mv: rb.mv,
+                            r#ref: ref2ref as i8,
+                        };
+                    }
+                    x += 1;
+                    if x >= col_end8i {
+                        break;
+                    }
+                    let prev_rb = rb;
+                    rbi += 1;
+                    rb = r_strip[rbi];
+                    if rb != prev_rb {
+                        break;
+                    }
+                    pos_x += 1;
+                }
+            } else {
+                loop {
+                    x += 1;
+                    if x >= col_end8i {
+                        break;
+                    }
+                    let prev_rb = rb;
+                    rbi += 1;
+                    rb = r_strip[rbi];
+                    if rb != prev_rb {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn load_tmvs_rust(
     rf: &AsmRefMvsFrame,
     mut tile_row_idx: i32,
@@ -1527,24 +1610,143 @@ fn load_tmvs_rust(
     rp_proj: &DisjointMut<AlignedVec64<RefMvsTemporalBlock>>,
     rp_ref: &[Option<DisjointMutArcSlice<RefMvsTemporalBlock>>; 7],
 ) {
+    const INVALID_TMV: RefMvsTemporalBlock = RefMvsTemporalBlock {
+        mv: Mv::INVALID,
+        r#ref: 0,
+    };
+    // Tiered stack scratch with zero heap allocation and zero TLS retention:
+    // - SMALL_STACK_CAP (5 KiB): tiles <= 512 px wide (most multi-tile 1080p/4K).
+    // - LARGE_STACK_CAP (20 KiB): tiles <= 2048 px wide.
+    // Wider single-tile frames fall through to a fallible Vec without paying
+    // any stack-buffer initialization.
+    const SMALL_STACK_CAP: usize = 16 * 64;
+    const LARGE_STACK_CAP: usize = 16 * 256;
+
     if rf.n_tile_threads == 1 {
         tile_row_idx = 0;
     }
     assert!(row_start8 >= 0);
     assert!((row_end8 - row_start8) as u32 <= 16);
     row_end8 = cmp::min(row_end8, rf.ih8);
+    if row_start8 >= row_end8 || col_start8 >= col_end8 {
+        return;
+    }
+    let col_start8i = cmp::max(col_start8 - 8, 0);
+    let col_end8i = cmp::min(col_end8 + 8, rf.iw8);
+    let stride = rf.rp_stride as usize;
+    let rp_proj_offset = 16 * stride * tile_row_idx as usize;
+    let n_rows = (row_end8 - row_start8) as usize;
+    let tile_w8 = (col_end8 - col_start8) as usize;
+    let needed = n_rows * tile_w8;
+
+    let run_staged = |local: &mut [RefMvsTemporalBlock]| {
+        if col_start8i < col_end8i {
+            let strip_start = row_start8 as usize * stride;
+            let strip_end = (row_end8 as usize - 1) * stride + col_end8i as usize;
+            for n in 0..rf.n_mfmvs {
+                let ref2cur = rf.mfmv_ref2cur[n as usize];
+                if ref2cur == i32::MIN {
+                    continue;
+                }
+                let r#ref = rf.mfmv_ref[n as usize];
+                let ref_sign = r#ref as i32 - 4;
+                let r = &*rp_ref[r#ref as usize].as_ref().unwrap().inner;
+                // Frame-MT invariant: `EntropyProgress` guarantees `save_tmvs`
+                // has already completed rows `row_start8..row_end8` of every
+                // temporal reference frame before tile decode calls `load_tmvs`,
+                // so this strip has no concurrent writers.
+                let r_guard = r.index(strip_start..strip_end);
+                project_mfmv_strip(
+                    rf,
+                    n as usize,
+                    ref2cur,
+                    ref_sign,
+                    &r_guard,
+                    stride,
+                    row_start8,
+                    row_end8,
+                    col_start8,
+                    col_end8,
+                    col_start8i,
+                    col_end8i,
+                    local,
+                    tile_w8,
+                );
+            }
+        }
+
+        // Write back per row strictly over [col_start8..col_end8) — never spans
+        // inter-row gaps across concurrent tile columns.
+        for y in row_start8..row_end8 {
+            let offset = rp_proj_offset + (y & 15) as usize * stride + col_start8 as usize;
+            let src_row = (y - row_start8) as usize * tile_w8;
+            rp_proj
+                .index_mut(offset..offset + tile_w8)
+                .copy_from_slice(&local[src_row..src_row + tile_w8]);
+        }
+    };
+
+    if needed <= SMALL_STACK_CAP {
+        let mut stack_buf = [INVALID_TMV; SMALL_STACK_CAP];
+        run_staged(&mut stack_buf[..needed]);
+        return;
+    }
+    if needed <= LARGE_STACK_CAP {
+        let mut stack_buf = [INVALID_TMV; LARGE_STACK_CAP];
+        run_staged(&mut stack_buf[..needed]);
+        return;
+    }
+    let mut heap_buf: Vec<RefMvsTemporalBlock> = Vec::new();
+    if heap_buf.try_reserve_exact(needed).is_ok() {
+        heap_buf.resize(needed, INVALID_TMV);
+        run_staged(&mut heap_buf[..needed]);
+        return;
+    }
+
+    // OOM fallback for ultra-wide single-tile frames (> 2048 px wide): write
+    // directly into `rp_proj` without scratch allocation.
+    load_tmvs_direct_fallback(
+        rf,
+        tile_row_idx,
+        col_start8,
+        col_end8,
+        row_start8,
+        row_end8,
+        rp_proj,
+        rp_ref,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn load_tmvs_direct_fallback(
+    rf: &AsmRefMvsFrame,
+    tile_row_idx: i32,
+    col_start8: i32,
+    col_end8: i32,
+    row_start8: i32,
+    row_end8: i32,
+    rp_proj: &DisjointMut<AlignedVec64<RefMvsTemporalBlock>>,
+    rp_ref: &[Option<DisjointMutArcSlice<RefMvsTemporalBlock>>; 7],
+) {
+    const INVALID_TMV: RefMvsTemporalBlock = RefMvsTemporalBlock {
+        mv: Mv::INVALID,
+        r#ref: 0,
+    };
     let col_start8i = cmp::max(col_start8 - 8, 0);
     let col_end8i = cmp::min(col_end8 + 8, rf.iw8);
     let stride = rf.rp_stride as usize;
     let rp_proj_offset = 16 * stride * tile_row_idx as usize;
     for y in row_start8..row_end8 {
         let offset = rp_proj_offset + (y & 15) as usize * stride;
-        for rp_proj in
-            &mut *rp_proj.index_mut(offset + col_start8 as usize..offset + col_end8 as usize)
-        {
-            rp_proj.mv = Mv::INVALID;
-        }
+        rp_proj
+            .index_mut(offset + col_start8 as usize..offset + col_end8 as usize)
+            .fill(INVALID_TMV);
     }
+    if col_start8i >= col_end8i {
+        return;
+    }
+    let strip_start = row_start8 as usize * stride;
+    let strip_end = (row_end8 as usize - 1) * stride + col_end8i as usize;
     for n in 0..rf.n_mfmvs {
         let ref2cur = rf.mfmv_ref2cur[n as usize];
         if ref2cur == i32::MIN {
@@ -1553,14 +1755,16 @@ fn load_tmvs_rust(
         let r#ref = rf.mfmv_ref[n as usize];
         let ref_sign = r#ref as i32 - 4;
         let r = &*rp_ref[r#ref as usize].as_ref().unwrap().inner;
+        let r_strip = r.index(strip_start..strip_end);
         for y in row_start8..row_end8 {
             let y_sb_align = y & !7;
             let y_proj_start = cmp::max(y_sb_align, row_start8);
             let y_proj_end = cmp::min(y_sb_align + 8, row_end8);
+            let row_off = (y - row_start8) as usize * stride;
             let mut x = col_start8i;
             while x < col_end8i {
-                let mut rbi = y as usize * stride + x as usize;
-                let mut rb = *r.index(rbi);
+                let mut rbi = row_off + x as usize;
+                let mut rb = r_strip[rbi];
                 if rb.r#ref == 0 {
                     x += 1;
                     continue;
@@ -1576,15 +1780,13 @@ fn load_tmvs_rust(
                 let pos_y =
                     y + apply_sign((offset.y as i32).abs() >> 6, offset.y as i32 ^ ref_sign);
                 if pos_y >= y_proj_start && pos_y < y_proj_end {
-                    let pos = (pos_y & 15) as usize * stride;
+                    let row_dst = rp_proj_offset + (pos_y & 15) as usize * stride;
                     loop {
                         let x_sb_align = x & !7;
                         if pos_x >= cmp::max(x_sb_align - 8, col_start8)
                             && pos_x < cmp::min(x_sb_align + 16, col_end8)
                         {
-                            *rp_proj.index_mut(
-                                rp_proj_offset + (pos as isize + pos_x as isize) as usize,
-                            ) = RefMvsTemporalBlock {
+                            *rp_proj.index_mut(row_dst + pos_x as usize) = RefMvsTemporalBlock {
                                 mv: rb.mv,
                                 r#ref: ref2ref as i8,
                             };
@@ -1595,7 +1797,7 @@ fn load_tmvs_rust(
                         }
                         let prev_rb = rb;
                         rbi += 1;
-                        rb = *r.index(rbi);
+                        rb = r_strip[rbi];
                         if rb != prev_rb {
                             break;
                         }
@@ -1609,7 +1811,7 @@ fn load_tmvs_rust(
                         }
                         let prev_rb = rb;
                         rbi += 1;
-                        rb = *r.index(rbi);
+                        rb = r_strip[rbi];
                         if rb != prev_rb {
                             break;
                         }
@@ -1946,5 +2148,147 @@ impl Rav1dRefmvsDSPContext {
 impl Default for Rav1dRefmvsDSPContext {
     fn default() -> Self {
         Self::default()
+    }
+}
+
+#[cfg(test)]
+mod load_tmvs_tests {
+    use super::*;
+    use crate::src::disjoint_mut::dm_new;
+    use crate::src::levels::Mv;
+
+    #[test]
+    fn staged_matches_direct_across_all_tiers_with_ring_wrap_and_canaries() {
+        const CANARY: RefMvsTemporalBlock = RefMvsTemporalBlock {
+            mv: Mv {
+                y: 0x3333,
+                x: -0x2222,
+            },
+            r#ref: 77,
+        };
+
+        // Cover small stack (<= 1024), large stack (1025..=4096), and heap (> 4096)
+        // entry counts, with ring wrap across y & 15 and neighboring-column canaries.
+        for &(tile_w8, n_rows, row_start8, tile_row_idx) in &[
+            (32i32, 16i32, 12i32, 1i32),  // 512 entries: small stack tier + ring wrap
+            (128i32, 16i32, 10i32, 1i32), // 2048 entries: large stack tier + ring wrap
+            (300i32, 16i32, 14i32, 1i32), // 4800 entries: heap tier + ring wrap
+        ] {
+            let col_start8 = 16i32;
+            let col_end8 = col_start8 + tile_w8;
+            let iw8 = col_end8 + 16;
+            let row_end8 = row_start8 + n_rows;
+            let ih8 = row_end8 + 4;
+            let stride = iw8 as usize;
+
+            let rf = AsmRefMvsFrame {
+                _lifetime: PhantomData,
+                _frm_hdr: ptr::null(),
+                iw4: iw8 * 2,
+                ih4: ih8 * 2,
+                iw8,
+                ih8,
+                sbsz: 32,
+                use_ref_frame_mvs: 1,
+                sign_bias: [0; 7],
+                mfmv_sign: [0; 7],
+                pocdiff: [0; 7],
+                mfmv_ref: [0, 3, 5],
+                mfmv_ref2cur: [2, -3, 1],
+                mfmv_ref2ref: [
+                    [1, 2, 0, 3, 4, 5, 6],
+                    [2, 1, 3, 0, 5, 4, 6],
+                    [3, 4, 5, 6, 1, 2, 0],
+                ],
+                n_mfmvs: 3,
+                n_blocks: 0,
+                rp: ptr::null_mut(),
+                rp_ref: ptr::null(),
+                rp_proj: ptr::null_mut(),
+                rp_stride: iw8 as isize,
+                r: ptr::null_mut(),
+                n_tile_threads: 2,
+                n_frame_threads: 1,
+            };
+
+            let mut rp_ref: [Option<DisjointMutArcSlice<RefMvsTemporalBlock>>; 7] =
+                Default::default();
+            for (k, &r_idx) in rf.mfmv_ref.iter().enumerate() {
+                let mut ref_data = Vec::with_capacity(ih8 as usize * stride);
+                let mut seed = 0x9E37_79B9u32 ^ ((k as u32 + 1).wrapping_mul(0x85EB_CA6B));
+                for _ in 0..ih8 as usize * stride {
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    let r = ((seed >> 28) % 8) as i8; // 0 = invalid, 1..=7 = valid ref
+                    // Include runs of identical blocks to exercise the run-length loop.
+                    let mv_x = (((seed >> 16) as i16) >> 5) & !15;
+                    let mv_y = (((seed >> 4) as i16) >> 5) & !15;
+                    ref_data.push(RefMvsTemporalBlock {
+                        mv: Mv { y: mv_y, x: mv_x },
+                        r#ref: r,
+                    });
+                }
+                rp_ref[r_idx as usize] = Some(ref_data.into_iter().collect());
+            }
+
+            let proj_len = 16 * stride * (tile_row_idx as usize + 2);
+            let mut staged_vec = AlignedVec64::new();
+            staged_vec.resize(proj_len, CANARY);
+            let mut direct_vec = AlignedVec64::new();
+            direct_vec.resize(proj_len, CANARY);
+            let rp_staged = dm_new(staged_vec);
+            let rp_direct = dm_new(direct_vec);
+
+            load_tmvs_rust(
+                &rf,
+                tile_row_idx,
+                col_start8,
+                col_end8,
+                row_start8,
+                row_end8,
+                &rp_staged,
+                &rp_ref,
+            );
+            load_tmvs_direct_fallback(
+                &rf,
+                tile_row_idx,
+                col_start8,
+                col_end8,
+                row_start8,
+                row_end8,
+                &rp_direct,
+                &rp_ref,
+            );
+
+            let s_all = rp_staged.index(0..proj_len);
+            let d_all = rp_direct.index(0..proj_len);
+            assert!(
+                &*s_all == &*d_all,
+                "staged vs direct mismatch tile_w8={tile_w8} n_rows={n_rows}"
+            );
+
+            // Verify neighboring tile rows and neighboring tile columns keep their canaries.
+            let tile_base = 16 * stride * tile_row_idx as usize;
+            assert!(s_all[..tile_base].iter().all(|&b| b == CANARY));
+            assert!(
+                s_all[tile_base + 16 * stride..]
+                    .iter()
+                    .all(|&b| b == CANARY)
+            );
+            for y in 0..16usize {
+                let row_off = tile_base + y * stride;
+                assert!(
+                    s_all[row_off..row_off + col_start8 as usize]
+                        .iter()
+                        .all(|&b| b == CANARY),
+                    "left-neighbor column canary clobbered at ring row {y}"
+                );
+                assert!(
+                    s_all[row_off + col_end8 as usize..row_off + stride]
+                        .iter()
+                        .all(|&b| b == CANARY),
+                    "right-neighbor column canary clobbered at ring row {y}"
+                );
+            }
+        }
     }
 }
