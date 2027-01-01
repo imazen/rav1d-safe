@@ -62,7 +62,6 @@ use crate::src::levels::VERT_PRED;
 use crate::src::levels::VERT_RIGHT_PRED;
 use aligned::Aligned;
 use std::ffi::c_uint;
-use strum::EnumCount;
 
 #[repr(C)]
 pub struct TxfmInfo {

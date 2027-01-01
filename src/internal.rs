@@ -92,10 +92,10 @@ use crate::src::thread_task::Rav1dTaskIndex;
 use crate::src::thread_task::Rav1dTasks;
 #[allow(non_camel_case_types)]
 type ptrdiff_t = isize;
-use parking_lot::Condvar;
-use parking_lot::Mutex;
-use parking_lot::RwLock;
-use parking_lot::RwLockReadGuard;
+use crate::src::sync::Condvar;
+use crate::src::sync::Mutex;
+use crate::src::sync::RwLock;
+use crate::src::sync::RwLockReadGuard;
 use std::ffi::c_int;
 use std::ffi::c_uint;
 use std::mem;
@@ -108,7 +108,6 @@ use std::sync::atomic::AtomicI32;
 use std::sync::atomic::AtomicU8;
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering;
-use strum::FromRepr;
 use zerocopy::FromBytes;
 use zerocopy::FromZeros;
 use zerocopy::Immutable;
@@ -299,7 +298,7 @@ pub enum Grain {
 
 impl Default for Grain {
     fn default() -> Self {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(feature = "bitdepth_8")] {
                 Self::Bpc8(Default::default())
             } else if #[cfg(feature = "bitdepth_16")] {
@@ -1229,13 +1228,14 @@ pub struct Rav1dTileState {
     pub lr_ref: RwLock<[Av1RestorationUnit; 3]>,
 }
 
-#[derive(Clone, Copy, Default, FromRepr)]
+#[derive(Clone, Copy, Default)]
 #[repr(u8)]
 pub enum TileStateRef {
     #[default]
     Frame,
     Local,
 }
+crate::impl_enum_repr!(from_repr TileStateRef: u8 { Frame, Local });
 
 impl Atom for TileStateRef {
     type Repr = u8;

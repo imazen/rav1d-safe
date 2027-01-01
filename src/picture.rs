@@ -35,7 +35,7 @@ use bitflags::bitflags;
 #[cfg(use_c_ffi)]
 #[allow(non_camel_case_types)]
 type ptrdiff_t = isize;
-use parking_lot::Mutex;
+use crate::src::sync::Mutex;
 use std::ffi::c_int;
 #[cfg(use_c_ffi)]
 use std::ffi::c_void;

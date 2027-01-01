@@ -802,7 +802,6 @@ mod left_split_parity {
     use crate::src::levels::N_INTRA_PRED_MODES;
     use crate::src::levels::N_UV_INTRA_PRED_MODES;
     use crate::src::tables::dav1d_txfm_dimensions;
-    use strum::EnumCount as _;
 
     // ---- oracles: verbatim from 414515c ----------------------------------
 

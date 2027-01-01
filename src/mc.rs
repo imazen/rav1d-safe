@@ -1606,7 +1606,7 @@ impl mc::Fn {
         my: i32,
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let _ = filter;
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
@@ -1661,7 +1661,7 @@ impl mc_scaled::Fn {
         dy: i32,
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let _ = filter;
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
@@ -1708,7 +1708,7 @@ impl warp8x8::Fn {
         my: i32,
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
                 let dst_stride = dst.stride();
@@ -1755,7 +1755,7 @@ impl mct::Fn {
         my: i32,
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let _ = filter;
                 let tmp = tmp[..(w * h) as usize].as_mut_ptr();
@@ -1801,7 +1801,7 @@ impl mct_scaled::Fn {
         dy: i32,
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let _ = filter;
                 let tmp = tmp[..(w * h) as usize].as_mut_ptr();
@@ -1843,7 +1843,7 @@ impl warp8x8t::Fn {
         my: i32,
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let tmp_len = tmp.len();
                 let tmp = tmp.as_mut_ptr();
@@ -1886,7 +1886,7 @@ impl avg::Fn {
         h: i32,
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
                 let dst_stride = dst.stride();
@@ -1926,7 +1926,7 @@ impl w_avg::Fn {
         weight: i32,
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
                 let dst_stride = dst.stride();
@@ -1965,7 +1965,7 @@ impl mask::Fn {
         mask: &[u8],
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
                 let dst_stride = dst.stride();
@@ -2008,7 +2008,7 @@ impl w_mask::Fn {
         sign: i32,
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let _ = layout;
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
@@ -2044,7 +2044,7 @@ impl blend::Fn {
         h: i32,
         mask: &[u8],
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
                 let dst_stride = dst.stride();
@@ -2079,7 +2079,7 @@ impl blend_dir::Fn {
         w: i32,
         h: i32,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let _ = is_h;
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
@@ -2123,7 +2123,7 @@ impl emu_edge::Fn {
         dst_pxstride: usize,
         src: &Rav1dPictureDataComponent,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let dst = dst.as_mut_ptr().cast();
                 let dst_stride = (dst_pxstride * mem::size_of::<BD::Pixel>()) as isize;
@@ -2174,7 +2174,7 @@ impl resize::Fn {
         mx: i32,
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
                 let dst_stride = dst.stride();
@@ -2632,7 +2632,7 @@ unsafe extern "C" fn resize_c_erased<BD: BitDepth>(
 
 impl Rav1dMCDSPContext {
     pub const fn default<BD: BitDepth>() -> Self {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 Self {
                     mc: enum_map!(Filter2d => mc::Fn; match key {

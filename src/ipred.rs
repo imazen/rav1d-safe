@@ -66,7 +66,6 @@ use std::ffi::c_int;
 use std::ffi::c_uint;
 #[cfg(use_asm)]
 use std::slice;
-use strum::FromRepr;
 use zerocopy::FromBytes;
 use zerocopy::IntoBytes;
 
@@ -247,7 +246,7 @@ impl angular_ipred::Fn {
         max_height: c_int,
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let _ = mode;
                 let dst = dst.as_pic().expect(OWNED_BAND_DECLINES_UNDER_C_FFI);
@@ -370,7 +369,7 @@ impl cfl_ac::Fn {
         cw: c_int,
         ch: c_int,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let _ = layout;
                 let y = y.as_pic().expect(OWNED_BAND_DECLINES_UNDER_C_FFI);
@@ -450,7 +449,7 @@ impl cfl_pred::Fn {
         alpha: c_int,
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let _ = mode;
                 let dst = dst.as_pic().expect(OWNED_BAND_DECLINES_UNDER_C_FFI);
@@ -525,7 +524,7 @@ impl pal_pred::Fn {
         w: c_int,
         h: c_int,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 // SAFETY: `DisjointMut` is unchecked for asm `fn`s,
                 // but passed through as an extra arg for the fallback `fn`.
@@ -666,13 +665,13 @@ fn dc_gen<BD: BitDepth>(
     return dc;
 }
 
-#[derive(FromRepr)]
 #[repr(u8)]
 enum DcGen {
     Top,
     Left,
     TopLeft,
 }
+crate::impl_enum_repr!(from_repr DcGen: u8 { Top, Left, TopLeft });
 
 impl DcGen {
     fn call<BD: BitDepth>(
@@ -2398,7 +2397,7 @@ mod neon {
 
 impl Rav1dIntraPredDSPContext {
     pub const fn default<BD: BitDepth>() -> Self {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 Self {
                     intra_pred: {

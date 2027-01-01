@@ -282,7 +282,7 @@ impl cdef::Fn {
         edges: CdefEdgeFlags,
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let _ = variant;
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
@@ -390,7 +390,7 @@ fn cdef_dir_direct<BD: BitDepth>(dst: PicOffset, variance: &mut c_uint, bd: BD) 
 impl cdef_dir::Fn {
     #[allow(dead_code)]
     pub fn call<BD: BitDepth>(&self, dst: PicOffset, variance: &mut c_uint, bd: BD) -> c_int {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let dst_ptr = dst.as_ptr::<BD>().cast();
                 let dst_stride = dst.stride();
@@ -943,7 +943,7 @@ mod neon {
 
 impl Rav1dCdefDSPContext {
     pub const fn default<BD: BitDepth>() -> Self {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 Self {
                     dir: cdef_dir::Fn::new(cdef_find_dir_c_erased::<BD>),

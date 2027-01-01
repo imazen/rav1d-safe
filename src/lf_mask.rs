@@ -20,7 +20,7 @@ use std::sync::atomic::AtomicU8;
 use std::sync::atomic::Ordering::Relaxed;
 #[allow(non_camel_case_types)]
 type ptrdiff_t = isize;
-use parking_lot::RwLock;
+use crate::src::sync::RwLock;
 use std::cmp;
 use std::ffi::c_int;
 

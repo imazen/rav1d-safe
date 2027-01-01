@@ -115,7 +115,6 @@ use crate::src::wedge::dav1d_ii_masks;
 use crate::src::wedge::dav1d_wedge_masks;
 use crate::src::with_offset::WithOffset;
 use archmage::incant;
-use cfg_if::cfg_if;
 #[allow(non_camel_case_types)]
 type intptr_t = isize;
 use std::array;

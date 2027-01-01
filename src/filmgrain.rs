@@ -58,7 +58,7 @@ impl generate_grain_y::Fn {
         data: &Rav1dFilmGrainData,
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let buf = ptr::from_mut(buf).cast();
                 let data = &data.clone().into();
@@ -91,7 +91,7 @@ impl generate_grain_uv::Fn {
         is_uv: bool,
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let _ = layout;
                 let buf = ptr::from_mut(buf).cast();
@@ -137,7 +137,7 @@ impl fgy_32x32xn::Fn {
         row_num: usize,
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let row_strides = (row_num * FG_BLOCK_SIZE) as isize;
                 let dst_row = dst.with_offset::<BD>() + row_strides * dst.pixel_stride::<BD>();
@@ -215,7 +215,7 @@ impl fguv_32x32xn::Fn {
         is_id: bool,
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let ss_y = (layout == Rav1dPixelLayoutSubSampled::I420) as usize;
                 let row_strides = (row_num * FG_BLOCK_SIZE) as isize;
@@ -1435,7 +1435,7 @@ mod neon {
 
 impl Rav1dFilmGrainDSPContext {
     pub const fn default<BD: BitDepth>() -> Self {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 Self {
                     generate_grain_y: generate_grain_y::Fn::new(generate_grain_y_c_erased::<BD>),

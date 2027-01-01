@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use crate::src::error::Rav1dError::ENOMEM;
 use crate::src::error::Rav1dResult;
-use parking_lot::Mutex;
+use crate::src::sync::Mutex;
 use std::collections::TryReserveError;
 use std::sync::Arc;
 

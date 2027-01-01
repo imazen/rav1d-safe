@@ -1154,15 +1154,15 @@ impl Rav1dPictureDataComponent {
     /// [`copy_pixels_to`]: Self::copy_pixels_to
     pub fn wrap_buf<BD: BitDepth>(buf: &mut [BD::Pixel], stride: usize) -> Self {
         let stride_bytes = (stride * mem::size_of::<BD::Pixel>()) as isize;
-        cfg_if::cfg_if! {
+        let inner = crate::cfg_if! {
             if #[cfg(use_c_ffi)] {
-                let inner = Rav1dPictureDataComponentInner::wrap_buf::<BD>(buf, stride);
+                Rav1dPictureDataComponentInner::wrap_buf::<BD>(buf, stride)
             } else {
                 let buf_bytes = IntoBytes::as_bytes(buf);
                 assert!(buf_bytes.len() % RAV1D_PICTURE_GUARANTEED_MULTIPLE == 0);
-                let inner = PicBuf::from_slice_copy(buf_bytes);
+                PicBuf::from_slice_copy(buf_bytes)
             }
-        }
+        };
         let mut this = Self::from_parts(inner, stride_bytes);
         // These temporary scratch wrappers are used within one worker. Keep
         // their tracker local even after another decoder enabled parallelism.

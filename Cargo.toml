@@ -45,7 +45,6 @@ crate-type = ["rlib"]
 aligned = "0.4.3"
 whereat = "0.1.5"
 bitflags = "2.13.1"
-cfg-if = "1.0.4"
 # Cooperative cancellation token (issue #412). no_std trait crate; the `Stop`
 # trait is Send+Sync and object-safe, so we store `Arc<dyn Stop>` in the context.
 enough = "0.4.5"
@@ -53,9 +52,7 @@ how-far = { version = "0.1.0", default-features = false }
 rav1d-asm = { version = "0.1.0", path = "crates/rav1d-asm", optional = true }
 rav1d-disjoint-mut = { version = "0.4.2", path = "crates/rav1d-disjoint-mut", default-features = false, features = ["std", "aligned", "pic-buf"] }
 libc = { version = "0.2.189", optional = true }
-parking_lot = "0.12.5"
-paste = { package = "pastey", version = "0.2.3" }
-strum = { version = "0.28.0", features = ["derive"] }
+paste = { package = "pastey", version = "0.2.3", optional = true }
 zerocopy = { version = "0.8.56", features = ["derive", "alloc"] }
 
 # Safe SIMD dependencies
@@ -160,10 +157,10 @@ dav1d-compat = []
 
 # Hand-written ASM for entropy decoding (msac) and loopfilter only.
 # Everything else stays in safe Rust SIMD.
-partial_asm = ["untracked", "dep:rav1d-asm", "rav1d-asm/partial_asm", "rav1d-asm/__internals"]
+partial_asm = ["untracked", "dep:paste", "dep:rav1d-asm", "rav1d-asm/partial_asm", "rav1d-asm/__internals"]
 
 # Level 4: Hand-written assembly (maximum performance)
-asm = ["c-ffi", "dep:rav1d-asm", "rav1d-asm/asm", "rav1d-asm/__internals"]
+asm = ["c-ffi", "dep:paste", "dep:rav1d-asm", "rav1d-asm/asm", "rav1d-asm/__internals"]
 asm_arm64_dotprod = ["asm", "rav1d-asm/asm_arm64_dotprod"]
 asm_arm64_i8mm = ["asm", "rav1d-asm/asm_arm64_i8mm"]
 asm_arm64_sve2 = ["asm", "rav1d-asm/asm_arm64_sve2"]

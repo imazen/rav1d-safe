@@ -45,11 +45,11 @@ use crate::src::mem::try_arc;
 use crate::src::obu::rav1d_parse_obus;
 use crate::src::picture::PictureFlags;
 use crate::src::picture::rav1d_picture_alloc_copy;
+use crate::src::sync::Mutex;
 use crate::src::thread_task::FRAME_ERROR;
 use crate::src::thread_task::rav1d_task_delayed_fg;
 #[cfg(not(target_family = "wasm"))]
 use crate::src::thread_task::rav1d_worker_task;
-use parking_lot::Mutex;
 #[cfg(not(target_family = "wasm"))]
 use std::cmp;
 #[cfg(use_c_ffi)]
@@ -392,7 +392,7 @@ fn drain_picture(c: &Rav1dContext, state: &mut Rav1dState, out: &mut Rav1dPictur
             if c.task_thread.panicked.load(Ordering::SeqCst) {
                 return Err(EGeneric);
             }
-            fc.task_thread.cond.wait(&mut task_thread_lock);
+            task_thread_lock = fc.task_thread.cond.wait(task_thread_lock);
         }
         let out_delayed = &mut state.frame_thread.out_delayed[next as usize];
         if out_delayed.p.data.is_some() || fc.task_thread.error.load(Ordering::SeqCst) != 0 {
@@ -598,7 +598,7 @@ pub(crate) fn rav1d_flush(c: &Rav1dContext) {
         let mut task_thread_lock = c.task_thread.lock.lock();
         for tc in c.tc.iter() {
             while !tc.flushed() {
-                tc.thread_data.cond.wait(&mut task_thread_lock);
+                task_thread_lock = tc.thread_data.cond.wait(task_thread_lock);
             }
         }
         for fc in c.fc.iter() {

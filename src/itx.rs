@@ -1,5 +1,4 @@
 #![cfg_attr(not(use_asm), forbid(unsafe_code))]
-use strum::EnumCount;
 
 use crate::include::common::bitdepth::AsPrimitive;
 use crate::include::common::bitdepth::BitDepth;
@@ -552,7 +551,7 @@ impl itxfm::Fn {
         eob: i32,
         bd: BD,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let _ = (tx_size, tx_type);
                 let dst = dst.as_pic().expect("owned recon band is never armed under `c-ffi`/`asm`");

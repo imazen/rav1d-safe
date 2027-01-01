@@ -274,7 +274,7 @@ impl load_tmvs::Fn {
         row_start8: i32,
         row_end8: i32,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let RefMvsFrame {
                     iw4,
@@ -419,7 +419,7 @@ impl save_tmvs::Fn {
 
         let rp = rp.as_ref().unwrap();
 
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let row_end8 = cmp::min(row_end8, rf.ih8);
                 let col_end8 = cmp::min(col_end8, rf.iw8);
@@ -501,7 +501,7 @@ impl splat_mv::Fn {
         let bx4 = b4.x as usize;
         let r_indices = &rt.r[offset..][..bh4];
 
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 type Guard<'a> = DisjointMutGuard<'a, AlignedVec64<RefMvsBlock>, [RefMvsBlock]>;
 
@@ -1841,7 +1841,7 @@ fn splat_mv_rust<'a>(rr: impl Iterator<Item = &'a mut [RefMvsBlock]>, rmv: &Alig
 
 impl Rav1dRefmvsDSPContext {
     pub const fn default() -> Self {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 Self {
                     load_tmvs: load_tmvs::Fn::new(load_tmvs_c),

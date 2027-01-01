@@ -18,15 +18,14 @@ use crate::src::levels::N_UV_INTRA_PRED_MODES;
 use crate::src::levels::SegmentId;
 use crate::src::levels::TxfmSize;
 use crate::src::mem::try_arc;
+use crate::src::sync::RwLock;
+use crate::src::sync::RwLockWriteGuard;
 use crate::src::tables::dav1d_partition_type_count;
 use aligned::Aligned;
-use parking_lot::RwLock;
-use parking_lot::RwLockWriteGuard;
 use std::cmp;
 use std::ffi::c_uint;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
-use strum::EnumCount;
 
 #[derive(Clone, Default)]
 #[repr(C)]

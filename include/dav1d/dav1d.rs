@@ -14,7 +14,6 @@ use crate::src::managed::Strictness;
 use bitflags::bitflags;
 use std::ffi::c_int;
 use std::ffi::c_uint;
-use strum::FromRepr;
 
 #[cfg(use_c_ffi)]
 pub type Dav1dContext = RawArc<Rav1dContext>;
@@ -65,7 +64,7 @@ pub const DAV1D_DECODEFRAMETYPE_INTRA: Dav1dDecodeFrameType =
 pub const DAV1D_DECODEFRAMETYPE_KEY: Dav1dDecodeFrameType =
     Rav1dDecodeFrameType::Key as Dav1dDecodeFrameType;
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, FromRepr, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub(crate) enum Rav1dDecodeFrameType {
     /// decode and return all frames
     #[default]
@@ -77,6 +76,7 @@ pub(crate) enum Rav1dDecodeFrameType {
     /// decode and return keyframes only
     Key = 3,
 }
+crate::impl_enum_repr!(from_repr Rav1dDecodeFrameType: usize { All, Reference, Intra, Key });
 
 impl From<Rav1dDecodeFrameType> for Dav1dDecodeFrameType {
     fn from(value: Rav1dDecodeFrameType) -> Self {

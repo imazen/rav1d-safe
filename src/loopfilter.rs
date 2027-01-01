@@ -18,7 +18,6 @@ use std::sync::atomic::Ordering::Relaxed;
 type ptrdiff_t = isize;
 use std::cmp;
 use std::ffi::c_int;
-use strum::FromRepr;
 
 #[cfg(all(
     asm_loopfilter,
@@ -280,7 +279,7 @@ impl loopfilter_sb::Fn {
         is_y: bool,
         is_v: bool,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(asm_loopfilter)] {
                 let _ = (is_y, is_v);
                 let dst_ptr = dst.as_mut_ptr::<BD>().cast();
@@ -1344,17 +1343,17 @@ fn loop_filter<BD: BitDepth, T: LfTaps<BD>>(taps: &mut T, e: u8, i: u8, h: u8, w
     }
 }
 
-#[derive(FromRepr)]
 enum HV {
     H,
     V,
 }
+crate::impl_enum_repr!(from_repr HV: usize { H, V });
 
-#[derive(FromRepr)]
 enum YUV {
     Y,
     UV,
 }
+crate::impl_enum_repr!(from_repr YUV: usize { Y, UV });
 
 fn loop_filter_sb128_rust<BD: BitDepth, const HV: usize, const YUV: usize>(
     dst: PicOffset,
@@ -1502,7 +1501,7 @@ unsafe extern "C" fn loop_filter_sb128_c_erased<BD: BitDepth, const HV: usize, c
 
 impl Rav1dLoopFilterDSPContext {
     pub const fn default<BD: BitDepth>() -> Self {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(asm_loopfilter)] {
                 use HV::*;
                 use YUV::*;

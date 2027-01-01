@@ -61,7 +61,7 @@ impl pal_idx_finish::Fn {
         w: usize,
         h: usize,
     ) {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 let dst = dst.map(|dst| &mut dst[..(bw / 2) * bh]);
                 let tmp = &mut tmp[..bw * bh];
@@ -174,7 +174,7 @@ fn pal_idx_finish_rust(idx: PalIdx, bw: usize, bh: usize, w: usize, h: usize) {
 
 impl Rav1dPalDSPContext {
     pub const fn default() -> Self {
-        cfg_if::cfg_if! {
+        crate::cfg_if! {
             if #[cfg(use_asm)] {
                 Self {
                     pal_idx_finish: pal_idx_finish::Fn::new(pal_idx_finish_c),
