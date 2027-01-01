@@ -491,8 +491,8 @@ impl FnVisitor {
         }
         // context = declared tier; else infer from token param type
         if let Ctx::Tier(t) = &ctx {
-            if (t == "entry" || t == "token-param") && token_param.is_some() {
-                if let Some(tier) = token_tier(token_param.as_ref().unwrap()) {
+            if t == "entry" || t == "token-param" {
+                if let Some(tier) = token_param.as_deref().and_then(token_tier) {
                     ctx = Ctx::Tier(tier.into());
                 }
             }
